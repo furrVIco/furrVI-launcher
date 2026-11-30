@@ -990,3 +990,15 @@ diverso
 presente
 Supportato
 attivo
+Installare gli strumenti di compilazione?
+Le build personalizzate vengono compilate su questo PC. FurrVI scaricherà e installerà, dai siti ufficiali:
+Microsoft C++ Build Tools (carico di lavoro C++ e Windows SDK, circa 3–6 GB)
+Rust (rustup e la toolchain stabile, circa 300 MB)
+Solo una volta; si installa in silenzio e può richiedere 10–30 minuti. La compilazione parte subito dopo.
+Installa e compila
+installazione strumenti di compilazione
+Se questo PC non ha ancora Rust o gli strumenti di compilazione C++, FurrVI propone di installarli (una sola volta). Scarica il codice con
+(o lo zip di GitHub senza git), poi
+Questo PC ha bisogno di Rust e degli strumenti di compilazione C++ di Microsoft per compilarla. Ricompila li installa per te.
+Installazione di Rust e degli strumenti di compilazione C++ (una sola volta, può richiedere 10–30 minuti)…
+Download del codice…

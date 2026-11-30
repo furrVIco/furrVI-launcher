@@ -251,7 +251,9 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
     case "tier_build_delete":
       return r(previewTierDelete(args?.tier as Tier));
     case "custom_list":
-      return r(PREVIEW_BUILDS.map((b) => ({ build: b, state: "ready", step: null, message: "", exe: null, trainerLoader: true, dataDir: b.dir, log: null, logTail: [] })));
+      return r(PREVIEW_BUILDS.map((b) => ({ build: b, state: "ready", step: null, message: "", exe: null, trainerLoader: true, dataDir: b.dir, log: null, logTail: [], needsTools: false })));
+    case "custom_tools":
+      return r({ cargo: null, msvc: false, git: null });
     case "custom_rename": {
       const b = PREVIEW_BUILDS.find((x) => x.id === args?.id);
       if (b) b.name = String(args?.name ?? "").trim() || b.name;

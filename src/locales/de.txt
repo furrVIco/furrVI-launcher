@@ -990,3 +990,15 @@ weicht ab
 vorhanden
 Unterstützt
 aktiviert
+Build-Tools installieren?
+Eigene Builds werden auf diesem PC kompiliert. FurrVI lädt von den offiziellen Seiten herunter und installiert:
+Microsoft C++ Build Tools (C++-Workload und Windows SDK, etwa 3–6 GB)
+Rust (rustup und die stabile Toolchain, etwa 300 MB)
+Nur einmal; läuft im Hintergrund und kann 10–30 Minuten dauern. Danach startet der Build sofort.
+Installieren und bauen
+Build-Tools werden installiert
+Fehlen auf diesem PC noch Rust oder die C++-Build-Tools, bietet FurrVI an, sie (einmalig) zu installieren. Den Quellcode holt es mit
+(oder ohne git als GitHub-Zip), dann
+Dieser PC braucht Rust und Microsofts C++-Build-Tools, um ihn zu bauen. Erneut bauen installiert sie für dich.
+Rust und die C++-Build-Tools werden installiert (einmalig, kann 10–30 Minuten dauern)…
+Quellcode wird heruntergeladen…

@@ -550,7 +550,13 @@ export interface CustomBuild {
   dir: string;
   addedAt: string;
 }
-export type CustomStep = "cloning" | "building" | "done" | "failed";
+export type CustomStep = "tools" | "cloning" | "building" | "done" | "failed";
+/** What building needs on this PC: cargo and the MSVC tools must be there; git is optional. */
+export interface CustomTools {
+  cargo: string | null;
+  msvc: boolean;
+  git: string | null;
+}
 export interface CustomStatus {
   build: CustomBuild;
   state: "installing" | "ready" | "failed" | "not-built" | "missing";
@@ -561,6 +567,8 @@ export interface CustomStatus {
   dataDir: string;
   log: string | null;
   logTail: string[];
+  /** the last build stopped because Rust / the C++ build tools are missing */
+  needsTools: boolean;
 }
 
 // ---- DLSS unlock ---------------------------------------------------------------------------

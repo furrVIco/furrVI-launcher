@@ -990,3 +990,15 @@ ass anescht
 do
 Ënnerstëtzt
 aktivéiert
+Build-Tools installéieren?
+Eegen Builds ginn op dësem PC kompiléiert. FurrVI luet vun den offiziellen Säiten erof an installéiert:
+Microsoft C++ Build Tools (C++-Workload a Windows SDK, ongeféier 3–6 GB)
+Rust (rustup an déi stabil Toolchain, ongeféier 300 MB)
+Nëmmen eemol; leeft am Hannergrond a ka 10–30 Minutten daueren. Duerno fänkt de Build direkt un.
+Installéieren a bauen
+Build-Tools ginn installéiert
+Wann dëse PC nach kee Rust oder keng C++-Build-Tools huet, bitt FurrVI un, se (eemol) z'installéieren. De Quellcode hëlt et mat
+(oder ouni git als GitHub-Zip), duerno
+Dëse PC brauch Rust a Microsoft seng C++-Build-Tools fir en ze bauen. Nach eng Kéier bauen installéiert se fir dech.
+Rust an d'C++-Build-Tools ginn installéiert (eemol, ka 10–30 Minutten daueren)…
+Quellcode gëtt erofgelueden…

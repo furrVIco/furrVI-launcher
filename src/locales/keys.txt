@@ -990,3 +990,15 @@ differs
 present
 Supported
 enabled
+Install the build tools?
+Custom builds are compiled on this PC. FurrVI will download and install, from their official sites:
+Microsoft C++ Build Tools (C++ workload and Windows SDK, about 3–6 GB)
+Rust (rustup and the stable toolchain, about 300 MB)
+One time only, it runs silently and can take 10–30 minutes. The build starts right after.
+Install and build
+installing build tools
+If this PC has no Rust or C++ build tools yet, FurrVI offers to install them (one time). It gets the source with
+(or GitHub's zip without git), then
+This PC needs Rust and Microsoft's C++ build tools to build it. Build again installs them for you.
+Installing Rust and the C++ build tools (one time, can take 10–30 minutes)…
+Downloading the source…
