@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <!-- FurrVI runs as administrator (2026-11-29, user): NVIDIA profile changes, the emote install into
-       the game's anim.rpf and the other system-level features need it. -->
+  <!-- FurrVI needs administrator rights for NVIDIA profile changes, the emote install into the game's
+       anim.rpf and the other system-level features. main.rs asks Windows for them with a "runas"
+       relaunch, so this manifest leaves the exe asInvoker: an unelevated parent can start it without
+       CreateProcess failing with os error 740. -->
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>
-        <requestedExecutionLevel level="requireAdministrator" uiAccess="false" />
+        <requestedExecutionLevel level="asInvoker" uiAccess="false" />
       </requestedPrivileges>
     </security>
   </trustInfo>
