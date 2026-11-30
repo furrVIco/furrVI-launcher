@@ -14,6 +14,9 @@ import { cn } from "@/lib/cn";
 import { PlayGlyph } from "@/components/ui/play-glyph";
 
 import { tr } from "@/lib/i18n";
+/** One empty list, so the store selector below returns the same value while nothing runs (a new [] each read loops React). */
+const NO_PROCESSES: never[] = [];
+
 function errMsg(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
@@ -24,7 +27,7 @@ export function useCloseGame() {
   const [busy, setBusy] = useState(false);
   const toast = useApp((s) => s.toast);
   const refresh = useApp((s) => s.refreshRuntime);
-  const processes = useApp((s) => s.runtime?.processes ?? []);
+  const processes = useApp((s) => s.runtime?.processes ?? NO_PROCESSES);
   const dialog = (
     <ConfirmDialog
       open={open}

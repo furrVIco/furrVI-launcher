@@ -120,6 +120,11 @@ pub struct Report {
     pub total_lines: u64,
     pub history: Vec<HistoryRow>,
     pub world_draws: f64,
+    /// What the launcher handed this run (its launch record), when one fits the log's start.
+    pub launch: Option<crate::launches::LaunchRecord>,
+    /// The game's own settings.xml beside the run (as it is now), and its path.
+    pub game_settings: Vec<(String, String)>,
+    pub game_settings_path: Option<String>,
 }
 
 static HEAD: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s+([A-Z]+)\s+([A-Za-z0-9_:]+):\s?(.*)$").unwrap());
@@ -323,13 +328,27 @@ fn read_log(path: &Path, full: bool) -> Result<Report, String> {
         total_lines: total,
         history: vec![],
         world_draws: WORLD_DRAWS,
+        launch: None,
+        game_settings: vec![],
+        game_settings_path: None,
     })
 }
 
 /// The report for `run`, with earlier runs of the same build (newest first, up to 12) summarized.
-pub fn build(run: &RunInfo, all: &[RunInfo]) -> Result<Report, String> {
-    let mut r = read_log(Path::new(&run.path), true)?;
+pub fn build(run: &RunInfo, all: &[RunInfo], config_dir: Option<&Path>) -> Result<Report, String> {
+    let path = Path::new(&run.path);
+    let mut r = read_log(path, true)?;
     r.run = run.clone();
+    if let Some(cfg) = config_dir {
+        // when the log was made: its creation time (right after the launch), else its first line
+        let made = std::fs::metadata(path).and_then(|m| m.created()).ok().map(|t| chrono::DateTime::<chrono::Local>::from(t).fixed_offset());
+        let when = made.or_else(|| r.started.as_deref().and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok()));
+        r.launch = when.and_then(|w| crate::launches::find(cfg, &run.tier, &run.label, w));
+    }
+    if let Some((p, v)) = crate::launches::game_settings_near(path) {
+        r.game_settings_path = Some(p.display().to_string());
+        r.game_settings = v;
+    }
     r.history = all
         .iter()
         .filter(|o| o.tier == run.tier && o.label == run.label && o.path != run.path)
@@ -409,7 +428,7 @@ mod tests {
         let Some(p) = logs.first() else { return };
         let all: Vec<RunInfo> = logs.iter().map(|p| info(p, "high", "HIGH")).collect();
         let t = std::time::Instant::now();
-        let r = build(&all[0], &all).unwrap();
+        let r = build(&all[0], &all, None).unwrap();
         eprintln!(
             "{}: {} samples, {:?}, {} warn groups, {} noise, {} lines of {}, {} switches, {} earlier runs, {:?}",
             p.display(),

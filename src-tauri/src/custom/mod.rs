@@ -305,6 +305,67 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
     job
 }
 
+/// Whether `dir` is a build folder FurrVI may delete: a checkout or FurrVI's zip download, or a folder with
+/// nothing but a cargo build in it. Never a drive root or a short path.
+fn deletable(dir: &Path) -> bool {
+    dir.is_absolute() && dir.components().count() >= 3 && (has_source(dir) || dir.join("Cargo.toml").is_file() || find_exe(dir).is_some())
+}
+
+/// Deletes a folder tree, read-only files included (git marks its objects read-only).
+pub fn remove_tree(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(_) if dir.exists() => {
+            fn writable(p: &Path) {
+                if let Ok(rd) = std::fs::read_dir(p) {
+                    for e in rd.flatten() {
+                        let path = e.path();
+                        if let Ok(m) = std::fs::symlink_metadata(&path) {
+                            if m.is_dir() {
+                                writable(&path);
+                            } else {
+                                let mut perm = m.permissions();
+                                #[allow(clippy::permissions_set_readonly_false)]
+                                perm.set_readonly(false);
+                                let _ = std::fs::set_permissions(&path, perm);
+                            }
+                        }
+                    }
+                }
+            }
+            writable(dir);
+            std::fs::remove_dir_all(dir)
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// Deletes a custom build's folder and its `-furrvi` folder (saves, logs, settings). What was deleted, as a sentence.
+pub fn delete_files(b: &CustomBuild) -> Result<String, String> {
+    let dir = PathBuf::from(&b.dir);
+    let work = work_dir(b);
+    let mut gone = Vec::new();
+    let mut kept = Vec::new();
+    if dir.exists() {
+        if deletable(&dir) {
+            remove_tree(&dir).map_err(|e| format!("Could not delete {}: {e}. Close anything using it (the game, a terminal, an editor) and try again.", dir.display()))?;
+            gone.push(dir.display().to_string());
+        } else {
+            kept.push(dir.display().to_string());
+        }
+    }
+    // only the work folder FurrVI made beside the clone (`<name>-furrvi`)
+    if work.is_dir() && work.file_name().is_some_and(|n| n.to_string_lossy().ends_with("-furrvi")) && kept.is_empty() {
+        remove_tree(&work).map_err(|e| format!("Could not delete {}: {e}", work.display()))?;
+        gone.push(work.display().to_string());
+    }
+    let mut msg = if gone.is_empty() { format!("{} was taken off the list.", b.name) } else { format!("Deleted {}.", gone.join(" and ")) };
+    if !kept.is_empty() {
+        msg.push_str(&format!(" {} doesn't look like a build folder FurrVI made, so it was left on disk.", kept.join(", ")));
+    }
+    Ok(msg)
+}
+
 pub struct LaunchInput<'a> {
     pub build: &'a CustomBuild,
     pub cfg: &'a AppConfig,
@@ -330,7 +391,12 @@ pub fn launch_args(i: &LaunchInput, exe: &Path, script: &Path) -> Vec<String> {
     if let Some(s) = &i.seed_data {
         kv("SeedData", s.display().to_string());
     }
-    kv("SyncTrainer", i.layout.sync_trainer_script().display().to_string());
+    // A player's install has no Sync-Trainer.ps1: FurrVI stages the trainer itself before the start
+    // (`commands::custom_launch`) and the script skips that step.
+    let sync = i.layout.sync_trainer_script();
+    if sync.is_file() {
+        kv("SyncTrainer", sync.display().to_string());
+    }
     kv("ShviCore", i.layout.shvi_core().display().to_string());
     kv("FpsOverlay", fps_overlay.display().to_string());
     kv("DisplayMode", g.resolution.display_mode().into());
@@ -348,8 +414,8 @@ pub fn env_file(b: &CustomBuild) -> PathBuf {
     data_dir(b).parent().map(|p| p.join("furrvi-settings.env")).unwrap_or_else(|| data_dir(b).join("furrvi-settings.env"))
 }
 
-/// Writes the launch script and starts it detached; its console output goes to `out_log`.
-pub fn launch(i: &LaunchInput, out_log: &Path) -> Result<String, String> {
+/// Writes the launch script and the build's settings file: the built exe and the PowerShell arguments of a start.
+pub fn prepare(i: &LaunchInput) -> Result<(PathBuf, Vec<String>), String> {
     let exe = find_exe(Path::new(&i.build.dir)).ok_or("This build has no victory.exe yet. Build it first.")?;
     std::fs::create_dir_all(i.script_dir).map_err(|e| e.to_string())?;
     let script = i.script_dir.join("Launch-Custom.ps1");
@@ -360,6 +426,12 @@ pub fn launch(i: &LaunchInput, out_log: &Path) -> Result<String, String> {
         let _ = std::fs::create_dir_all(p);
     }
     std::fs::write(&env, settings::env_file_text(&i.build.settings)).map_err(|e| format!("Could not write {}: {e}", env.display()))?;
+    Ok((exe, args))
+}
+
+/// Writes the launch script and starts it detached; its console output goes to `out_log`.
+pub fn launch(i: &LaunchInput, out_log: &Path) -> Result<String, String> {
+    let (_, args) = prepare(i)?;
     if let Some(p) = out_log.parent() {
         let _ = std::fs::create_dir_all(p);
     }
@@ -406,6 +478,11 @@ mod tests {
         assert_eq!(after("-FpsCounter"), Some("Off"));
         assert_eq!(after("-Console"), Some("series-s"));
         assert!(after("-DataDir").unwrap().ends_with(r"b-furrvi\data"), "saves live next to the clone, outside its source tree");
+        assert_eq!(after("-SyncTrainer"), None, "no Sync-Trainer.ps1 here: the launcher stages the trainer itself");
+        std::fs::create_dir_all(&layout.furrvi_dir).unwrap();
+        std::fs::write(layout.sync_trainer_script(), "# sync").unwrap();
+        let a = launch_args(&i, Path::new("C:/b/target/release/victory.exe"), Path::new("C:/s.ps1"));
+        let after = |f: &str| a.iter().position(|x| x == f).map(|i| a[i + 1].as_str());
         assert!(after("-SyncTrainer").unwrap().ends_with("Sync-Trainer.ps1"));
     }
 
@@ -475,6 +552,32 @@ mod tests {
             .unwrap();
         eprintln!("{}", String::from_utf8_lossy(&out.stderr));
         assert!(out.status.success(), "the patched upstream does not compile");
+    }
+
+    #[test]
+    fn delete_removes_the_clone_and_its_saves_only() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("builds").join("NV");
+        std::fs::create_dir_all(dir.join(r".git\objects")).unwrap();
+        let obj = dir.join(r".git\objects\ab");
+        std::fs::write(&obj, "x").unwrap();
+        let mut p = std::fs::metadata(&obj).unwrap().permissions();
+        p.set_readonly(true);
+        std::fs::set_permissions(&obj, p).unwrap();
+        std::fs::create_dir_all(t.path().join(r"builds\NV-furrvi\data")).unwrap();
+        std::fs::create_dir_all(t.path().join(r"builds\Other")).unwrap();
+        let b = CustomBuild { id: "n".into(), name: "NV".into(), url: String::new(), dir: dir.display().to_string(), added_at: String::new(), branch: None, settings: Default::default() };
+        let msg = delete_files(&b).unwrap();
+        assert!(!dir.exists() && !t.path().join(r"builds\NV-furrvi").exists(), "{msg}");
+        assert!(t.path().join(r"builds\Other").is_dir(), "neighbours stay");
+
+        // a folder that isn't a build is never deleted
+        let plain = t.path().join("Documents");
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::write(plain.join("a.txt"), "keep").unwrap();
+        let b2 = CustomBuild { dir: plain.display().to_string(), ..b };
+        assert!(delete_files(&b2).unwrap().contains("left on disk"));
+        assert!(plain.join("a.txt").is_file());
     }
 
     #[test]

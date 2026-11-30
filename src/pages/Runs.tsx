@@ -225,6 +225,8 @@ function ReportView({ report: r, onBack }: { report: RunReport; onBack: () => vo
           </Panel>
         )}
 
+        <LaunchDetails r={r} />
+
         <Panel>
           <PanelTitle title={tr("Worst moments in the world")} hint={tr("The ten lowest 5-second stretches.")} />
           <Table head={["When", "FPS", "ms", "Preparing", "GPU wait", "Copying back", "Draws"]} rows={r.worst.map((w) => [clock(w.t), num(w.fps), num(w.ms), num(w.prep), num(w.wait), num(w.back), String(Math.round(w.draws))])} empty={tr("No frames in the world.")} />
@@ -300,6 +302,65 @@ function ReportView({ report: r, onBack }: { report: RunReport; onBack: () => vo
         </Panel>
       </div>
     </div>
+  );
+}
+
+/** Everything the launcher handed the run (its launch record) and the game's own settings.xml, searchable. */
+function LaunchDetails({ r }: { r: RunReport }) {
+  const [q, setQ] = useState("");
+  const lo = q.trim().toLowerCase();
+  const match = ([k, v]: [string, string]) => !lo || k.toLowerCase().includes(lo) || v.toLowerCase().includes(lo);
+  const sections = [
+    ...(r.launch?.sections ?? []),
+    ...((r.gameSettings ?? []).length ? [{ title: tr("Game settings (settings.xml, as it is now)"), rows: r.gameSettings ?? [] }] : []),
+  ]
+    .map((s) => ({ ...s, rows: s.rows.filter(match) }))
+    .filter((s) => s.rows.length > 0);
+  const cell = "py-1 pr-3 align-top font-mono text-[11.5px]";
+  return (
+    <Panel>
+      <PanelTitle
+        title={tr("Exact launch settings")}
+        hint={
+          r.launch
+            ? tr("Launched {0} with FurrVI {1}: every parameter, switch and setting the launcher handed the game.", new Date(r.launch.time).toLocaleString(), r.launch.launcherVersion)
+            : tr("No launch record fits this run (runs started before this launcher version, or from outside FurrVI). The game's own settings are shown when they are found beside the run.")
+        }
+      />
+      {r.launch && (
+        <div className="selectable mb-3 break-all rounded-xl bg-black/40 p-3 font-mono text-[11.5px] text-soft ring-1 ring-inset ring-white/[0.06]">{r.launch.command}</div>
+      )}
+      <label className="mb-3 flex h-10 items-center gap-2 rounded-full bg-white/[0.06] px-4 ring-1 ring-white/10 focus-within:ring-brand/50">
+        <Search className="h-4 w-4 text-muted" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Filter settings, e.g. fsr, lodScale, VICTORY_")} className="w-full bg-transparent text-sm text-strong outline-none placeholder:text-muted" />
+      </label>
+      {sections.length === 0 ? (
+        <p className="text-[clamp(12px,1.3vh,13.5px)] text-muted">{tr("Nothing to show.")}</p>
+      ) : (
+        <div className="grid items-start gap-3 @min-[1000px]:grid-cols-2">
+          {sections.map((s) => (
+            <div key={s.title} className="rounded-2xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.06]">
+              <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
+                {s.title} · {s.rows.length}
+              </div>
+              <div className="selectable max-h-[360px] overflow-auto">
+                <table className="w-full">
+                  <tbody>
+                    {s.rows.map(([k, v], i) => (
+                      <tr key={`${k}${i}`} className="border-t border-white/[0.05] first:border-0">
+                        <td className={cn(cell, "text-strong")}>{k}</td>
+                        <td className={cn(cell, "break-all text-soft")}>{v}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      {r.gameSettingsPath && <div className="mt-2 break-all text-[11px] text-muted">{r.gameSettingsPath}</div>}
+    </Panel>
   );
 }
 

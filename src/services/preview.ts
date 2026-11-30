@@ -150,8 +150,8 @@ const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** two pretend custom builds, so the popup's rename and remove can be tried in the browser */
 const PREVIEW_BUILDS = [
-  { id: "upstream", name: "VIctory (upstream)", url: "https://github.com/preview/victory", dir: "C:\GTA (preview)\custom\victory", addedAt: "2026-11-20T12:00:00Z" },
-  { id: "main", name: "main", url: "https://github.com/preview/victory/tree/main", dir: "C:\GTA (preview)\custom\main", addedAt: "2026-11-25T12:00:00Z" },
+  { id: "upstream", name: "VIctory (upstream)", url: "https://github.com/preview/victory", dir: "C:\\GTA (preview)\\custom\\victory", addedAt: "2026-11-20T12:00:00Z" },
+  { id: "main", name: "main", url: "https://github.com/preview/victory/tree/main", dir: "C:\\GTA (preview)\\custom\\main", addedAt: "2026-11-25T12:00:00Z" },
 ];
 
 export async function previewInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -252,6 +252,15 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
       return r(previewTierDelete(args?.tier as Tier));
     case "custom_list":
       return r(PREVIEW_BUILDS.map((b) => ({ build: b, state: "ready", step: null, message: "", exe: null, trainerLoader: true, dataDir: b.dir, log: null, logTail: [], needsTools: false })));
+    case "shader_targets":
+      return r([
+        { key: "mid", label: "FurrVI MID", supported: true, reason: null, job: null, last: { runtime: "", at: "2026-11-30T15:21:00Z", shaders: 25776, failed: 229, seconds: 106 }, current: true },
+        { key: "high", label: "FurrVI HIGH", supported: true, reason: null, job: { step: "running", message: "", log: "", shaders: 9000, failed: 0, percent: 35, startedAt: "" }, last: { runtime: "", at: "2026-11-28T10:00:00Z", shaders: 25800, failed: 230, seconds: 110 }, current: false },
+        ...PREVIEW_BUILDS.map((b, i) => ({ key: `custom:${b.id}`, label: b.name, supported: i === 0, reason: i === 0 ? null : "This build has no shader pre-compiler (its host lacks the `shaders` command).", job: null, last: null, current: false })),
+      ]);
+    case "shader_start":
+    case "shader_stop":
+      return r(undefined);
     case "custom_tools":
       return r({ cargo: null, msvc: false, git: null });
     case "custom_rename": {
@@ -261,7 +270,7 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
     }
     case "custom_remove":
       PREVIEW_BUILDS.splice(PREVIEW_BUILDS.findIndex((x) => x.id === args?.id) >>> 0, 1);
-      return r(undefined);
+      return r("Deleted the build's folder and its saves.");
     case "saves_inspect":
       return r({
         slot: "SARC0015~preview",

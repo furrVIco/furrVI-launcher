@@ -1002,3 +1002,35 @@ Fehlen auf diesem PC noch Rust oder die C++-Build-Tools, bietet FurrVI an, sie (
 Dieser PC braucht Rust und Microsofts C++-Build-Tools, um ihn zu bauen. Erneut bauen installiert sie für dich.
 Rust und die C++-Build-Tools werden installiert (einmalig, kann 10–30 Minuten dauern)…
 Quellcode wird heruntergeladen…
+Shader vorkompilieren
+Übersetzt alle Shader des Spiels vorab, damit Start und neue Gebiete nicht ruckeln, während sie kompiliert werden. Einmal pro Build-Version: ein paar Minuten, etwa 1 GB Speicher.
+Builds werden geprüft…
+Bisher {0} Shader…
+Startet…
+Nicht verfügbar.
+Aktuell · {0} Shader · {1}
+Der Build hat sich seit dem letzten Vorkompilieren geändert ({0}). Erneut vorkompilieren.
+Noch nicht vorkompiliert.
+Eigener
+Aktuell
+Stoppen
+Erneut ausführen
+Vorkompilieren
+Läuft im Hintergrund mit niedriger Priorität und denselben Einstellungen wie ein Start. Nach einem Build-Update oder geänderten Host-Einstellungen muss neu vorkompiliert werden. Das Spiel kann währenddessen nicht starten.
+{0}: Shader
+Shader konnten nicht vorkompiliert werden
+Noch nicht gebaut.
+Nicht installiert. Lade es zuerst auf der Startseite herunter.
+Dieser Build hat keinen Shader-Vorkompilierer (seinem Host fehlt der Befehl `shaders`).
+Build löschen
+{0} löschen?
+Dies löscht seinen Ordner ({0}), den gebauten Host sowie die eigenen Spielstände und Logs dieses Builds und entfernt ihn aus FurrVIs Liste. Das lässt sich nicht rückgängig machen. MID- und HIGH-Spielstände bleiben unberührt.
+Build gelöscht
+Löschen fehlgeschlagen
+Spieleinstellungen (settings.xml, aktueller Stand)
+Genaue Starteinstellungen
+Gestartet {0} mit FurrVI {1}: jeder Parameter, Schalter und jede Einstellung, die der Launcher dem Spiel übergab.
+Kein Startprotokoll passt zu diesem Lauf (vor dieser Launcher-Version oder außerhalb von FurrVI gestartet). Die Spieleinstellungen werden gezeigt, wenn sie neben dem Lauf gefunden werden.
+Einstellungen filtern, z. B. fsr, lodScale, VICTORY_
+Nichts anzuzeigen.
+Löschen

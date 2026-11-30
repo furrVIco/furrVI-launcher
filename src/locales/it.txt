@@ -1002,3 +1002,35 @@ Se questo PC non ha ancora Rust o gli strumenti di compilazione C++, FurrVI prop
 Questo PC ha bisogno di Rust e degli strumenti di compilazione C++ di Microsoft per compilarla. Ricompila li installa per te.
 Installazione di Rust e degli strumenti di compilazione C++ (una sola volta, può richiedere 10–30 minuti)…
 Download del codice…
+Precompila shader
+Traduce in anticipo tutti gli shader del gioco, così l'avvio e le nuove zone non scattano mentre vengono compilati. Una volta per versione della build: qualche minuto, circa 1 GB di disco.
+Controllo build…
+{0} shader finora…
+Avvio…
+Non disponibile.
+Aggiornato · {0} shader · {1}
+La build è cambiata dall'ultima precompilazione ({0}). Precompila di nuovo.
+Non ancora precompilato.
+Personalizzata
+Aggiornato
+Ferma
+Esegui di nuovo
+Precompila
+Gira in background a bassa priorità con le stesse impostazioni di un avvio. Un aggiornamento della build o un'impostazione host cambiata richiede di precompilare di nuovo. Il gioco non può avviarsi nel frattempo.
+{0}: shader
+Impossibile precompilare gli shader
+Non ancora compilata.
+Non installata. Scaricala prima dalla pagina Avvia.
+Questa build non ha un precompilatore di shader (al suo host manca il comando `shaders`).
+Elimina build
+Eliminare {0}?
+Elimina la sua cartella ({0}), l'host compilato e i salvataggi e log propri di questa build, e la toglie dall'elenco di FurrVI. Non si può annullare. I salvataggi di MID e HIGH non vengono toccati.
+Build eliminata
+Impossibile eliminare
+Impostazioni del gioco (settings.xml, com'è ora)
+Impostazioni esatte dell'avvio
+Avviato {0} con FurrVI {1}: ogni parametro, opzione e impostazione che il launcher ha passato al gioco.
+Nessun registro di avvio corrisponde a questa sessione (avviata prima di questa versione del launcher o fuori da FurrVI). Le impostazioni del gioco sono mostrate se trovate accanto alla sessione.
+Filtra impostazioni, es. fsr, lodScale, VICTORY_
+Niente da mostrare.
+Elimina
