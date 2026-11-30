@@ -4,7 +4,7 @@ import { jobActive, jobLabel, useTierBuild, useTierBuilds } from "@/components/l
 import { Loader2, Pause, Power, RotateCcw, ShieldAlert } from "lucide-react";
 import type { LaunchPlan, Tier } from "@/types/api";
 import { api, isTauri, windowAction } from "@/services/api";
-import { useApp } from "@/stores/app";
+import { useApp, type Launching } from "@/stores/app";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { StatusIcon } from "@/components/ui/primitives";
@@ -14,6 +14,70 @@ import { cn } from "@/lib/cn";
 import { PlayGlyph } from "@/components/ui/play-glyph";
 
 import { tr } from "@/lib/i18n";
+/** Starts a tier now (after its plan is ready): the launch call, HIGH's F1 settings taken over, the overlay's next steps.
+ *  Outside the Play button, so a launch that waited for shaders still starts after the page changed. */
+export async function launchNow(tier: Tier) {
+  const st = useApp.getState();
+  const plan = await st.refreshPlan(tier);
+  if (!plan || !plan.ready) {
+    st.setLaunching(null);
+    st.toast({ kind: "error", title: tr("{0} can't start yet", tierLabel(tier)), body: plan?.blockers.join("\n") ?? "" });
+    return;
+  }
+  const shaders = useApp.getState().launching?.shaders;
+  try {
+    await api.launch(tier);
+    // HIGH: a start can take over console / DLSS / frame generation chosen in the game's F1 menu
+    if (tier === "high") {
+      const c = await api.configGet().catch(() => null);
+      if (c) useApp.setState((s) => ({ config: s.config ? { ...s.config, graphics: c.graphics } : c }));
+    }
+    useApp.getState().setLaunching({ tier, since: Date.now(), shaders });
+    if (useApp.getState().config?.app.minimize === "minimize-on-launch") void windowAction("minimize");
+  } catch (e) {
+    useApp.getState().setLaunching(null);
+    useApp.getState().toast({ kind: "error", title: tr("Launch failed"), body: errMsg(e) });
+  } finally {
+    void useApp.getState().refreshRuntime();
+  }
+}
+
+/** "Pre-compile and play": the launch screen shows the shaders as its first step, then the game starts by itself.
+ *  Stopping it (or a failure) still starts the game; the shaders done so far stay in the cache. */
+export async function precompileThenPlay(tier: Tier) {
+  const since = Date.now();
+  let shaders: NonNullable<Launching["shaders"]> = { state: "running", count: 0, pct: null };
+  const show = (s: Partial<NonNullable<Launching["shaders"]>>) => {
+    shaders = { ...shaders, ...s };
+    // "Hide" closes the screen; it comes back when the game starts
+    const l = useApp.getState().launching;
+    if (l && l.tier === tier && l.since === since) useApp.getState().setLaunching({ ...l, shaders });
+  };
+  useApp.getState().setLaunching({ tier, since, shaders });
+  try {
+    await api.shaderStart(tier);
+  } catch (e) {
+    show({ state: "failed", note: errMsg(e) });
+    return launchNow(tier);
+  }
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 1500));
+    const t = (await api.shaderTargets().catch(() => null))?.find((x) => x.key === tier);
+    const job = t?.job;
+    if (!job) break;
+    if (job.step === "running") {
+      const pct = job.percent ?? (t?.last?.shaders ? Math.min(99, Math.round((job.shaders / t.last.shaders) * 100)) : null);
+      show({ count: job.shaders, pct });
+      continue;
+    }
+    show(job.step === "done" ? { state: "done", count: job.shaders, pct: 100 } : { state: job.step === "stopped" ? "skipped" : "failed", note: job.message });
+    break;
+  }
+  // the launch screen again if it was hidden meanwhile
+  if (!useApp.getState().launching) useApp.getState().setLaunching({ tier, since, shaders });
+  await launchNow(tier);
+}
+
 /** One empty list, so the store selector below returns the same value while nothing runs (a new [] each read loops React). */
 const NO_PROCESSES: never[] = [];
 
@@ -245,23 +309,17 @@ export function PlayButton({ tier, className }: { tier: Tier; className?: string
               onClick={async () => {
                 if (noAsk) localStorage.setItem(nudgeKey, "skip");
                 setNudge(false);
-                try {
-                  await api.shaderStart(tier);
-                  toast({ kind: "info", title: tr("Pre-compiling {0}'s shaders", tierLabel(tier)), body: tr("A couple of minutes. Tools → Pre-compile shaders shows the progress; press Play when it's done.") });
-                  useApp.getState().go("tools");
-                } catch (e) {
-                  toast({ kind: "error", title: tr("Could not pre-compile shaders"), body: errMsg(e) });
-                }
+                void precompileThenPlay(tier);
               }}
             >
-              {tr("Pre-compile now")}
+              {tr("Pre-compile and play")}
             </Button>
           </>
         }
       >
         <div className="space-y-3 text-sm text-soft">
           <p>{tr("Without it, the first start translates thousands of shaders while you play: the world can stay black or glitchy and run at a few FPS for several minutes, even though the FPS counter shows a high number.")}</p>
-          <p>{tr("Pre-compiling takes about 2 minutes (about 1 GB of disk) and is needed once per build version.")}</p>
+          <p>{tr("Pre-compiling takes about 2 minutes (about 1 GB of disk) and is needed once per build version. The game starts by itself when it's done.")}</p>
           <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
             <input type="checkbox" checked={noAsk} onChange={(e) => setNoAsk(e.target.checked)} />
             {tr("Don't ask again for {0}", tierLabel(tier))}

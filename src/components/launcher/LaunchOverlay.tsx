@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Info, Loader2 } from "lucide-react";
 import { useApp } from "@/stores/app";
+import { api } from "@/services/api";
 import { THEME_ART } from "@/lib/themes";
 import { Wordmark } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
@@ -36,8 +37,29 @@ export function LaunchOverlay() {
   if (!launching) gameWasUp.current = false;
   const exitedQuiet = mine && !launch!.running && !gameUp && (launch!.exitCode ?? 0) === 0 && !gameWasUp.current;
 
+  // "Pre-compile and play": the shaders come first; the rest waits for them
+  const sh = launching?.shaders;
+  const compiling = sh?.state === "running";
   const steps: { label: string; s: S }[] = [
-    { label: tr("Applying settings ({0})", custom ?? (tier ? tierLabel(tier) : "")), s: applied ? "ok" : "loading" },
+    ...(sh
+      ? [
+          {
+            label: compiling
+              ? sh.pct != null
+                ? tr("Pre-compiling shaders… {0}%", sh.pct)
+                : sh.count > 0
+                  ? tr("Pre-compiling shaders… {0}", sh.count.toLocaleString())
+                  : tr("Pre-compiling shaders…")
+              : sh.state === "done"
+                ? tr("Shaders pre-compiled ({0})", sh.count.toLocaleString())
+                : sh.state === "skipped"
+                  ? tr("Shaders: stopped, the rest compiles while you play")
+                  : tr("Shaders: not pre-compiled, they compile while you play"),
+            s: (compiling ? "loading" : sh.state === "done" ? "ok" : "unknown") as S,
+          },
+        ]
+      : []),
+    { label: tr("Applying settings ({0})", custom ?? (tier ? tierLabel(tier) : "")), s: compiling ? "unknown" : applied ? "ok" : "loading" },
     {
       label: tr("Preparing mod menu"),
       s: staged ? "ok" : failed ? "fail" : applied ? "loading" : "unknown",
@@ -48,7 +70,8 @@ export function LaunchOverlay() {
     },
   ];
   const done = steps.filter((x) => x.s === "ok").length;
-  const pct = Math.round((done / steps.length) * 100);
+  // while compiling, the bar follows the shaders (their step is most of the wait)
+  const pct = compiling ? (sh?.pct ?? 0) : Math.round((done / steps.length) * 100);
 
   useEffect(() => {
     if (!launching || !gameUp) return;
@@ -110,9 +133,15 @@ export function LaunchOverlay() {
                   ? tr("The launcher stopped")
                   : gameUp
                     ? tr("Have fun!")
-                    : tr("Launching the game…")}
+                    : compiling
+                      ? tr("Pre-compiling shaders…")
+                      : tr("Launching the game…")}
               </h2>
-              <p className="mt-3 text-sm leading-relaxed text-white/60">{tr("Applying settings and starting GTA VI through the {0} launcher.", <span className="font-semibold text-strong">{custom ?? (tier ? tierLabel(tier) : "")}</span>)}</p>
+              <p className="mt-3 text-sm leading-relaxed text-white/60">
+                {compiling
+                  ? tr("Translating every shader of the game once, so it doesn't stutter or stay black while you play. The game starts by itself when this is done.")
+                  : tr("Applying settings and starting GTA VI through the {0} launcher.", <span className="font-semibold text-strong">{custom ?? (tier ? tierLabel(tier) : "")}</span>)}
+              </p>
             </div>
 
             {/* Steps */}
@@ -171,9 +200,16 @@ export function LaunchOverlay() {
               ) : (
                 <div />
               )}
-              <Button variant="secondary" size="sm" onClick={() => setLaunching(null)}>
-                {failed || exitedQuiet ? tr("Close") : tr("Hide")}
-              </Button>
+              <div className="flex items-center gap-2">
+                {compiling && tier && (
+                  <Button variant="ghost" size="sm" onClick={() => void api.shaderStop(tier)}>
+                    {tr("Stop and play now")}
+                  </Button>
+                )}
+                <Button variant="secondary" size="sm" onClick={() => setLaunching(null)}>
+                  {failed || exitedQuiet ? tr("Close") : tr("Hide")}
+                </Button>
+              </div>
             </div>
           </div>
         </motion.div>

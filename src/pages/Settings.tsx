@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { LauncherUpdatePanel, TierUpdatesPanel } from "@/components/launcher/TierBuilds";
-import { AppWindow, Download, Languages, FolderOpen, Info, MonitorUp, Palette, Power, RotateCcw, Settings2, SlidersHorizontal, Wand2, Zap } from "lucide-react";
+import { AppWindow, Download, Languages, FolderOpen, Info, MessageCircle, MonitorUp, Palette, Power, RotateCcw, Settings2, SlidersHorizontal, Wand2, Zap } from "lucide-react";
 import type { LayoutInfo, MinimizeBehavior, StartupBehavior } from "@/types/api";
 import { api, isTauri, pickFolder } from "@/services/api";
 import { useApp } from "@/stores/app";
@@ -147,6 +147,12 @@ export function Settings() {
               title={tr("Launch on Windows startup")}
               description={autostart?.enabled && !autostart.currentExe ? tr("An older FurrVI entry is registered; toggle off and on to point it at this copy.") : tr("Adds a per-user startup entry. No administrator rights needed.")}
               control={<Switch label={tr("Launch on Windows startup")} checked={!!autostart?.enabled} disabled={!autostart || !isTauri} onChange={toggleAutostart} />}
+            />
+            <SettingRow
+              icon={<MessageCircle />}
+              title={tr("Discord status")}
+              description={tr("Shows \"Playing FurrVI\" on your Discord profile while the launcher is open (and which build you're playing), with a Join today ! button to the FurrVI Discord.")}
+              control={<Switch label={tr("Discord status")} checked={!config.app.discordPresenceOff} onChange={(v) => update((c) => void (c.app.discordPresenceOff = !v))} />}
             />
             <SettingRow
               icon={<MonitorUp />}

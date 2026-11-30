@@ -17,6 +17,7 @@ pub mod nip;
 pub mod nvidia_drs;
 pub mod paths;
 pub mod platform;
+pub mod presence;
 pub mod processes;
 pub mod report;
 pub mod saves;
@@ -41,6 +42,13 @@ pub fn run() {
             // while a MID or HIGH window is in front
             keybinds::update(&app.state::<commands::AppState>().cfg.lock().unwrap().keybinds);
             keybinds::spawn();
+            // Discord Rich Presence for as long as the launcher is open (Settings → General switches it off)
+            let presence_handle = app.handle().clone();
+            presence::spawn(move || {
+                let state = presence_handle.state::<commands::AppState>();
+                let off = state.cfg.lock().unwrap().app.discord_presence_off;
+                (off, if off { vec![] } else { processes::list_game_processes() })
+            });
             // Kick / Rumble chat for the chaos mod, only while a game runs.
             let handle = app.handle().clone();
             let bridge = app.state::<commands::AppState>().chat.clone();

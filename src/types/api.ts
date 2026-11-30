@@ -77,6 +77,8 @@ export interface AppConfig {
     reduceMotion: boolean;
     /** "en", "fr", "es", "ar", "pt-BR", "ckb", "de", "lb" or "it"; empty until chosen (English) */
     language: string;
+    /** Discord Rich Presence switched off */
+    discordPresenceOff?: boolean;
   };
   lossless: LosslessPrefs;
   chatBridge: ChatBridgePrefs;

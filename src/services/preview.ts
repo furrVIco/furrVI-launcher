@@ -50,6 +50,8 @@ export const PREVIEW_CONFIG: AppConfig = {
 };
 
 let config: AppConfig = structuredClone(PREVIEW_CONFIG);
+/** shader pre-compiles started in the preview */
+const previewShaders: Record<string, { step: "running" | "done" | "stopped"; polls: number }> = {};
 const ROOT = "C:\\GTA (preview)";
 const PKG = `${ROOT}\\xcl-dev\\retail-runs\\package-1.0.2.1`;
 
@@ -254,15 +256,32 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
       return r(previewTierDelete(args?.tier as Tier));
     case "custom_list":
       return r(PREVIEW_BUILDS.map((b) => ({ build: b, state: "ready", step: null, message: "", exe: null, trainerLoader: true, dataDir: b.dir, log: null, logTail: [], needsTools: false })));
-    case "shader_targets":
+    case "shader_targets": {
+      // a pre-compile started in the preview counts up over a few polls, then finishes
+      const job = (key: string) => {
+        const j = previewShaders[key];
+        if (!j) return null;
+        if (j.step === "running") {
+          j.polls += 1;
+          if (j.polls >= 5) j.step = "done";
+        }
+        const n = Math.min(25800, j.polls * 5200);
+        return { step: j.step, message: j.step === "done" ? `${n} shaders pre-compiled in 2 min 0 s.` : j.step === "stopped" ? "Stopped." : "", log: "", shaders: n, failed: 0, percent: j.step === "running" ? Math.min(99, j.polls * 20) : null, startedAt: "" };
+      };
       return r([
-        { key: "mid", label: "FurrVI MID", supported: true, reason: null, job: null, last: { runtime: "", at: "2026-11-30T15:21:00Z", shaders: 25776, failed: 229, seconds: 106 }, current: true },
-        { key: "high", label: "FurrVI HIGH", supported: true, reason: null, job: { step: "running", message: "", log: "", shaders: 9000, failed: 0, percent: 35, startedAt: "" }, last: { runtime: "", at: "2026-11-28T10:00:00Z", shaders: 25800, failed: 230, seconds: 110 }, current: false },
+        { key: "mid", label: "FurrVI MID", supported: true, reason: null, job: job("mid"), last: { runtime: "", at: "2026-11-30T15:21:00Z", shaders: 25776, failed: 229, seconds: 106 }, current: previewShaders.mid?.step === "done" },
+        { key: "high", label: "FurrVI HIGH", supported: true, reason: null, job: job("high"), last: { runtime: "", at: "2026-11-28T10:00:00Z", shaders: 25800, failed: 230, seconds: 110 }, current: previewShaders.high?.step === "done" },
         ...PREVIEW_BUILDS.map((b, i) => ({ key: `custom:${b.id}`, label: b.name, supported: i === 0, reason: i === 0 ? null : "This build has no shader pre-compiler (its host lacks the `shaders` command).", job: null, last: null, current: false })),
       ]);
+    }
     case "shader_start":
-    case "shader_stop":
+      previewShaders[String(args?.key)] = { step: "running", polls: 0 };
       return r(undefined);
+    case "shader_stop": {
+      const j = previewShaders[String(args?.key)];
+      if (j?.step === "running") j.step = "stopped";
+      return r(undefined);
+    }
     case "custom_tools":
       return r({ cargo: null, msvc: false, git: null });
     case "custom_rename": {
