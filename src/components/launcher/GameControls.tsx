@@ -140,9 +140,13 @@ export function PlayButton({ tier, className }: { tier: Tier; className?: string
   const launching = useApp((s) => s.runtime?.launch?.running ?? false);
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState<LaunchPlan | null>(null);
+  // the build's shaders were never pre-compiled (or the build changed since): offer that before the first start
+  const [nudge, setNudge] = useState(false);
+  const [noAsk, setNoAsk] = useState(false);
   const close = useCloseGame();
+  const nudgeKey = `furrvi.shaderNudge.${tier}`;
 
-  const play = async () => {
+  const play = async (skipNudge = false) => {
     setBusy(true);
     try {
       const plan = await refreshPlan(tier);
@@ -150,6 +154,15 @@ export function PlayButton({ tier, className }: { tier: Tier; className?: string
       if (!plan.ready) {
         setBlocked(plan);
         return;
+      }
+      // A start without pre-compiled shaders translates thousands of them while the game runs: the world stays black
+      // or broken at a few FPS for minutes (issues: HIGH on an RTX 4060, MID on an RX 7800 XT, 2026-11-30).
+      if (!skipNudge && localStorage.getItem(nudgeKey) !== "skip") {
+        const t = (await api.shaderTargets().catch(() => null))?.find((x) => x.key === tier);
+        if (t && t.supported && !t.current && t.job?.step !== "running") {
+          setNudge(true);
+          return;
+        }
       }
       await api.launch(tier);
       // HIGH: a start can take over console / DLSS / frame generation chosen in the game's F1 menu
@@ -196,7 +209,7 @@ export function PlayButton({ tier, className }: { tier: Tier; className?: string
           </span>{tr("Close")}</button>
       ) : (
         <button
-          onClick={play}
+          onClick={() => void play()}
           disabled={busy || launching}
           className={cn(pill, "bg-white text-ink hover:bg-white/90 disabled:cursor-wait disabled:opacity-80", className)}
         >
@@ -211,6 +224,50 @@ export function PlayButton({ tier, className }: { tier: Tier; className?: string
         </button>
       )}
       {tr(close.dialog)}
+      <Dialog
+        open={nudge}
+        onOpenChange={setNudge}
+        title={tr("Pre-compile {0}'s shaders first?", tierLabel(tier))}
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                if (noAsk) localStorage.setItem(nudgeKey, "skip");
+                setNudge(false);
+                void play(true);
+              }}
+            >
+              {tr("Play anyway")}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={async () => {
+                if (noAsk) localStorage.setItem(nudgeKey, "skip");
+                setNudge(false);
+                try {
+                  await api.shaderStart(tier);
+                  toast({ kind: "info", title: tr("Pre-compiling {0}'s shaders", tierLabel(tier)), body: tr("A couple of minutes. Tools → Pre-compile shaders shows the progress; press Play when it's done.") });
+                  useApp.getState().go("tools");
+                } catch (e) {
+                  toast({ kind: "error", title: tr("Could not pre-compile shaders"), body: errMsg(e) });
+                }
+              }}
+            >
+              {tr("Pre-compile now")}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm text-soft">
+          <p>{tr("Without it, the first start translates thousands of shaders while you play: the world can stay black or glitchy and run at a few FPS for several minutes, even though the FPS counter shows a high number.")}</p>
+          <p>{tr("Pre-compiling takes about 2 minutes (about 1 GB of disk) and is needed once per build version.")}</p>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
+            <input type="checkbox" checked={noAsk} onChange={(e) => setNoAsk(e.target.checked)} />
+            {tr("Don't ask again for {0}", tierLabel(tier))}
+          </label>
+        </div>
+      </Dialog>
       <Dialog
         open={!!blocked}
         onOpenChange={(o) => !o && setBlocked(null)}

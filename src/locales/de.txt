@@ -1038,3 +1038,11 @@ Maus
 Kamera mit der Maus und Maustasten als Tasten
 Maustasten gehen auch als Tasten: Klicke unten auf eine Steuerung und dann auf die gewünschte Maustaste (links, rechts, Mitte, zurück oder vor).
 Taste drücken oder klicken…
+Zuerst die Shader von {0} vorkompilieren?
+Trotzdem spielen
+Shader von {0} werden vorkompiliert
+Ein paar Minuten. Tools → Shader vorkompilieren zeigt den Fortschritt; drücke Spielen, wenn es fertig ist.
+Jetzt vorkompilieren
+Ohne das übersetzt der erste Start Tausende Shader während du spielst: Die Welt kann minutenlang schwarz oder fehlerhaft bleiben und mit wenigen FPS laufen, auch wenn der FPS-Zähler eine hohe Zahl zeigt.
+Vorkompilieren dauert etwa 2 Minuten (rund 1 GB Speicher) und ist einmal pro Build-Version nötig.
+Für {0} nicht mehr fragen
