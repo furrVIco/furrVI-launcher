@@ -1,0 +1,714 @@
+// Mirrors the Rust types serialized by src-tauri (camelCase). Keep in sync with
+// src-tauri/src/{config,hardware,launcher,trainer,monitoring,commands}.
+
+export type Tier = "mid" | "high";
+export type Resolution = "720p" | "1080p" | "1440p";
+export type ConsoleProfile = "series-s" | "series-x";
+export type Upscaler =
+  | "fsr-off"
+  | "fsr-quality"
+  | "fsr-balanced"
+  | "fsr-performance"
+  | "dlss-quality"
+  | "dlss-balanced"
+  | "dlss-performance";
+export type AmbientMode = "Constant" | "Estimate" | "Off";
+export type BakeSources = "Off" | "Count" | "Upload";
+
+export interface GraphicsSettings {
+  resolution: Resolution;
+  console: ConsoleProfile;
+  upscaler: Upscaler;
+  frameGeneration: boolean;
+  smoothMotion: boolean;
+  rayTracing: boolean;
+  ambientMode: AmbientMode;
+  ambientFloor: number;
+  ambientStrength: number;
+  bakeSources: BakeSources;
+  framesInFlight: number;
+  fsrQuality: number;
+  fsrSharpen: number;
+  mouseLook: boolean;
+  mouseSensitivity: number;
+}
+
+export type TuningMode = "auto" | "manual";
+export type CcdPlacement = "far" | "off";
+export interface RebarWindows {
+  mb: number;
+  pct: number;
+}
+
+export interface HardwareOverrides {
+  mode: TuningMode;
+  textureRoomPercentMid: number | null;
+  textureRoomPercentHigh: number | null;
+  ccd: CcdPlacement | null;
+  laneCore: boolean | null;
+  rebarWindows: RebarWindows | null;
+  cardStepsMb: number | null;
+  assumeRtx: boolean | null;
+}
+
+export type Theme = "night" | "midnight" | "obsidian" | "arctic" | "gold" | "vice" | "emerald" | "crimson" | "luxembourg";
+export type StartupBehavior = "home" | "last-screen";
+export type MinimizeBehavior = "stay-open" | "minimize-on-launch";
+
+/** settings.xml name → value, and VICTORY_* → value ("" switches it off) */
+export interface AdvancedSettings {
+  game: Record<string, string>;
+  env: Record<string, string>;
+}
+
+export interface AppConfig {
+  version: number;
+  onboardingComplete: boolean;
+  paths: { gtaRoot: string | null; packageDir: string | null; furrviDir: string | null; buildsDir: string | null; midBuild?: string | null; highBuild?: string | null };
+  selectedTier: Tier;
+  graphics: { mid: GraphicsSettings; high: GraphicsSettings };
+  hardwareOverrides: HardwareOverrides;
+  trainer: { fpsCounter: boolean; enabled: boolean; onStart: StartCommands };
+  app: {
+    theme: Theme;
+    startup: StartupBehavior;
+    minimize: MinimizeBehavior;
+    lastScreen: string | null;
+    reduceMotion: boolean;
+    /** "en", "fr", "es", "ar", "pt-BR", "ckb", "de", "lb" or "it"; empty until chosen (English) */
+    language: string;
+  };
+  lossless: LosslessPrefs;
+  chatBridge: ChatBridgePrefs;
+  /** the player's keyboard binds per build: action id → virtual-key code */
+  keybinds: { mid: Record<string, number>; high: Record<string, number> };
+  /** the game's settings.xml values and the host's switches per build, beyond the basic settings (only what was changed) */
+  advanced?: { mid: AdvancedSettings; high: AdvancedSettings };
+  lastLaunch: {
+    tier: Tier;
+    at: string;
+    summary: string;
+    runDir: string | null;
+    logPath: string | null;
+  } | null;
+}
+
+export interface LoadOutcome {
+  status: "fresh" | "loaded" | "migrated" | "recovered-from-corrupt";
+  message: string | null;
+}
+
+export interface FileCheck {
+  label: string;
+  path: string;
+  present: boolean;
+}
+
+export interface PackageValidation {
+  path: string;
+  valid: boolean;
+  files: FileCheck[];
+  message: string;
+}
+
+export interface LayoutInfo {
+  gtaRoot: string;
+  furrviDir: string;
+  packageDir: string;
+  midLauncher: string;
+  highLauncher: string;
+  runsDir: string;
+  package: PackageValidation;
+}
+
+export interface Manifest {
+  schema: number;
+  product: string;
+  version: string;
+  channel: string;
+  releasedAt: string;
+  components: Record<string, { label: string; [k: string]: unknown }>;
+  updates: { enabled: boolean; feed: string | null; note: string };
+}
+
+export interface Bootstrap {
+  config: AppConfig;
+  load: LoadOutcome;
+  configPath: string;
+  logsDir: string;
+  appVersion: string;
+  manifest: Manifest;
+  detectedRoot: string | null;
+  layout: LayoutInfo;
+}
+
+export type GpuVendor = "nvidia" | "amd" | "intel" | "other";
+export type RebarStatus = "enabled" | "not-reported" | "unknown";
+
+export interface GpuInfo {
+  name: string;
+  vendor: GpuVendor;
+  vendorId: number;
+  deviceId: number;
+  dedicatedVramMb: number | null;
+  isRtx: boolean;
+  rtxGeneration: number | null;
+  d3d12: boolean | null;
+  highestShaderModel: string | null;
+  shaderModel66: boolean | null;
+  meshShaders: boolean | null;
+  resizableBar: RebarStatus;
+  driverVersion: string | null;
+}
+
+export interface CpuInfo {
+  name: string;
+  vendor: string;
+  logicalCores: number | null;
+  physicalCores: number | null;
+  avx2: boolean | null;
+  l3Caches: number | null;
+  ccdCount: number | null;
+  ccdSource: string | null;
+  dualCcdRyzen: boolean;
+}
+
+export interface HardwareReport {
+  gpu: GpuInfo | null;
+  gpus: GpuInfo[];
+  cpu: CpuInfo;
+  memory: { installedMb: number | null; visibleMb: number | null; availableMb: number | null };
+  os: { name: string; build: number | null; x64: boolean | null; /** Wine version on Linux */ wine?: string };
+  detectedAt: string;
+  errors: string[];
+}
+
+export type CheckStatus = "pass" | "warn" | "fail" | "unknown";
+export interface RequirementCheck {
+  id: string;
+  label: string;
+  status: CheckStatus;
+  detail: string;
+}
+
+export interface Capabilities {
+  rtx: boolean;
+  rtxSource: string;
+  highAllowed: boolean;
+  dlss: boolean;
+  smoothMotion: boolean;
+  meetsMinimum: boolean;
+  /** running on Linux through Wine / Proton */
+  linux?: boolean;
+}
+
+export interface Recommendation {
+  tier: Tier;
+  reasons: string[];
+  warnings: string[];
+}
+
+export interface AutoTuning {
+  textureRoomPercentMid: number;
+  textureRoomPercentHigh: number;
+  textureReason: string;
+  ccd: CcdPlacement;
+  ccdReason: string;
+  laneCore: boolean;
+  laneCoreReason: string;
+  rebarWindows: RebarWindows;
+  rebarReason: string;
+  cardStepsMb: number;
+  cardStepsReason: string;
+}
+
+export interface HardwareSummary {
+  report: HardwareReport;
+  requirements: RequirementCheck[];
+  capabilities: Capabilities;
+  recommendation: Recommendation;
+  auto: AutoTuning;
+}
+
+export interface InstallCheck {
+  root: string | null;
+  package: PackageValidation;
+  midLauncher: boolean;
+  highLauncher: boolean;
+  furrviDir: boolean;
+}
+
+export interface DependencyCheck {
+  id: string;
+  label: string;
+  path: string;
+  ok: boolean;
+  requiredFor: string;
+}
+
+export type ApplyStatus = "applied" | "fixed" | "no-effect" | "unsupported" | "driver";
+
+export interface SmoothMotionProfile {
+  tier: Tier;
+  executable: string;
+  profileName: string | null;
+  state: "ready" | "missing-profile" | "incomplete" | "unavailable";
+  smoothMotionEnabled: boolean | null;
+  dx12Allowed: boolean | null;
+  debugBarsDisabled: boolean | null;
+  note: string;
+}
+
+/** a setting in a player's NVIDIA Profile Inspector export */
+export interface NipSetting {
+  id: number;
+  label: string | null;
+  value: string;
+  valueType: string;
+}
+export interface NipProfile {
+  sourceName: string;
+  name: string;
+  executable: string;
+  tier: string;
+  settings: NipSetting[];
+}
+/** what an imported .nip would change; `foreign` names other programs it was made for */
+export interface NipPreview {
+  profiles: NipProfile[];
+  foreign: string[];
+}
+
+export interface SettingApplication {
+  key: string;
+  label: string;
+  requested: string;
+  effective: string;
+  status: ApplyStatus;
+  via: string | null;
+  matches: boolean;
+  note: string;
+}
+
+export interface PreflightCheck {
+  id: string;
+  label: string;
+  ok: boolean;
+  blocking: boolean;
+  detail: string;
+}
+
+export interface LaunchPlan {
+  tier: Tier;
+  script: string;
+  program: string;
+  args: string[];
+  env: { name: string; value: string }[];
+  cwd: string;
+  launcherCommand: string;
+  gameCommand: string | null;
+  settings: SettingApplication[];
+  checks: PreflightCheck[];
+  ready: boolean;
+  blockers: string[];
+  runPrefix: string | null;
+  runsDir: string;
+}
+
+export interface LaunchSnapshot {
+  tier: Tier;
+  pid: number;
+  startedAt: string;
+  running: boolean;
+  exitCode: number | null;
+  captureLog: string;
+  runDir: string | null;
+  tail: string[];
+}
+
+export interface GameProcess {
+  pid: number;
+  name: string;
+  path: string | null;
+  tier: Tier | null;
+}
+
+export interface RuntimeStatus {
+  launch: LaunchSnapshot | null;
+  processes: GameProcess[];
+  running: boolean;
+}
+
+export interface TrainerFileState {
+  path: string;
+  present: boolean;
+  size: number | null;
+  sha256: string | null;
+  modified: string | null;
+}
+
+export interface TrainerStatus {
+  distAsi: TrainerFileState;
+  distDll: TrainerFileState;
+  packageAsi: TrainerFileState;
+  packageDll: TrainerFileState;
+  asiInSync: boolean;
+  dllInSync: boolean;
+  viper: TrainerFileState;
+  viperMarkers: [string, boolean][];
+  viperBackups: string[];
+  menuKey: string;
+  menuKeySource: string;
+  bindings: { action: string; key: string }[];
+  syncScript: TrainerFileState;
+  viperExePresent: boolean;
+  toggleAvailable: boolean;
+  toggleReason: string;
+  state: "staged" | "out-of-sync" | "missing";
+}
+
+export interface KeyChange {
+  key: string;
+  file: string;
+  backup: string | null;
+  conflicts: string[];
+}
+
+export interface SyncResult {
+  ok: boolean;
+  exitCode: number | null;
+  output: string;
+  command: string;
+}
+
+export interface PerfSample {
+  at: string | null;
+  fps: number;
+  frameMs: number;
+  preparingMs: number | null;
+  gpuWaitMs: number | null;
+  copyBackMs: number | null;
+  draws: number | null;
+}
+
+export interface PerfSummary {
+  samples: number;
+  latestFps: number | null;
+  latestFrameMs: number | null;
+  medianFps: number | null;
+  minFps: number | null;
+  maxFps: number | null;
+}
+
+export interface MonitorChunk {
+  path: string;
+  exists: boolean;
+  offset: number;
+  size: number;
+  samples: PerfSample[];
+  lines: string[];
+  modified: string | null;
+}
+
+export interface StartCommands {
+  enabled: boolean;
+  delaySecs: number;
+  god: boolean;
+  neverWanted: boolean;
+  clearWeather: boolean;
+  hour: number | null;
+}
+
+export interface ChatBridgePrefs {
+  /** kept for older settings; always on */
+  enabled: boolean;
+  /** Twitch voting on (the channel is written for the trainer); the channel is kept while it's off */
+  twitchOn: boolean;
+  twitchChannel: string;
+  /** Rumble voting on (FurrVI reads the chat while the game runs) */
+  rumbleOn: boolean;
+  kickChannel: string;
+  rumble: string;
+}
+
+export interface ChatPlatformStatus {
+  state: "off" | "waiting" | "connecting" | "live" | "error";
+  detail: string;
+  forwarded: number;
+}
+
+export interface ChatBridgeStatus {
+  kick: ChatPlatformStatus;
+  rumble: ChatPlatformStatus;
+  file: string | null;
+  buffered: number;
+  dropped: number;
+}
+
+export interface FrameFactor {
+  name: string;
+  times: number;
+  source: string;
+}
+
+/** Frame generators on top of the rendered rate (DLSS FG, Smooth Motion, Lossless Scaling). */
+export interface OnScreen {
+  multiplier: number;
+  adaptiveTarget: number | null;
+  factors: FrameFactor[];
+  notes: string[];
+}
+
+export interface MonitorResponse {
+  chunk: MonitorChunk | null;
+  source: string;
+  summary: PerfSummary;
+  onScreen?: OnScreen;
+}
+
+// ---- saves ---------------------------------------------------------------------------------
+export interface SaveSlot {
+  folder: string;
+  kind: "save" | "profile" | "settings" | "other";
+  label: string;
+  revision: number;
+  size: number;
+  modified: string | null;
+}
+export interface SaveLocation {
+  id: string;
+  label: string;
+  note: string;
+  dataDir: string;
+  container: string | null;
+  slots: SaveSlot[];
+  importable: boolean;
+}
+export interface SaveImportResult {
+  target: string;
+  copied: string[];
+  backup: string | null;
+}
+export interface CharacterMoney {
+  /** 1 or 2: the inventory's place in the save (which protagonist is which is not confirmed). */
+  character: number;
+  checking: number;
+  savings: number;
+  cash: number;
+  checkingStacks: number;
+}
+/** What `saves_inspect` read from one story save slot. Read only. */
+export interface SaveInspection {
+  slot: string;
+  revision: number;
+  title: string;
+  slotName: string;
+  savedAt: string | null;
+  completion: number;
+  checksumOk: boolean;
+  characters: CharacterMoney[];
+  checkingTotal: number;
+  savingsTotal: number;
+  ledgerChecking: number | null;
+  ledgerSavings: number | null;
+}
+export interface BuildSettingOption {
+  value: string;
+  label: string;
+}
+export interface BuildSetting {
+  var: string;
+  label: string;
+  kind: "choice" | "text";
+  group: "menu" | "preset" | "detected";
+  options: BuildSettingOption[];
+  live: boolean;
+  hint: string | null;
+  /** the game executable reads it; false = only the fork's own launch script does, so FurrVI can't apply it */
+  read: boolean;
+}
+export interface BuildSettings {
+  source: string | null;
+  flagsRead: number;
+  settings: BuildSetting[];
+  values: Record<string, string>;
+}
+
+export interface SaveBackup {
+  name: string;
+  target: string;
+  created: string | null;
+  path: string;
+  slots: SaveSlot[];
+}
+
+// ---- custom builds -------------------------------------------------------------------------
+export interface CustomBuild {
+  id: string;
+  name: string;
+  url: string;
+  dir: string;
+  addedAt: string;
+}
+export type CustomStep = "cloning" | "building" | "done" | "failed";
+export interface CustomStatus {
+  build: CustomBuild;
+  state: "installing" | "ready" | "failed" | "not-built" | "missing";
+  step: CustomStep | null;
+  message: string;
+  exe: string | null;
+  trainerLoader: boolean | null;
+  dataDir: string;
+  log: string | null;
+  logTail: string[];
+}
+
+// ---- DLSS unlock ---------------------------------------------------------------------------
+export interface DlssUnlockInstalled {
+  files: string[];
+  dirs: string[];
+  backedUp: string[];
+  source: string;
+  installedAt: string;
+}
+export interface DlssUnlockStatus {
+  hostDir: string;
+  installed: DlssUnlockInstalled | null;
+  foreign: boolean;
+  releasesUrl: string;
+}
+
+export interface StallReport {
+  stalled: boolean;
+  count: number;
+  worstMs: number;
+  log: string | null;
+}
+
+export interface LosslessPrefs {
+  exe: string | null;
+  startWithGame: boolean;
+  autoScale: boolean;
+  autoScaleDelay: number;
+  scalingType: string;
+  frameGeneration: string;
+  lsfgMode: string;
+  lsfgMultiplier: number;
+  lsfgTarget: number;
+  flowScale: number;
+  lsfgSize: string;
+  sharpness: number;
+  drawFps: boolean;
+}
+export interface LosslessStatus {
+  exe: string | null;
+  valid: boolean;
+  message: string;
+  running: boolean;
+  settings: string;
+  profilesWritten: boolean;
+}
+
+// ---- run reports ----------------------------------------------------------------------------
+export interface RunInfo {
+  path: string;
+  tier: "mid" | "high" | "custom";
+  label: string;
+  modified: string | null;
+  size: number;
+}
+export interface RunSample {
+  t: number;
+  fps: number;
+  ms: number;
+  prep: number;
+  copies: number;
+  copyMb: number;
+  textures: number;
+  texMb: number;
+  wait: number;
+  back: number;
+  backMb: number;
+  draws: number;
+  heap: number;
+}
+export interface RunSummary {
+  median: number | null;
+  low: number | null;
+  worst: number | null;
+  best: number | null;
+  under15: number | null;
+  toWorld: number | null;
+  worldS: number;
+  msMedian: number | null;
+  drawsMedian: number | null;
+}
+export interface RunWarn {
+  level: string;
+  module: string;
+  key: string;
+  n: number;
+  first: number;
+  last: number;
+  example: string;
+}
+export interface RunLogLine {
+  t: number;
+  level: string;
+  module: string;
+  text: string;
+}
+export interface RunHistoryRow {
+  path: string;
+  when: string | null;
+  summary: RunSummary;
+  console: string | null;
+}
+export interface RunReport {
+  run: RunInfo;
+  started: string | null;
+  span: number;
+  console: string | null;
+  build: string | null;
+  switches: [string, string][];
+  summary: RunSummary;
+  samples: RunSample[];
+  worst: RunSample[];
+  warns: RunWarn[];
+  noise: [string, number][];
+  lines: RunLogLine[];
+  totalLines: number;
+  history: RunHistoryRow[];
+  worldDraws: number;
+}
+
+// ---- MID / HIGH builds from GitHub (src-tauri/src/tierbuild) ----------------------------------
+export type TierJobStep = "checking" | "downloading" | "extracting" | "done" | "failed";
+export interface TierJob {
+  step: TierJobStep;
+  message: string;
+  received: number;
+  total: number;
+  tag: string | null;
+}
+export interface TierBuildStatus {
+  tier: Tier;
+  /** "downloaded" by the launcher, "local" (the original MID/HIGH scripts on this PC), or "none" */
+  source: "downloaded" | "local" | "none";
+  installed: boolean;
+  dir: string | null;
+  version: string | null;
+  repo: string;
+  repoUrl: string;
+  buildsDir: string | null;
+  job: TierJob | null;
+}
+export interface TierRelease {
+  tag: string;
+  name: string;
+  publishedAt: string;
+  htmlUrl: string;
+  assetName: string;
+  assetUrl: string;
+  size: number;
+}

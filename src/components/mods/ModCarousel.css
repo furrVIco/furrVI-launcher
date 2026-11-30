@@ -1,0 +1,33 @@
+/* The Mods row shows whole cards only: as many as fit its width (2 to 5), each exactly that share of it, so no card is
+   ever cut at either side, and the row scrolls by whole cards. The 12px is the row's 6px padding on each side, which
+   keeps the cards' rings from being clipped. The row scrolls sideways with snapping and no scrollbar. */
+.mods-reach {
+  container-type: inline-size;
+}
+
+.mods-row {
+  scrollbar-width: none;
+}
+.mods-row::-webkit-scrollbar {
+  display: none;
+}
+
+.mods-card {
+  --mc-k: 2;
+  width: calc((100cqw - 12px - (var(--mc-k) - 1) * var(--mc-gap)) / var(--mc-k));
+}
+@container (min-width: 900px) {
+  .mods-card {
+    --mc-k: 3;
+  }
+}
+@container (min-width: 1500px) {
+  .mods-card {
+    --mc-k: 4;
+  }
+}
+@container (min-width: 1900px) {
+  .mods-card {
+    --mc-k: 5;
+  }
+}

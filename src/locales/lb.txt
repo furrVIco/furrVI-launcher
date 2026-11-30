@@ -1,0 +1,992 @@
+ · {0} kommend(er) gewielt, gëtt gelueden, soubal en erauskënnt
+ · nëmmen zum Kopéieren
+ (Ryzen mat zwee CCDen)
+, fir déi e gemaach ass.
+; si huet schonn DLSS-Frame-Generatioun, du brauchs dat also nëmme fir Multi-Frame-Generatioun.
+. De Girokonto deelen déi zwou Figuren; wéi eng Figur d'Lucia a wéi eng de Jason ass, ass nach net bestätegt.
+. Domat kënne RTX-20/30-Kaarten DLSS-Frame-Generatioun an RTX-40-Kaarte Multi-Frame-Generatioun benotzen.
+. Setz nëmme vertrauenswierdeg Repositoryen derbäi: Beim Baue gëtt hire Code ausgefouert. Dat pure Upstream-VIctory huet keng vun den MID/HIGH-Fixe géint Hänker a kann däi PC afréiere, während d'Welt lued; FurrVI passt drop op a bitt un, et zouzemaachen.
+.viper-Sécherungen am Package: {0}
+· Opnam {0}
+· kee Trainer-Loader
+(keng Ausgab)
+(keng – de Skript setzt seng eegen Ëmfeld)
+(net iwwerginn)
+{0} · {1} · {2} laang · {3} Logzeilen{4}
+{0} · Treiber {1}
+{0} · PID {1}
+{0} · Sëtzungsbericht
+{0} {1} Slot{2} op {3}
+{0} geséchert
+{0} Build{1} · spillen oder ee bäisetzen
+{0} kann nach net starten
+{0} Deeg hier
+{0} St. {1} Min.
+{0} St. hier
+{0} am Spill
+{0} ass elo am Treiber.
+Startbefehl fir {0}
+{0} MB / {1} %
+{0} Min.
+{0} Min. hier
+{0} aus {1} ewechgeholl
+{0} s
+{0} Spillstänn
+{0} geschéckt
+Astellunge fir {0} gespäichert
+{0} D'Versiounsdatei an d'Komponentelëscht si fir en zukünftegen Updater virbereet; installéier fir ze aktualiséieren e méi neit FurrVI-Setup iwwer dëst.
+Fréier Sëtzungen ({0}), déi neist als éischt.
+1 (manner Agabverzögerung)
+1 Dag hier
+1080p (1920 × 1080)
+1440p (2560 × 1440)
+16 MB
+2 (Standard)
+2 (méi flësseg)
+32 MB
+5. Perzentil
+720p (1280 × 720)
+8 MB
+Am Host-Dossier läit schonn eng dxgi.dll oder OptiScaler.ini, déi FurrVI net installéiert huet. Beim Installéiere gëtt se fir d'éischt geséchert.
+E Spill leeft; en neie Start gëtt refuséiert, bis et zou ass.
+Iwwer
+Aktioun néideg
+Aktiounen
+Adaptiv
+ADAPTIV
+Build bäisetzen
+Eegene Build bäisetzen
+VIctory-Build vu GitHub bäisetzen
+Setzt en Autostart-Agrag fir däi Benotzer derbäi. Keng Administrateursrechter néideg.
+Erweidert Astellungen
+Stëmmt mat de Geldbeträg iwwereneen
+All Build-Standardwäerter
+All Niveauen
+Och do: {0}
+Alt
+En eegene Build an deem Fall ëmmer automatesch zoumaachen
+Konstant Ëmgéigendsliicht
+Minimum vum Ëmgéigendsliicht
+Ëmgéigendsliicht
+Patches vum AMD-Fork
+En eelere FurrVI-Agrag ass registréiert; schalt en aus an nees un, fir datt en op dës Kopie weist.
+a spillt
+Anime4K
+ANSI-Faarfcode ewechgeholl
+Beim Start applizéiert
+Applizéieren
+Beim Spillstart applizéieren
+Dëse Profil applizéieren?
+Applizéier däin eegenen NVIDIA-Profile-Inspector-Export (.nip) op d'Builds vu FurrVI
+Astellunge gi applizéiert ({0})
+Astellunge gi applizéiert a GTA VI gëtt gestart iwwer de
+Arktis
+Wéi a kick.com/<numm>.
+Auto
+Automatesch Skaléierung
+Verzögerung vun der automatescher Skaléierung
+Automatesch Skaléierung am Spill
+Auto: {0} – {1}
+Auto: {0} MB – {1}
+Auto: {0} % – {1}
+Elo sécheren
+Sécherung ass feelgeschloen
+Sécherungen · {0}
+AUSGEWUEN
+Bescht
+BicubicCAS
+Bluttrout a Rosa.
+Duerchsichen
+Nei bauen
+Build-Standard
+Build-Numm
+Build-Astellungen
+Build-Dossier
+Integréiert
+Kamera
+Dëse Profil kann net benotzt ginn
+Ofbriechen
+Puffer pro Kaartschrëtt
+Feinastellung vun de Kaartschrëtt
+cargo build --release
+Boergeld
+CCD-Zouweisung
+CCDen ab {0}
+Änneren…
+geännert
+Kanalnumm
+Chaos-Chat
+Chaos Mod
+Figur
+Figur {0}
+Chat-Steierung
+Kontrolléier däi Spill a wiel en Niveau. Du kanns dat ëmmer änneren.
+Girokonto
+D'Ofhängegkeete vum Launcher gi kontrolléiert
+Girokonto: Kontobuch, leschte Stand
+Gëtt kontrolléiert…
+Kontrollen
+Wiel den ausgepakten Dossier. FurrVI kopéiert dxgi.dll, OptiScaler.ini, d'nvngx-DLLen an den OptiScaler-Dossier a mierkt sech, wat et kopéiert huet, fir datt „Ewechhuelen“ genee dat réckgängeg mécht.
+Wiel deng Sprooch
+Wiel deng Mods
+Wielen…
+Kloert Wieder
+Klon e VIctory-Fork vu GitHub, bau e mat cargo a spill e mam FurrVI-Trainer.
+Klonen a bauen
+Gëtt gekloont an
+Gëtt gekloont a gebaut
+Zoumaachen
+Spill zoumaachen
+Lafend Spill zoumaachen
+Spill zoumaachen
+Maach fir d'éischt d'Spill zou
+Maach fir d'éischt d'Spill zou.
+Maach d'Spill zou, fir Spillstänn z'änneren: Et schreift seng Spillstandsdateien, während et leeft.
+Lafend Spill zoumaachen?
+Op däi Wonsch no GPU-Hänker zougemaach.
+Eegene Build zougemaach
+Zoumaachen hält d'Spill un, ouni ze späicheren. „Weiderlafe loossen“ verstoppt dëst fir 2 Minutten.
+Zesummeklappen
+Säiteleescht zesummeklappen
+Geschwënn
+Befehl kopéiert
+Fortschrëtt
+Komponenten
+Ariichten
+Riicht Smooth Motion am NVIDIA Profile Inspector fir all ausféierbar Datei an.
+Bestäteg nëmmen, wann dëse PC eng NVIDIA-RTX-Kaart huet. Eng erkannt Net-RTX-GPU kann een net iwwergoen.
+Kollidéiert mat {0}
+Verbannen
+Konsol
+Konsolprofil
+Konstant
+Weider
+Weider zum Launcher
+Steierung
+cool_fox, d'agefruerent Strong3-Rezept, dat MID spillt
+Kopéiert
+Kopien
+Kopéieren
+Aktuelle Log-Wee kopéieren
+Kopéieren ass feelgeschloen
+kopéieren an
+Spillstand kopéieren
+Slot kopéieren
+Zeréckkopéieren
+Kär
+De Build konnt net bäigesat ginn
+De Bericht konnt net erstallt ginn
+De Start konnt net kontrolléiert ginn
+D'Spill konnt net zougemaach ginn
+D'Sëtzunge konnten net opgelëscht ginn
+Konnt net opgemaach ginn
+{0} konnt net opgemaach ginn
+NVIDIA Profile Inspector konnt net opgemaach ginn
+D'Spillstänn konnten net gelies ginn
+D'Build-Astellunge konnten net gelies ginn
+Konnt net ewechgeholl ginn
+Konnt net ëmbenannt ginn
+D'NVPI-Plaz konnt net gespäichert ginn
+Lossless Scaling konnt net gestart ginn
+De Build konnt net gestart ginn
+Start net méiglech
+Gezielt, net opgelëscht
+CPU
+CPU an Aarbechtsspäicher
+Erstallt vun
+Karmoisin
+Ctrl
+custom
+Eege Builds
+Eege Builds · {0}
+Eege Builds vu GitHub kommen an säin
+Och fir eege Builds
+Déif Gréng a Mënz.
+Standard
+Standardwäerter
+Verzögerung
+Kontroll vun den Ofhängegkeeten
+Detailer
+Nees erkennen
+Erkennen. Ofstëmmen. Optiméieren.
+Erkannt
+Erkannt Hardware
+Hardware gëtt erkannt
+Hardware gëtt erkannt…
+Erkennung ass feelgeschloen
+Ass anescht wéi d'Geldbeträg
+Desaktivéiert: keng Frame-Generatioun um aktuellen HIGH-Host (kuck uewen)
+Verwerfen
+DLSS Ausgewuen
+DLSS-Modus
+DLSS brauch eng NVIDIA-RTX-GPU
+DLSS Leeschtung
+DLSS Qualitéit
+DLSS-Fräischaltung
+DLSS-Fräischaltung installéiert
+DLSS-Fräischaltung ewechgeholl
+dlss-unlocked-standalone-*.zip
+dlssg_sm86
+stëmmt net iwwereneen
+Spender
+Eroflueden
+Zéi e Spillstand op en anere Build, fir en dohinner ze kopéieren, oder lee e Spillstand-Dossier aus Windows op e Build. D'Spillstänn vum Build gi virdru geséchert.
+Op en anere Build zéien, fir en dohinner ze kopéieren
+Draw-Calls
+Draw-Calls / Frame
+Draw-Calls / Frame
+Draw-Calls pro Frame
+Op e Build leeën
+Lee de Spillstand-Dossier op MID, HIGH oder en eegene Build.
+Hei ofleeën:
+dxgi.dll
+z. B. heap pass, copying back, WARN
+Fréier Sëtzungen
+Soss anzwousch
+Smaragd
+Verbessert Beliichtung a Reflexioune fir de beschte Look.
+Enter fir ze späicheren · Esc fir ofzebriechen
+Vu FurrVI derbäigesaten Ëmfeld
+FEELER
+Feeler
+Schätzung
+All 5 Sekonnen. Schattéiert: Luede (ënner {0} Draw-Calls pro Frame). Gestrachelt Linn bei 30.
+All Start preparéiert den Trainer selwer. Benotz dat nëmmen, fir en ouni Spillstart nei ze preparéieren. FurrVI\dist gëtt ni verännert.
+Genee dat, wat FurrVI ausféiert (d'Argumenter ginn eenzel iwwerginn, ni als eng eenzeg Zeecheketten).
+Ausféierbar Datei
+Exit-Code {0}
+ofgeschloss ({0})
+Säiteleescht opklappen
+Experimentell
+Experimentell: D'Frame-Generatioun vum Spill ass an dëse Builds net getest.
+Experimentell: Series X verursaacht an den aktuelle Builds staark Hänker (6–20 fps, en Hänker all Frame).
+Export ass feelgeschloen
+Bericht exportéieren
+Sëtzungsbericht exportéieren
+F4
+Feelgeschloen
+Familljespuerkont
+Wäit
+Dateien
+Dateie feelen
+Éischt Ariichtung
+Fléckeg maachen. Kontrolléieren. Ënnersichen.
+Fix
+FIX
+Fix multiplizéiert d'Frames; Adaptiv zielt op eng Zil-Framerate.
+Optiounen, déi FurrVI vu MID an HIGH kennt an déi dëse Build och liest.
+flamingo, Performance-Aarbecht
+Flow-Skaléierung
+Dossier
+Dossier feelt
+Dossier, an deen de Build gekloont gëtt
+Dossier.
+Fork-Patches
+A sengem Quellcode fonnt. Setz nëmmen e Wäert, falls du weess, wat e mécht; eidel benotzt de Standard vum Build.
+Am Quellcode vum Build fonnt (e liest {0} VICTORY_-Optiounen). Gëtt applizéiert, wa FurrVI e start.
+FPS
+FPS-Uweisung
+FPS am Laf vun der Zäit
+Frame-Generatioun
+Frame-Generatioun op der RTX-20- an -30-Serie (ShyVortex/dlss-unlocked)
+Frames an der Veraarbechtung
+Biller pro Sekonn
+Frames, déi d'Spill rendert, no de Frame-Zeilen a sengem Log
+Fréier de Moment an, fléi mat enger fräier Kamera duerch d'Zeen, verstopp den HUD a maach dann d'Foto.
+Ab {0}
+Vun eidele Stroosse bis zur Rushhour, fir Autoen a fir Leit.
+vun der Releases-Säit erof a pak et aus.
+Agefruerene Impressed-Build · per Hash fixéiert
+Agefruerene, per Hash kontrolléierte Impressed-Build fir all D3D12-GPU mat Mesh-Shaderen: dem Spill säi FSR, CCD/Lane-Core-Zouweisung, ReBAR-Fënsteren an de 16-MB-Kaartschrëtt-Fix fir schwéier Zeenen.
+FSR
+FSR-Qualitéit
+FSR-Qualitéit
+FSR-Schäerft
+Komplett Ausgab: {0}
+FurrVI
+FurrVI kontrolléiert virum Start alles, wat den Niveau-Launcher brauch. Maach déi rout markéiert Punkte fléckeg:
+FurrVI mécht dat lafend Spill zou (net gespäicherte Fortschrëtt geet verluer), waart, bis et ofgeschloss ass, a start {0} dann nees mat denge gespäicherten Astellungen.
+FurrVI konnt säi Backend net starten.
+FurrVI-Verzeechnes
+FurrVI huet am Quellcode vun dësem Build keng Astellunge fonnt, dofir leeft e mat sengen eegene Standardwäerter.
+FurrVI gëtt dës dem Trainer, soubal du op Spillen drécks. Si lafen eemol, no der Verzögerung hei ënnendrënner, wann d'Geschicht gelueden ass. Si änneren nëmmen dës Sëtzung: An deng Spillstänn gëtt näischt geschriwwen.
+FurrVI lued
+FurrVI leeft net als Administrateur. Dat meescht funktionéiert wéi gewinnt, mä e puer Aktiounen, wéi d'Applizéiere vu Grafiktreiber-Profiler, d'Zoumaache vun engem Spill, dat als Administrateur gestart gouf, oder d'Schreiwen a geschützten Dossieren, froen eventuell no enger Erlabnes oder funktionéieren net wéi erwaart.
+FurrVI leeft net als Administrateur. Dat meescht funktionéiert wéi gewinnt, mä e puer Aktiounen, wéi d'Applizéiere vu Grafiktreiber-Profiler, d'Zoumaache vun engem Spill, dat als Administrateur gestart gouf, oder d'Schreiwen a geschützten Dossieren, froen eventuell no enger Erlabnes oder funktionéieren net wéi erwaart.\n\nFir dat ze vermeiden, maach FurrVI zou, klick mat der rietser Maustast drop a wiel „Als Administrator ausführen“.
+FurrVI MID / HIGH / CUSTOM
+FurrVI mécht Lossless Scaling op, wa MID, HIGH oder en eegene Build start.
+FurrVI féiert d'Start-Skripter vu MID an HIGH mat denge Astellungen als Parameteren aus an ännert ni den agefruerene Build, d'Sécherungen oder déi offiziell Trainer-Dateien.
+FurrVI-Trainer
+FurrVI v{0}
+FurrVI benotzt se iwwerall. Du kanns se ëmmer an den Astellungen änneren.
+De Menü am Spill vu FurrVI mam Objet-Spooner.
+De Menü am Spill vu FurrVI selwer, mam Objet-Spooner. Wann de Mod-Menü-Schalter un ass, bréngt all Start (MID, HIGH an eegen Builds) en an d'Spillpackage; de Menü bleift zou, bis s du op seng Tast drécks.
+D'Violett vu FurrVI an d'Figure-Biller.
+Spill
+Spill zougemaach
+Spillbefehl (vum Skript ausgefouert)
+Spilldateien
+D'Spill kritt:
+Installatiounsverzeechnes vum Spill
+Spill-Launcher
+Spillpackage
+Spillpackage fonnt
+Spillpackage net fonnt
+Spillpackage aktualiséiert
+Spill gestart
+Gameplay
+Allgemeng
+git clone --depth 1
+GitHub-URL
+github.com/{0}
+Gottmodus
+Gold
+GPU
+GPU net erkannt. Ass et eng NVIDIA-RTX-Kaart?
+GPU-Typ konnt net erkannt ginn
+GPU-Waardezäit
+GPU-Waardezäit ms
+Grafik
+Grafik an Hardware
+Grafik vu béide Niveauen, Hardware-Virgaben an Trainer-Optioune ginn op hir Standardwäerter zeréckgesat. Installatiounsweeër, de gewielten Niveau an d'Ariichtung bleiwe wéi se sinn. Un d'Spilldateie gëtt net geréiert.
+No Meldung gruppéiert (Zuelen als N). Klick op eng, fir dono ze sichen.
+Hardware
+Hardware nees erkannt
+Hardware-Erkennung
+Hardware nach net erkannt
+Vill Spaass!
+Verstoppen
+Optioune verstoppen
+HIGH
+HIGH-Build
+HIGH brauch eng ënnerstëtzt NVIDIA-RTX-GPU.
+HIGH brauch eng ënnerstëtzt NVIDIA-RTX-GPU. Du kanns dës Astellungen änneren, mä HIGH start net op dësem PC.
+HIGH brauch eng NVIDIA-RTX-Grafikkaart
+HIGH-Texturspäicher
+Eng méi héich Opléisung kascht GPU-Zäit; meeschtens ass d'CPU d'Limit.
+Enthält Sync-Trainer.ps1, paths.ps1 an den offiziellen dist-Trainer.
+Knallrosa a Petrol-Neon.
+HTML-Bericht
+Hugo
+Äisblo op déifem Marineblo.
+Importéieren
+NVIDIA-Profil importéieren
+Dossier importéieren
+importéieren an
+Profil importéieren
+Spillstänn importéieren
+Am Spill
+Am Trainer
+an der Welt
+An der Welt
+An der Welt
+Indigo a Cyan.
+Info
+INFO
+Launcher gëtt initialiséiert
+Ukucken (nëmme liesen)
+Installatioun ass feelgeschloen
+Aus engem Dossier installéieren
+Installatiounsverzeechnes aktualiséiert
+Installéiert
+Installéiert · un
+Gëtt installéiert
+Ganz Zuel
+Interaktiv Virschau
+A wéi ee Build?
+E verschwënnt aus der FurrVI-Lëscht. De gekloonten Dossier, de Build a seng Spillstänn bleiwen op der Festplack; läsch se selwer, falls du se lassgi wëlls.
+Seng aktuell Spillstänn ginn virdru am FurrVI-Astellungsdossier geséchert (save-backups).
+Seng GPU-Aarbecht dauert bis zu
+Java
+elo grad
+FurrVI opgemaach loossen
+Weiderlafe loossen
+Looss dës Fënster op, bis d'Spill start.
+Halen. Réckelen. Weidermaachen.
+Gehalen an: {0}. Stell et iwwer „Sécherungen“ erëm hier.
+Tast
+Tast net geännert
+Taste a viper.toml:
+Ofstëmmungen op Kick a Rumble
+Kick-Kanal
+Lane-Core
+Lescht benotzt Säit
+Lescht Sëtzungen
+Spillen
+Start ass feelgeschloen
+Elo starten
+Beim Windows-Start opmaachen
+Launcher
+Verhale vum Launcher, Installatiounsweeër a Versiounsinformatiounen.
+Launcher-PID {0} ·
+Launcher-Astellungen zeréckgesat
+Launcher.
+Launcher. Weeër. Versioun.
+D'Spill gëtt gestart
+D'Spill gëtt gestart…
+Esou loosse wéi gespäichert
+Leonida
+Niveau
+Ageschränkte Modus · als Admin ausféieren, fir datt alles funktionéiert
+Live-Leeschtung
+Gëtt an all Spill gelueden, dat s du starts: MID, HIGH an eegen Builds.
+FurrVI-Moduler gi gelueden
+Moduler gi gelueden
+Luedbildschiermer
+Sichen
+LosslessScaling.exe sichen
+NVIDIA Profile Inspector sichen
+Sich fir d'éischt NVIDIA Profile Inspector
+Log-Wee kopéiert
+Look. Liicht. Leeschtung.
+sicht no engem Lafzäit-Log
+Sëtzunge gi gesicht…
+D'Spill gëtt gesicht…
+Lossless Scaling
+Lossless Scaling (Steam)
+FPS-Uweisung vu Lossless Scaling
+Lossless Scaling fonnt
+Lossless Scaling fänkt no der Verzögerung vu selwer un, d'Spillfënster ze skaléieren.
+Niddreg
+Niddreg FPS
+Méi niddreg ass méi séier; 100 ass déi bescht Qualitéit bei 1080p.
+LS1
+LSFG 1
+LSFG 2
+LSFG 3
+LSFG-Modus
+LSFG1
+LSFG2
+LSFG3
+Lëtzebuerg
+Haapt
+Manuell
+stëmmt mat dist iwwereneen
+Maximéieren
+Median
+Median ({0})
+Median-FPS
+Median an der Welt
+gerenderte Median ({0})
+Aarbechtsspäicher
+Menütast
+Menütast op {0} gesat
+Menü gelies aus {0}
+Gëtt fir all Build an dat eegent Treiberprofil vu FurrVI iwwerholl; Astellungen, déi d'Datei net ernimmt, bleiwe wéi se sinn. NVIDIA Profile Inspector leeft eemol, a Windows freet eventuell no Administrateursrechter.
+Meldung
+Meldungen, déi sech honnertfach oder méi dacks widderhuelen.
+MID
+MID-Build
+MID-Texturspäicher
+Mëtternuechtsblo
+Minimiséieren
+FurrVI minimiséieren
+Mod-Menü
+Modus
+Modifikator
+Mods
+Méi Draw-Calls, méi Aarbecht fir den Host.
+Méi Informatiounen
+Kamera mat der Maus
+Mausempfindlechkeet
+ms / Frame
+ms / gerenderte Frame
+ms pro Frame an der Welt. Fuer iwwer e Balken.
+Multiplikator
+Mäi Build
+Meng GPU ass eng NVIDIA-RTX-Kaart
+N
+Numm (fakultativ)
+Bal Schwaarz a Graphit, ouni Faarf.
+Nooste Noper
+Brauch eng NVIDIA-RTX-GPU vun der 40er- oder 50er-Serie
+Brauch git an d'Rust-Toolchain (cargo). FurrVI féiert aus:
+ni
+Ni gesicht
+Nächste Mod
+NIS
+Neen
+Keng {0}-Sëtzung huet e Log geschriwwen.
+Nach keng Sécherungen. FurrVI mécht eng virun all Import, all Kopie an all Restauratioun.
+Kee Build-Dossier festgeluecht (Astellungen → Weeër)
+Nach keng eege Builds.
+Keng fréier Sëtzungen.
+Keen Effekt bei dësem Build
+Keng Frame-Generatioun aktiv, d'Frames um Schierm sinn also déi gerendert Frames.
+Keng Frames an der Welt.
+Kee Spilldossier erkannt
+Et leeft kee Spill.
+Elo leeft kee Spillprozess.
+Keng GPU erkannt
+Keng Zeile fonnt.
+Nach keng Sëtzungen. Spill MID, HIGH oder en eegene Build, da kënnt säi Log hei.
+Fir dësen Niveau gouf nach kee Lafzäit-Log fonnt.
+Nach kee Lafzäit-Log fonnt.
+Nach kee Lafzäit-Log
+nach kee Lafzäit-Log
+Nach keng Spillstänn (ginn beim éischte Start ugeluecht).
+Nach keng Spillstänn.
+keng Slots
+keng Zäitstempelen
+Keng Warnungen.
+Kee Spillpackage
+Kee benotzbaart Lossless Scaling
+Keng gëlteg Installatioun
+Net disponibel
+Net gebaut
+Net gewielt
+Nach net gewielt
+Nach net kompatibel
+Net erkannt
+Net an dëser Versioun
+Nach net erauskomm. Wiel et elo, a FurrVI lued et beim Start, soubal et erauskënnt.
+Gëtt vun der Spill-EXE net gelies
+Net gemellt
+Net ageriicht
+Net ënnerstëtzt
+Näischt widderhëlt sech esou dacks.
+Nach näischt.
+NVIDIA-Treiber
+NVIDIA Profile Inspector
+NVIDIA-Profile-Inspector-Export
+NVIDIA Streamline (DLSS)
+NVPI fonnt
+Obsidian
+vun insgesamt {0}
+vun der Zäit an der Welt
+Aus
+Aus · net injizéiert
+Aus behält d'Opléisung vum Spill an erzeegt nëmme Frames.
+Aus zesumme mam Trainer
+Aus: D'Spiller starten onverännert, ouni Mod-Menü an ouni Chaos-Ofstëmmung. D'Grafikastellunge gëlle weiderhin.
+Aus: De Mod-Menü-Schalter ass aus.
+OK
+Un
+FPS um Schierm
+Beim Start
+Un, zesumme mam Mod-Menü-Schalter.
+Nëmme fir Ryzen-CPUe mat zwee CCDen
+Dossier opmaachen
+Spilldossier opmaachen
+NVPI opmaachen
+Startsäit
+Bericht opmaachen
+Mécht den Dossier mat runtime.log (MID) oder de Spill-Logs vum Host (HIGH) op.
+Mécht de Mod-Menü am Spill op. Aktuell {0}; eng Ännerung gëllt ab dem nächste Start.
+Fakultativ Skaléierung a Frame-Generatioun. Spill an der Fënster oder randlos.
+Optiounen
+OptiScaler mam
+Aner Optiounen, déi dëse Build liest
+Net méi aktuell: De nächste Start preparéiert et nei
+Ausgabopléisung, déi bei all Sëtzung an d'settings.xml vum Spill geschriwwe gëtt.
+Iwwerschriwwen · anescht wéi Auto
+Packagedateien, Hash vum agefruerene MID, HIGH-Host an Argumenter, Trainer-Markéierungen. Nëmme liesen.
+Deel vum FurrVI-Trainer, deen du verdeels: E leeft am Spill, soubal den Trainer injizéiert ass, a gëtt iwwer de Menü vum Trainer gesteiert. Wann de Mod-Menü-Schalter aus ass, ass en och net am Spill.
+Deeler vun dëser Datei si fir {0}. FurrVI léisst se ewech an applizéiert nëmmen d'Profiler vu sengen eegene Builds.
+Gëtt dem MID-Launcher bei all Start als -TextureRoomPercent, -Ccd, -LaneCore, -WindowsBarMB/-Pct an -CardStepsMB iwwerginn. Auto wielt d'Wäerter no denger Hardware; mat Manuell leeës du se selwer fest.
+Weeër
+Paus maachen, mat enger fräier Kamera fléien an den HUD fir d'Foto verstoppen.
+pro Iwwermëttlung, {0}-mol an de leschten 30 Sekonnen. Soulaang d'GPU esou beschäftegt ass, kann Windows den Desktop net nei zeechnen, dofir ruckelt oder fréiert alles. Builds ouni d'MID/HIGH-Fixe géint Hänker (wéi dat pure Upstream-VIctory) maachen dat, während d'Welt lued.
+Leeschtung
+LEESCHTUNG
+Leeschtung ·
+Leeschtungsmodus
+Fotomodus
+Wielen
+Wiel op d'mannst e Build, op deen et applizéiert gëtt.
+Wiel den Dossier, an deem deng GTA-Installatioun ass.
+Wiel d'Wieder an d'Auer, oder fréier d'Auer an.
+Wiel, wat an däi Spill kënnt. De FurrVI-Trainer a säi Chaos-Mod ginn bei all Start gelueden.
+Gewielt
+Gewielt. Et ass nach net am Spill: FurrVI lued et beim Start, soubal et erauskënnt.
+Spillen
+Spille mat
+Spillen. Moossen. Vergläichen.
+player.god on
+player.neverwanted on. Nach net komplett gepréift: D'Police kann a verschiddene Verfollegunge nach reagéieren.
+Spillt {0}{1}
+Spillt mam MID-Rezept: De FurrVI-Trainer kënnt an de Package (ausser de Mod-Menü-Schalter ass aus), den éischte Start fänkt mam Spillstand vu MID un, an e benotzt d'Opléisung, d'FSR- a Konsolastellunge vu MID, d'FPS-Uweisung an déi eegen Astellunge vum Build aus sengem Zännrad. E leeft als furrvi-custom.exe, fir datt FurrVI en zoumaache kann.
+Kontrolle virum Start
+Preparatioun
+Mod-Menü gëtt preparéiert
+Preparatioun ms
+Virastellung net applizéiert
+Virastellungen
+Virschaudaten
+De Virschaumodus start ni eppes.
+Virschaumodus: Hei gëtt näischt vun der Festplack gelies.
+Viregt Mod
+Fréier Spillstänn geséchert. Dossier: {0}
+Problem
+Profil applizéiert
+Profil net applizéiert
+Profiler a Lossless Scaling, déi FurrVI beim Start schreift (et muss dann zou sinn; wann et op ass, iwwerschreift et seng Astellungsdatei). Deng aner Profiler bleiwen onberéiert, an déi ursprénglech Astellunge ginn geséchert.
+Zoufälleg Effekter, e puer harmlos an e puer purt Chaos.
+Raytracing
+Nëmme liesen: am Späicher entschlësselt, et gëtt näischt geschriwwen.
+Nëmme liesen. Geld a Wäerter z'änneren ass nach net méiglech: Et waart op en Test vun der Integritéitskontroll (MAC) vum Spillstand am Spill, fir datt FurrVI ni e Spillstand schreift, deen d'Spill kéint refuséieren.
+Kontrollen, déi nëmme liesen a virun all Start lafen.
+Chat gëtt gelies
+Spillstänn gi gelies…
+Status gëtt gelies…
+Build-Astellunge gi gelies…
+Quellcode vum Build gëtt gelies…
+Spillstand gëtt gelies…
+Trainer-Dateie gi gelies…
+Prett
+Prett · op
+Prett fir ze spillen
+Echt indirekt Liicht aus dem Raytracing vum Spill. Aus behält déi mëll Opliichtung, déi HIGH elo benotzt.
+ReBAR-Fënsteren
+Nei bauen
+Lescht Logzeilen
+Recommandéiert
+Beweegung reduzéieren
+Referenzen
+Reflexiouns- an Ëmgéigendsliicht-Patches
+Reflexiounen
+Aktualiséieren
+Releases-Säit
+Nei zouuerdnen
+Ewechhuelen
+Ewechhuelen (bleift an enger Sécherung)
+{0} aus {1} ewechhuelen?
+{0} ewechhuelen?
+Ewechhuelen ass feelgeschloen
+Aus FurrVI ewechhuelen
+Aus der Lëscht ewechhuelen
+ewechgeholle Slot
+Ëmbenennen
+Gerendert FPS
+Gerendert FPS mol déi hei ënnendrënner opgezielte Frame-Generatoren
+Bericht
+Bericht exportéiert
+Ufuerderungen
+Zerécksetzen
+Launcher-Astellungen zerécksetzen
+Launcher-Astellungen zerécksetzen?
+Virgaben op Auto zerécksetzen
+Opléisung
+Nei starten
+Neistart ass feelgeschloen
+Spill nei starten
+Spill nei starten ({0})
+Spill nei starten ({0})?
+Restauréieren
+Sécherung restauréieren
+Grafik, Feinastellung an Trainer-Optiounen op Standard zerécksetzen. D'Weeër bleiwen.
+Restauréieren…
+Restauréiert
+Nach eng Kéier probéieren
+rgb(167 139 250 / 0.6)
+rgb(251 191 36 / 0.1)
+rgb(251 191 36 / 0.55)
+Nëmme RTX
+Rumble-Livestream
+Sëtzung
+Ariichtung starten
+Ariichtung nach eng Kéier starten?
+Sync-Trainer.ps1 ausféieren
+D'guidéiert Ariichtung nach eng Kéier duerchlafen (Installatioun, Hardware, Niveau).
+Sëtzungen
+Féiert NVIDIA Profile Inspector aus (freet no Administrateursrechter)
+Späicheren
+Spillstanddaten
+Gespäichert
+Spillstänn
+Spillstänn net geännert
+Gëtt gespäichert…
+Spuerkont: Kontobuch, leschte Stand
+Skaléierung
+Skaléierungsaart
+ScarlettPort
+Zeenebeliichtung
+ScriptHookVI, de Skript-Kär, op deem den Trainer leeft
+Astellunge sichen ({0})
+Am Log sichen
+Sekonnen nom Start vum Trainer (e start mam Spill, ier d'Luedbildschiermer eriwwer sinn).
+Wiel e GTA-VI-Spillstand-Dossier (data, 7952987A, saves oder e Slot-Dossier)
+Wiel den ausgepakten Dossier dlss-unlocked-standalone
+Wiel de FurrVI-Dossier
+Wiel den Dossier vum Spillpackage
+Wiel de GTA-Dossier
+Wiel de GTA-Dossier (oder den Dossier vum Spillpackage)
+Empfindlechkeet
+Series S (recommandéiert)
+Series X (experimentell)
+Vum Launcher gesat
+Stell d'Wieder an d'Dageszäit selwer an oder hal d'Auer an der gëllener Stonn un a looss se do.
+Ariichten
+Méi spéit ariichten
+Astellung 0x{0}
+Astellungen
+Astellungen net gespäichert
+Astellungsberäicher
+Astellungen, mat deenen dës Sëtzung gestart ass
+Ariichtung
+Staark Hänker an den aktuelle Builds
+SGSR
+SharpBilinear
+Schäerft
+Shift
+Aktuelle Startbefehl weisen
+Seng FPS-Uweisung weisen
+Weist beim Spillen deng Billerrate um Schierm.
+Himmelblo mat enger rouder Linn.
+Slot {0}, Revisioun {1}. Kontrollsumm vum Header
+Slot net ewechgeholl
+Smooth Motion (NVIDIA)
+Smooth-Motion-Virastellung applizéiert
+Flësseg, ofgestëmmt Gameplay fir méi Hardware.
+Bei verschiddene Starte kënne wéinst engem Upstream-Problem Faarfstreifen um Himmel an dobaussen optrieden. En Neistart vum Spill behieft dat.
+Spawnen. Upassen. Spillen.
+Trainer elo preparéieren?
+Trainer elo preparéieren
+Preparéiert a verbonnen
+Preparatioun ass feelgeschloen
+Ariichtung starten
+Mam Spill starten
+Start
+{0} gëtt gestart
+D'Spill gëtt gestart…
+De Launcher gëtt gestart
+Startfortschrëtt
+Startastellung net geännert
+Streaming
+Sync-Trainer.ps1 ofgeschloss.
+Gëllt beim nächste Spillstart.
+Zil
+Zil-Framerate
+target\release\victory.exe
+Getest den 29.11.2026 mat dlss-unlocked NR-v0.9.97 op HIGH. Mat ageschaltem Overlay-Menü vun OptiScaler ass den Host beim éischte Frame ofgestierzt; FurrVI schalt de Menü an d'Overlays elo bei der Installatioun aus, an HIGH leeft dann normal. Frame-Generatioun kritt et awer net: D'Streamline vun HIGH refuséiert DLSS-G („no supported adapter found“), well den HIGH-Host den éischte Grafikadapter kontrolléiert, deen op PCe mat integréierter Grafik net d'RTX-Kaart ass, op där e rendert (crates/victory-gpu/src/streamline.rs, default_adapter), an OptiScaler gesäit d'DLSS-Opriff vun HIGH ni, sou datt seng FSR-Frame-Generatioun sech och net aklinke kann. D'Installatioun bleift aus, bis en HIGH-Host-Build Frame-Generatioun ënnerstëtzt.
+Textur-Duerchgang (Heap)
+Texturspäicher
+Texturen
+Merci, datt s du FurrVI ënnerstëtz.
+Dësen Dossier enthält d'Spilldateien, läit awer net an der FurrVI-Struktur; d'Niveau-Launcher fannen en net.
+De Launcher ({0}) ass mam Code {1} ofgeschloss ginn.
+De Launcher ({0}) huet kee Parameter fir d'Kamera mat der Maus, dofir mécht dëse Schalter do näischt. HIGH kritt en als -MouseLook; eege Builds hunn hir eege Mausastellungen hannert dem Zännrad.
+De Chaos-Mod liest den Twitch-Chat selwer. Fir Kick a Rumble liest FurrVI de Chat, während d'Spill leeft, a gëtt all Noriicht un de Mod weider, deen d'Stëmme wéi 1, 2, 3 oder #2 zielt.
+D'Ofstëmmung vum Chaos-Mod. Den Trainer liest den Twitch-Chat selwer; de Kick- a Rumble-Chat erreechen en iwwer FurrVI, während d'Spill leeft (hei ënnendrënner astellen). Stëmme sinn Noriichte wéi 1, 2, 3 oder #2.
+Den eegene Build fréiert däi PC an
+Dat genee Skript, d'Argumenter an d'Ëmfeld, déi FurrVI benotzt – nëtzlech fir de Support.
+de Spilldossier
+D'Spillpackage gouf op der bekannter Plaz net fonnt.
+De GTA-Dossier, dee FurrVI, d'Niveau-Launcher an de Package enthält.
+Den HIGH-Launcher iwwerhëlt nëmmen den Texturspäicher (-TextureRoomPercent); de Rescht stëmmt e selwer of. Auto wielt de Wäert no denger Hardware; mat Manuell leeës du e selwer fest.
+Den Host-Dossier ass nees wéi virdrun.
+De Launcher ass ofgeschloss ginn, ouni d'Spill ze starten.
+De Launcher ass ofgeschloss ginn
+De Launcher wiesselt direkt. Den Text am Spill ännert sech net: D'Spill behält seng eege Sproochastellung.
+D'URL vum Livevideo, d'URL vu sengem Chat-Pop-up oder d'Chat-ID.
+de Log-Dossier
+De Mod-Menü ass aus: D'Spiller starten, ouni datt eppes injizéiert gëtt.
+Déi neiste {0} Zeilen. Wierder oder /Regex/.
+De Package huet kee shvi-Dossier, dofir gëtt et keng Plaz, fir Noriichten ofzeginn.
+D'.viper vum Package gëtt vum Patcher nei geschriwwen. Deng offiziell dist-Dateie ginn net verännert.
+D'Astellungen, déi säi Menü am Spill ubitt.
+De Slot gëtt an eng FurrVI-Sécherung geréckelt, net geläscht. Du kanns en iwwer „Sécherungen“ zeréckhuelen.
+Déi zéng schwaachst Ofschnitter vu 5 Sekonnen.
+D'Niveau-Launcher benotzen hiren eegene Package-Wee; SPILLEN ass gespaart, bis déi zwee iwwereneestëmmen.
+Den Trainer schalt dës selwer an · am Spill nach net getest
+D'VICTORY_-Schalter an der éischter Logzeil: wat de Launcher dem Spill wierklech iwwerginn huet.
+Designen
+duerno
+Dës kommen an d'
+Si gëllen ab dem nächste Start vum Build.
+DLLe vun Drëttanbidder, nëmme fir ee Spiller, mat dëse Builds net getest: Wann HIGH Problemer mécht, huel se hei ewech. Zil:
+Dëse Build liest weder VICTORY_LOAD_DLLS nach VICTORY_SHVI_CORE, dofir luede ScriptHookVI an de FurrVI-Trainer do net. D'Spill selwer leeft trotzdem.
+Déi ausféierbar Datei vun dësem Build liest dës Variabel net: Nëmmen dat eegent Start-Skript vum Fork mécht dat, dofir kann FurrVI se net applizéieren.
+De Menü vun dësem Build
+Dës Datei gouf fir {0} gemaach. FurrVI ännert ni de Profil vun engem anere Programm, kann dës Astellungen awer senge eegene Builds ginn:
+dësen Dossier
+Dëst féiert FurrVI\Sync-Trainer.ps1 fir d'Spillpackage aus. Et kopéiert trainer.asi a viper_trainer.dll aus FurrVI\dist an de Package a verbënnt se mat viper patch nei a game_scarlett_master.viper.
+Dat dauert e puer Minutten. Verfolleg et op der Kaart „Eege Builds“.
+Niveau
+Dageszäit
+Zäiten
+Fir dat ze vermeiden, maach FurrVI zou, klick mat der rietser Maustast drop a wiel „Als Administrator ausführen“.
+An d'Welt
+Tools
+Tools a Spillstänn
+Verkéiersdicht
+Trainer-Dateie feelen
+Trainer-Beräicher
+Trainer preparéiert
+Trainer preparéiert, MID-Grafikastellungen applizéiert.
+Trainer-Status net disponibel
+TrustNo1 · victory-fox-strong3-rt.exe
+TrustNo1 mat DLSS iwwer Streamline an NVIDIA-Zeenebeliichtung: richteg Nuechten, Luuchten, déi liichten, Reflexiounen a Waasser-Volumetrie. Nëmme RTX-GPUen.
+Ofstëmmungsmodus
+Schalt uewen d'Frame-Generatioun un: Wann se aus ass, start HIGH den Host mat --no-framegen-ready.
+Schalt d'Frame-Generatioun fir HIGH un an dréck dann am Spill op Insert fir den OptiScaler-Overlay.
+Stell d'Autoen an d'Leit op de Stroossen erop oder erof, vun enger rouger, eidler Stad bis zur Rushhour.
+Schalt de Mod-Menü un, fir dës ze benotzen: Si lafen iwwer den Trainer.
+Schalt d'Hannergrond- a Säitenanimatiounen aus.
+Ënner 15 FPS
+Onbekannt
+onbekannt
+Fräischaltung, als Proxy nieft den HIGH-Host geluecht
+Net gespäicherte Fortschrëtt am Spill geet verluer. FurrVI hält op:
+Net ënnerstëtzt
+Updates
+Eroplueden
+Hëllefsmëttel, Ënnerhalt a Feelerbehiewung.
+Wäerter, déi den Niveau-Launcher fir de Späicher, d'CPU-Zouweisung an d'Kaartiwwermëttlunge benotzt.
+Kontroll ass feelgeschloen
+Spilldateie kontrolléieren
+Spillinstallatioun gëtt kontrolléiert
+VI-Patch
+iwwer {0}
+Vice
+VIctory-Forke vu GitHub, op dësem PC gebaut a mam FurrVI-Trainer an de MID-Astellunge gespillt.
+victory-fork, Fixen an den Upscaler-Wee vun der Series S
+VIctory-NVIDIA, den DLSS-Host, deen HIGH spillt
+VIctory, d'Xbox-Series-Lafzäit, op där déi zwee Builds baséieren
+Logs ukucken
+Op Steam ukucken
+VIper, de .viper-Patcher, deen den Trainer abënnt
+Look
+VItoriaBr
+Waart op Frame-Zeilen (all 5 s)…
+Waart op d'Hardware-Erkennung…
+Waart op d'Spill
+Waarmt Gold op donkeler Bronze.
+WARNUNG
+Warnung
+Warnungen
+Wieder & Zäit
+Wëllkomm bei
+Wat de Launcher ({0}) iwwerhëlt. All Niveau behält seng eegen Astellungen.
+Wéini
+Beim Spillstart
+Wouhinner d'Zäit vun engem Frame geet
+Wou all Build seng Spillstänn lued: importéieren, Slots tëscht Builds kopéieren, sécheren a restauréieren.
+Wou FurrVI d'Builds ofleet. Eege Builds vu GitHub ginn a säi custom-Dossier gekloont.
+Wou soll FurrVI deng Builds ofleeën?
+Wéi eng Säit sech nom Luedbildschierm opmécht.
+Gëtt geschafft
+Aarbechtsdossier: {0}
+Welt
+Schlechtst
+Schlechtst Momenter an der Welt
+Xbox2Windows
+XBR
+xcl, d'Tools fir d'Spillpackage
+Jo
+däi Build-Dossier
+Deng Wiel ass anescht wéi dat, wat d'Spill kritt
+Deng aktuell Astellunge bleiwen; an der Ariichtung kanns du d'Installatioun an d'Hardware nach eng Kéier kontrolléieren an en Niveau wielen.
+Deng GPU ass aus der RTX-{0}-Serie
+Deng lescht Sëtzungen, wéi d'Spill elo leeft, an e komplette Bericht fir all Sëtzung.
+Däi PC
+Däi PC, sou wéi Windows en ugëtt.
+Däi PC, {0} iwwer Windows erkannt.
+De Chat vun dengem Stream stëmmt of, wat duerno geschitt.
+{0}/{1} erfëllt · {2}
+All {0} erfëllt
+Beweegung
+No vir
+Lénke Stick
+No hannen
+No lénks
+No riets
+Erop kucken
+Rietse Stick
+Erof kucken
+No lénks kucken
+No riets kucken
+Sprangen
+A
+Ducken
+B
+X-Tast
+X
+An e Gefier an- oder aus engem Gefier erausklammen
+Y
+Lénken Trigger (zielen)
+LT
+Rietsen Trigger (schéissen, fueren)
+RT
+Lénks Schëllertast
+LB
+Riets Schëllertast
+RB
+Op de lénke Stick drécken
+LS
+Op de rietse Stick drécken
+RS
+Menüen
+Pausemenü
+Menü
+Kaart
+Usiicht
+Steierkräiz uewen
+Steierkräiz
+Steierkräiz ënnen
+Steierkräiz lénks
+Steierkräiz riets
+Getosch mat {0}
+{0} ass elo op {1}.
+Dës Tast kann net benotzt ginn
+Wiel e Buschtaf, eng Zuel, eng F-Tast, eng Feiltast oder eng aner geleefeg Tast.
+Tastaturbefeeler
+{0} geännert
+Déi eegen Taste vum Build
+Dat sinn d'Tasten, déi am Build ({0}) agebaut sinn. Klick op eng Tast, fir se z'änneren. FurrVI tauscht deng Taste géint déi vum Spill, soulaang eng {0}-Fënster am Virdergrond ass, de Build selwer gëtt also ni verännert. D'Mod-Menü-Tast ({1}) stells du op der Säit „Mods“ an.
+Spilltast {0}
+Zeréck op {0}
+Dréck eng Tast…
+Leeën. Spillen. Widderhuelen.
+Tastebeleeung
+Deng Tastaturbefeeler fir {0}. All Niveau behält seng eegen.
+Twitch-Kanal op {0} gesat
+Twitch-Kanal ewechgeholl
+Twitch-Kanal net gespäichert
+Ofstëmmungen op Twitch, Kick a Rumble
+D'Zuschauer stëmmen iwwer den nächste Chaos-Effekt of, andeems se 1, 2 oder 3 tippen. Fir Twitch a Rumble brauchs du dech net unzemellen, just däi Kanal. Schalt am Spill am Chaos-Menü vum Trainer de Chaosmodus an d'Chat-Ofstëmmung un.
+Chat liesen
+Twitch-Kanal
+Wéi an twitch.tv/<numm>. Den Trainer liest e selwer.
+Kick verlaangt elo eng ugemellt Verbindung, déi FurrVI nach net huet: Stëmmen iwwer Kick komme fir de Moment net un.
+#{0}, gëtt vum Trainer am Spill gelies
+Kee Kanal festgeluecht
+Gesat
+D'Stëmme waarden {0} s op de Stream
+Keng Stream-Verzögerung
+Stream-Verzögerung net gespäichert
+Stream-Verzögerung
+Deng Zuschauer gesinn d'Spill e puer Sekonne méi spéit. All Ofstëmmung bleift esou vill méi laang op, fir datt spéit Stëmmen trotzdem zielen.
+Keng
+Ofstëmmungen op Twitch a Rumble
+De Chat stëmmt iwwer d'Chaos-Effekter vum Trainer of (Chaos-Menü, am Spill). Den Trainer liest den Twitch-Chat selwer; de Rumble-Chat erreecht en iwwer FurrVI, während d'Spill leeft (hei ënnendrënner astellen). Stëmme sinn Noriichte wéi 1, 2, 3 oder #2.
+Twitch-Ofstëmmung aus
+Twitch-Ofstëmmung
+Rumble-Ofstëmmung
+Ausgeschalt
+D'Astellunge gi applizéiert a GTA VI gëtt iwwer de Launcher ({0}) gestart.
+Automatesch Updates
+Elo disponibel
+Konfiguratiounsschema
+Käre / Threads
+Dedizéierte VRAM
+Ryzen mat zwee CCDen
+Installéiert Versioun
+Launcher-Logs
+Logesch Prozessoren
+Mesh-Shaderen
+Numm
+Betribssystem-Build
+Physesch Käre
+Prozessor
+RAM installéiert / fräi
+Verëffentlecht
+Resizable BAR
+Astellungsdatei
+Shader-Modell
+Fir Windows benotzbar
+feelt
+ass anescht
+do
+Ënnerstëtzt
+aktivéiert

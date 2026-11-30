@@ -1,0 +1,36 @@
+{
+  "format": "furrvi-graphics-preset",
+  "version": 1,
+  "name": "Low-end PC",
+  "description": "6–8 GB graphics card (GTX 1660 / RTX 2060 / RX 6600 class), 6-core CPU, 16 GB RAM. Steady frame rate first: shorter detail distance, less grass, simple water, no motion blur.",
+  "tiers": {
+    "mid": {
+      "graphics": { "resolution": "1080p", "console": "series-s", "framesInFlight": 2, "fsrQuality": 2, "fsrSharpen": 0.5 },
+      "advanced": {
+        "game": {
+          "lodScale": "0.750000", "grassLod": "0.400000", "vehicleHDCount": "0", "treeTessellationEnabled": "false",
+          "decorationResolutionShift": "2", "manualMipBias": "-1.000000", "anisotropicFiltering": "4", "maxTexUpgradesPerFrame": "3",
+          "sharpenEnabled": "true", "sharpenIntensity": "0.600000", "motionBlur": "false",
+          "waterReflectionResX": "256", "waterReflectionResY": "128", "waterReflectionSSR": "false",
+          "shadowLongShadows": "false", "shadowParticleShadows": "false", "shadowAlphaTintedShadows": "false",
+          "volumetricsRaymarchResolutionUnclamped": "false", "ssroSampleCount": "1", "lensFlaresScreenResDivExponent": "3", "vrsEnabled": "true"
+        },
+        "env": { "VICTORY_PIPELINE_WORKERS": "2" }
+      }
+    },
+    "high": {
+      "graphics": { "resolution": "1080p", "console": "series-s", "upscaler": "dlss-performance", "frameGeneration": false, "rayTracing": false },
+      "advanced": {
+        "game": {
+          "lodScale": "0.750000", "grassLod": "0.400000", "vehicleHDCount": "0", "treeTessellationEnabled": "false",
+          "decorationResolutionShift": "2", "manualMipBias": "-1.000000", "anisotropicFiltering": "4", "maxTexUpgradesPerFrame": "3",
+          "sharpenEnabled": "true", "sharpenIntensity": "0.600000", "motionBlur": "false",
+          "waterReflectionResX": "256", "waterReflectionResY": "128", "waterReflectionSSR": "false",
+          "shadowLongShadows": "false", "shadowParticleShadows": "false", "shadowAlphaTintedShadows": "false",
+          "volumetricsRaymarchResolutionUnclamped": "false", "ssroSampleCount": "1", "lensFlaresScreenResDivExponent": "3", "vrsEnabled": "true"
+        },
+        "env": { "VICTORY_MENU_FPS": "60", "VICTORY_SKIP_BINK": "1", "VICTORY_PIPELINE_WORKERS": "2" }
+      }
+    }
+  }
+}

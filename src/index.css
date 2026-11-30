@@ -1,0 +1,486 @@
+@import "tailwindcss";
+
+/* ---- Design tokens ------------------------------------------------------------------------ */
+/* The website's design language (furrvi.co, after leem-site) in the reference launcher's type: Montserrat (geometric,
+   heavy capitals), near-black inks, hairlines, white pills for the main action, uppercase micro labels, and FurrVI's
+   violet-to-pink only where something fills or is chosen.
+   The launcher's own twist is glass: panels are see-through and blur the art behind them. */
+@theme {
+  --font-sans: "Montserrat Variable", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --font-display: "Montserrat Variable", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --font-serif: "Palatino Linotype", "Book Antiqua", Palatino, "Times New Roman", serif;
+  --font-mono: "Cascadia Code", "Cascadia Mono", Consolas, monospace;
+
+  /* surfaces (theme-switchable through the --surface-* variables below) */
+  --color-base: var(--surface-0);
+  --color-raised: var(--surface-1);
+  --color-panel: var(--surface-2);
+  --color-line: var(--surface-line);
+  --color-muted: var(--text-muted);
+  --color-soft: var(--text-soft);
+  --color-strong: var(--text-strong);
+  --color-ink: #0b0b0c; /* text on the white pills */
+
+  /* brand: the website's FurrVI violet and pink (from the logo's "VI") */
+  --color-brand: var(--accent);
+  --color-brand-hi: var(--accent-hi);
+  --color-brand-lo: var(--accent-lo);
+  --color-flare: var(--accent-2);
+  --color-visual: #22d3ee; /* HIGH tier */
+  --color-ok: #7dff8c; /* the website's live dot */
+  --color-warn: #fbbf24;
+  --color-bad: #ff6b6b;
+
+  /* type scale */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+
+  /* radii & shadows (the website's: 12px cards, 16px panels) */
+  --radius-panel: 1rem;
+  --shadow-glow: 0 0 0 1px rgb(154 60 255 / 0.35), 0 10px 32px -12px rgb(154 60 255 / 0.55);
+  --shadow-glow-cyan: 0 0 0 1px rgb(34 211 238 / 0.35), 0 10px 32px -12px rgb(34 211 238 / 0.45);
+  --shadow-panel: 0 16px 40px -12px rgb(0 0 0 / 0.75);
+
+  --animate-drift: drift 18s ease-in-out infinite alternate;
+  --animate-pulse-soft: pulse-soft 2.4s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+}
+
+@keyframes drift {
+  0% { transform: translate3d(-3%, -2%, 0) scale(1); }
+  100% { transform: translate3d(3%, 2%, 0) scale(1.08); }
+}
+@keyframes pulse-soft {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+:root,
+[data-theme="night"] {
+  --surface-0: #0b0b0c;
+  --surface-1: #111113;
+  --surface-2: #18181b;
+  --surface-line: rgb(255 255 255 / 0.08);
+  --text-strong: #ffffff;
+  --text-soft: #cfcfd4;
+  --text-muted: #858585;
+  --backdrop-a: rgb(154 60 255 / 0.2);
+  --backdrop-b: rgb(255 79 216 / 0.1);
+  /* glass: the see-through panels, and the shade that keeps text readable over the art */
+  --glass-fill: rgb(17 17 19 / 0.5);
+  --glass-line: rgb(255 255 255 / 0.08);
+  --glass-tile: rgb(255 255 255 / 0.045);
+  --shade: 11 11 12;
+  /* the accent: Default is FurrVI's violet and pink; every other theme sets its own */
+  --accent: #9a3cff;
+  --accent-hi: #b98aff;
+  --accent-lo: #7a1fe0;
+  --accent-2: #ff4fd8;
+  color-scheme: dark;
+}
+
+[data-theme="midnight"] {
+  --surface-0: #050816;
+  --surface-1: #0a0f24;
+  --surface-2: #10173a;
+  --surface-line: rgb(148 163 255 / 0.1);
+  --text-strong: #eef2ff;
+  --text-soft: #c3cbe8;
+  --text-muted: #8490b8;
+  --backdrop-a: rgb(67 56 202 / 0.22);
+  --backdrop-b: rgb(8 145 178 / 0.14);
+  --glass-fill: rgb(10 15 36 / 0.5);
+  --glass-line: rgb(148 163 255 / 0.1);
+  --glass-tile: rgb(148 163 255 / 0.05);
+  --shade: 5 8 22;
+  --accent: #6366f1;
+  --accent-hi: #a5b4fc;
+  --accent-lo: #4338ca;
+  --accent-2: #22d3ee;
+}
+
+[data-theme="obsidian"] {
+  --surface-0: #08080a;
+  --surface-1: #101012;
+  --surface-2: #17171a;
+  --surface-line: rgb(255 255 255 / 0.09);
+  --text-strong: #f5f5f5;
+  --text-soft: #c9c9cc;
+  --text-muted: #7d7d82;
+  --backdrop-a: rgb(140 140 150 / 0.14);
+  --backdrop-b: rgb(90 90 100 / 0.1);
+  --glass-fill: rgb(16 16 18 / 0.52);
+  --glass-line: rgb(255 255 255 / 0.1);
+  --glass-tile: rgb(255 255 255 / 0.05);
+  --shade: 8 8 10;
+  --accent: #a1a1aa;
+  --accent-hi: #d4d4d8;
+  --accent-lo: #71717a;
+  --accent-2: #e4e4e7;
+}
+
+[data-theme="arctic"] {
+  --surface-0: #06101a;
+  --surface-1: #0b1826;
+  --surface-2: #112236;
+  --surface-line: rgb(186 230 253 / 0.09);
+  --text-strong: #f0f9ff;
+  --text-soft: #c4dcec;
+  --text-muted: #7f9bb0;
+  --backdrop-a: rgb(56 189 248 / 0.18);
+  --backdrop-b: rgb(186 230 253 / 0.1);
+  --glass-fill: rgb(11 24 38 / 0.52);
+  --glass-line: rgb(186 230 253 / 0.1);
+  --glass-tile: rgb(186 230 253 / 0.05);
+  --shade: 6 16 26;
+  --accent: #38bdf8;
+  --accent-hi: #7dd3fc;
+  --accent-lo: #0284c7;
+  --accent-2: #e0f2fe;
+}
+
+[data-theme="gold"] {
+  --surface-0: #0e0b05;
+  --surface-1: #17120a;
+  --surface-2: #211a0e;
+  --surface-line: rgb(253 230 138 / 0.09);
+  --text-strong: #fffbeb;
+  --text-soft: #e8dcc0;
+  --text-muted: #a39572;
+  --backdrop-a: rgb(234 179 8 / 0.18);
+  --backdrop-b: rgb(251 191 36 / 0.1);
+  --glass-fill: rgb(23 18 10 / 0.52);
+  --glass-line: rgb(253 230 138 / 0.1);
+  --glass-tile: rgb(253 230 138 / 0.05);
+  --shade: 14 11 5;
+  --accent: #eab308;
+  --accent-hi: #fcd34d;
+  --accent-lo: #a16207;
+  --accent-2: #fde68a;
+}
+
+[data-theme="vice"] {
+  --surface-0: #100616;
+  --surface-1: #190a22;
+  --surface-2: #240f30;
+  --surface-line: rgb(244 114 182 / 0.09);
+  --text-strong: #fff1f8;
+  --text-soft: #f0c8de;
+  --text-muted: #a77d99;
+  --backdrop-a: rgb(236 72 153 / 0.2);
+  --backdrop-b: rgb(45 212 191 / 0.12);
+  --glass-fill: rgb(25 10 34 / 0.52);
+  --glass-line: rgb(244 114 182 / 0.1);
+  --glass-tile: rgb(244 114 182 / 0.05);
+  --shade: 16 6 22;
+  --accent: #ec4899;
+  --accent-hi: #f9a8d4;
+  --accent-lo: #be185d;
+  --accent-2: #2dd4bf;
+}
+
+[data-theme="emerald"] {
+  --surface-0: #04100b;
+  --surface-1: #091a12;
+  --surface-2: #0e241a;
+  --surface-line: rgb(110 231 183 / 0.09);
+  --text-strong: #ecfdf5;
+  --text-soft: #c3e6d6;
+  --text-muted: #7aa591;
+  --backdrop-a: rgb(16 185 129 / 0.18);
+  --backdrop-b: rgb(52 211 153 / 0.1);
+  --glass-fill: rgb(9 26 18 / 0.52);
+  --glass-line: rgb(110 231 183 / 0.1);
+  --glass-tile: rgb(110 231 183 / 0.05);
+  --shade: 4 16 11;
+  --accent: #10b981;
+  --accent-hi: #6ee7b7;
+  --accent-lo: #047857;
+  --accent-2: #a7f3d0;
+}
+
+[data-theme="crimson"] {
+  --surface-0: #120507;
+  --surface-1: #1c090c;
+  --surface-2: #280d12;
+  --surface-line: rgb(252 165 165 / 0.09);
+  --text-strong: #fff1f2;
+  --text-soft: #ecc8cc;
+  --text-muted: #a87c81;
+  --backdrop-a: rgb(220 38 38 / 0.2);
+  --backdrop-b: rgb(244 63 94 / 0.1);
+  --glass-fill: rgb(28 9 12 / 0.52);
+  --glass-line: rgb(252 165 165 / 0.1);
+  --glass-tile: rgb(252 165 165 / 0.05);
+  --shade: 18 5 7;
+  --accent: #dc2626;
+  --accent-hi: #f87171;
+  --accent-lo: #991b1b;
+  --accent-2: #fb7185;
+}
+
+[data-theme="luxembourg"] {
+  --surface-0: #06101a;
+  --surface-1: #0b1724;
+  --surface-2: #112131;
+  --surface-line: rgb(125 211 252 / 0.09);
+  --text-strong: #ffffff;
+  --text-soft: #d4e6f2;
+  --text-muted: #8aa3b5;
+  --backdrop-a: rgb(0 161 222 / 0.2);
+  --backdrop-b: rgb(237 41 57 / 0.12);
+  --glass-fill: rgb(11 23 36 / 0.52);
+  --glass-line: rgb(125 211 252 / 0.1);
+  --glass-tile: rgb(125 211 252 / 0.05);
+  --shade: 6 16 26;
+  --accent: #00a1de;
+  --accent-hi: #5cc8f0;
+  --accent-lo: #0077a8;
+  --accent-2: #ed2939;
+}
+
+
+/* a see-through panel: dark tint, hairline, and a blur of whatever is behind it */
+@utility glass {
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-line);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), var(--shadow-panel);
+  backdrop-filter: blur(24px) saturate(140%);
+}
+
+/* a lighter tile inside a glass panel */
+@utility glass-tile {
+  background: var(--glass-tile);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
+}
+
+/* the website's micro label, in capitals like the launcher's section heads */
+@utility label-micro {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+@utility fv-gradient {
+  background-image: linear-gradient(90deg, var(--color-brand), var(--color-flare));
+}
+
+@utility text-gradient {
+  background: linear-gradient(90deg, #c08bff 0%, var(--color-brand) 45%, var(--color-flare) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility text-shadow-soft {
+  text-shadow:
+    0 1px 2px rgb(0 0 0 / 0.55),
+    0 4px 18px rgb(0 0 0 / 0.35),
+    0 0 28px rgb(139 92 246 / 0.22);
+}
+
+@utility text-shadow-display {
+  text-shadow:
+    0 2px 4px rgb(0 0 0 / 0.65),
+    0 8px 28px rgb(0 0 0 / 0.45),
+    0 0 40px rgb(168 85 247 / 0.28);
+}
+
+@utility text-gradient-cyan {
+  background: linear-gradient(100deg, #cffafe 0%, #22d3ee 50%, #818cf8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@utility drag-region {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--text-soft);
+  font-family: var(--font-sans);
+  font-weight: 450;
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  overflow: hidden;
+}
+
+/* The page's background and grain only paint once the window is solid. While the loading box shows, and while it grows
+   into the launcher, the Tauri window is see-through (tauri.conf.json "transparent") and only the box may paint; App.tsx
+   sets data-window="solid" once the box has filled the window, and straight away in a browser, which can't be
+   see-through. */
+html[data-window="solid"] body {
+  background: var(--surface-0);
+}
+
+/* the website's fine film grain over everything, so the blacks aren't flat */
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s ease-out;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+html[data-window="solid"] body::after {
+  opacity: 0.05;
+}
+
+::selection {
+  background: #fff;
+  color: #0b0b0c;
+}
+
+/* Scrollbars that match the chrome */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+}
+
+:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.selectable {
+  user-select: text;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+[data-reduce-motion="true"] *,
+[data-reduce-motion="true"] *::before {
+  animation: none !important;
+}
+
+/* Theme tint: Default keeps everything. Other themes tint the pictures one colour (.theme-art), turn the violet
+   logo and wordmark to the theme's hue (.theme-mark), and point the app-icon violet of the charts and the live
+   readout at the accent. */
+:root {
+  --art-filter: none;
+  --mark-filter: none;
+  --violet: #a66bff;
+  --violet-hi: #c79bff;
+  --lilac: #d8b4fe;
+}
+.theme-art {
+  filter: var(--art-filter);
+}
+.theme-mark {
+  filter: var(--mark-filter);
+}
+html[data-theme="obsidian"] {
+  --art-filter: grayscale(1) brightness(0.9);
+  --mark-filter: grayscale(1) brightness(1.1);
+  --violet: var(--accent);
+  --violet-hi: var(--accent-hi);
+  --lilac: var(--accent-hi);
+}
+html[data-theme="arctic"] {
+  --art-filter: grayscale(1) sepia(1) hue-rotate(165deg) saturate(2.2) brightness(0.9);
+  --mark-filter: hue-rotate(-75deg) saturate(1.05);
+  --violet: var(--accent);
+  --violet-hi: var(--accent-hi);
+  --lilac: var(--accent-hi);
+}
+html[data-theme="gold"] {
+  --art-filter: grayscale(1) sepia(1) hue-rotate(5deg) saturate(2.4) brightness(0.92);
+  --mark-filter: hue-rotate(125deg) saturate(1.15);
+  --violet: var(--accent);
+  --violet-hi: var(--accent-hi);
+  --lilac: var(--accent-hi);
+}
+html[data-theme="vice"] {
+  --art-filter: grayscale(1) sepia(1) hue-rotate(290deg) saturate(2.4) brightness(0.9);
+  --mark-filter: hue-rotate(50deg) saturate(1.1);
+  --violet: var(--accent);
+  --violet-hi: var(--accent-hi);
+  --lilac: var(--accent-hi);
+}
+html[data-theme="midnight"] {
+  --art-filter: grayscale(1) sepia(1) hue-rotate(200deg) saturate(2.4) brightness(0.85);
+  --mark-filter: hue-rotate(-35deg);
+  --violet: var(--accent);
+  --violet-hi: var(--accent-hi);
+  --lilac: var(--accent-hi);
+}
+html[data-theme="emerald"] {
+  --art-filter: grayscale(1) sepia(1) hue-rotate(115deg) saturate(2) brightness(0.88);
+  --mark-filter: hue-rotate(-115deg) saturate(0.95);
+  --violet: var(--accent);
+  --violet-hi: var(--accent-hi);
+  --lilac: var(--accent-hi);
+}
+html[data-theme="crimson"] {
+  --art-filter: grayscale(1) sepia(1) hue-rotate(320deg) saturate(3) brightness(0.85);
+  --mark-filter: hue-rotate(85deg) saturate(1.1);
+  --violet: var(--accent);
+  --violet-hi: var(--accent-hi);
+  --lilac: var(--accent-hi);
+}
+html[data-theme="luxembourg"] {
+  --art-filter: grayscale(1) sepia(1) hue-rotate(160deg) saturate(2.4) brightness(0.9);
+  --mark-filter: hue-rotate(-80deg) saturate(1.05);
+  --violet: var(--accent);
+  --violet-hi: var(--accent-hi);
+  --lilac: var(--accent-hi);
+}
+
+/* The backdrop's slow camera: the art is always a little zoomed in, and the view eases between a few framings
+   (in, across, back out) over a minute-long loop, like a title-sequence pan. Each leg moves a few percent over
+   ~16 s: clearly moving, still slow enough not to make anyone queasy. Off when Windows asks for fewer animations. */
+@keyframes backdrop-camera {
+  0% {
+    transform: scale(1.1) translate3d(0, 0, 0);
+  }
+  25% {
+    transform: scale(1.22) translate3d(-4%, -2.5%, 0);
+  }
+  50% {
+    transform: scale(1.15) translate3d(3.5%, -3.5%, 0);
+  }
+  75% {
+    transform: scale(1.24) translate3d(1.5%, 2%, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(0, 0, 0);
+  }
+}
+.backdrop-camera {
+  animation: backdrop-camera 64s ease-in-out infinite;
+  will-change: transform;
+}
+@media (prefers-reduced-motion: reduce) {
+  .backdrop-camera {
+    animation: none;
+    transform: scale(1.04);
+  }
+}
+[data-reduce-motion="true"] .backdrop-camera {
+  animation: none;
+  transform: scale(1.04);
+}

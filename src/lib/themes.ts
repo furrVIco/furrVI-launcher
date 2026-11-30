@@ -1,0 +1,61 @@
+// Launcher themes: Default keeps FurrVI's own colours and art. Every other theme recolours the launcher (index.css,
+// [data-theme]) and shows the theme art from public/assets/themes/ instead of the character art.
+import type { Theme } from "@/types/api";
+
+export interface ThemeInfo {
+  id: Theme;
+  name: string;
+  blurb: string;
+  /** background, panel, accent, second accent: the preview card's swatch */
+  swatch: [string, string, string, string];
+}
+
+export const THEMES: ThemeInfo[] = [
+  { id: "night", name: "Default", blurb: "FurrVI's violet and the character art.", swatch: ["#0b0b0c", "#18181b", "#9a3cff", "#ff4fd8"] },
+  { id: "obsidian", name: "Obsidian", blurb: "Near-black and graphite, no colour.", swatch: ["#08080a", "#17171a", "#a1a1aa", "#e4e4e7"] },
+  { id: "arctic", name: "Arctic", blurb: "Ice blue on deep navy.", swatch: ["#06101a", "#112236", "#38bdf8", "#e0f2fe"] },
+  { id: "gold", name: "Gold", blurb: "Warm gold on dark bronze.", swatch: ["#0e0b05", "#211a0e", "#eab308", "#fde68a"] },
+  { id: "vice", name: "Vice", blurb: "Hot pink and teal neon.", swatch: ["#100616", "#240f30", "#ec4899", "#2dd4bf"] },
+  { id: "midnight", name: "Midnight Blue", blurb: "Indigo and cyan.", swatch: ["#050816", "#10173a", "#6366f1", "#22d3ee"] },
+  { id: "emerald", name: "Emerald", blurb: "Deep green and mint.", swatch: ["#04100b", "#0e241a", "#10b981", "#a7f3d0"] },
+  { id: "crimson", name: "Crimson", blurb: "Blood red and rose.", swatch: ["#120507", "#280d12", "#dc2626", "#fb7185"] },
+  { id: "luxembourg", name: "Luxembourg", blurb: "Sky blue with a red line.", swatch: ["#06101a", "#112131", "#00a1de", "#ed2939"] },
+];
+
+/** The theme art, used by every theme but Default. A missing file falls back to the default art. */
+export const THEME_ART = {
+  hero: "/assets/themes/hero.webp",
+  backdrop: "/assets/themes/backdrop.webp",
+  card: "/assets/themes/card.webp",
+  /** wide, bright frames cut for the MID and HIGH cards, one each so the two cards differ */
+  tierMid: "/assets/themes/tier-mid.webp",
+  tierHigh: "/assets/themes/tier-high.webp",
+};
+
+const KEY = "furrvi.theme";
+/** The last theme the launcher used, kept in the window's storage so the loading screen (shown before the settings
+ *  load) already wears it. Anything unknown reads as Default. */
+export function rememberedTheme(): Theme {
+  try {
+    const t = localStorage.getItem(KEY);
+    return THEMES.some((x) => x.id === t) ? (t as Theme) : "night";
+  } catch {
+    return "night";
+  }
+}
+export function rememberTheme(t: Theme) {
+  try {
+    localStorage.setItem(KEY, t);
+  } catch {
+    /* storage off: the loading screen falls back to Default */
+  }
+}
+
+/** The picture to show for `src` under `theme`: Default keeps it; the others swap in the theme art. */
+export function themedArt(theme: Theme | undefined, src: string): string {
+  if (!theme || theme === "night") return src;
+  if (src.includes("home-hero")) return THEME_ART.hero;
+  if (src.includes("onboarding-mid")) return THEME_ART.tierMid;
+  if (src.includes("onboarding-high")) return THEME_ART.tierHigh;
+  return THEME_ART.backdrop;
+}

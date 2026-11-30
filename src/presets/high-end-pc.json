@@ -1,0 +1,38 @@
+{
+  "format": "furrvi-graphics-preset",
+  "version": 1,
+  "name": "High-end PC",
+  "description": "16 GB+ graphics card (RTX 4080 / 4090 / 5080 / 5090 class), 8+ fast cores, 32 GB RAM. 1440p, long detail distance, sharp skin and textures, finer water, shadows and fog.",
+  "tiers": {
+    "mid": {
+      "graphics": { "resolution": "1440p", "console": "series-s", "framesInFlight": 2, "fsrQuality": 2, "fsrSharpen": 0.45 },
+      "advanced": {
+        "game": {
+          "lodScale": "1.500000", "grassLod": "1.200000", "vehicleLodBias": "1.000000", "vehicleHDCount": "6", "treeTessellationEnabled": "true",
+          "decorationResolutionShift": "0", "manualMipBias": "-1.500000", "anisotropicFiltering": "16", "maxTexUpgradesPerFrame": "10",
+          "sharpenEnabled": "true", "sharpenIntensity": "1.000000", "motionBlur": "false",
+          "waterReflectionResX": "1024", "waterReflectionResY": "512", "waterReflectionSSR": "true",
+          "shadowLongShadows": "true", "shadowParticleShadows": "true", "shadowAlphaTintedShadows": "true",
+          "directionalScreenSpaceShadowQuality": "2.000000", "worldHeightShadowQuality": "2.000000",
+          "volumetricsRaymarchResolutionUnclamped": "true", "ssroSampleCount": "4", "lensFlaresScreenResDivExponent": "1", "vrsEnabled": "false"
+        },
+        "env": { "VICTORY_PIPELINE_WORKERS": "8" }
+      }
+    },
+    "high": {
+      "graphics": { "resolution": "1440p", "console": "series-s", "upscaler": "dlss-quality", "frameGeneration": false, "rayTracing": false },
+      "advanced": {
+        "game": {
+          "lodScale": "1.500000", "grassLod": "1.200000", "vehicleLodBias": "1.000000", "vehicleHDCount": "6", "treeTessellationEnabled": "true",
+          "decorationResolutionShift": "0", "manualMipBias": "-1.500000", "anisotropicFiltering": "16", "maxTexUpgradesPerFrame": "10",
+          "sharpenEnabled": "true", "sharpenIntensity": "1.000000", "motionBlur": "false",
+          "waterReflectionResX": "1024", "waterReflectionResY": "512", "waterReflectionSSR": "true",
+          "shadowLongShadows": "true", "shadowParticleShadows": "true", "shadowAlphaTintedShadows": "true",
+          "directionalScreenSpaceShadowQuality": "2.000000", "worldHeightShadowQuality": "2.000000",
+          "volumetricsRaymarchResolutionUnclamped": "true", "ssroSampleCount": "4", "lensFlaresScreenResDivExponent": "1", "vrsEnabled": "false"
+        },
+        "env": { "VICTORY_DLSS_PRESET": "k", "VICTORY_SKIP_BINK": "1", "VICTORY_PIPELINE_WORKERS": "8" }
+      }
+    }
+  }
+}

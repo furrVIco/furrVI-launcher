@@ -1,0 +1,992 @@
+ · {0} futuro(s) escolhido(s), carregam quando saírem
+ · apenas copiar daqui
+ (Ryzen com dois CCDs)
+, para a qual ele foi feito.
+; ela já tem geração de quadros DLSS, então você só precisa disso para a geração de múltiplos quadros.
+. A conta corrente é compartilhada pelos dois personagens; ainda não se sabe qual é Lucia e qual é Jason.
+. Ele permite que placas RTX 20/30 usem a geração de quadros DLSS e as RTX 40 a geração de múltiplos quadros.
+. Adicione apenas repositórios em que você confia: compilar executa o código deles. O VIctory original não tem nenhuma das correções de travamento do MID/HIGH e pode congelar seu PC enquanto o mundo carrega; o FurrVI fica de olho nisso e oferece fechá-lo.
+Backups do .viper no pacote: {0}
+· captura {0}
+· sem carregador do trainer
+(sem saída)
+(nenhum — o script define o próprio ambiente)
+(não passado)
+{0} · {1} · {2} de duração · {3} linhas de log{4}
+{0} · driver {1}
+{0} · pid {1}
+{0} · relatório da sessão
+{0} {1} slot{2} para {3}
+{0} com backup
+{0} build{1} · jogar ou adicionar outro
+{0} ainda não pode iniciar
+há {0} dias
+{0} h {1} min
+há {0} h
+{0} no jogo
+{0} agora está no driver.
+Comando de inicialização do {0}
+{0} MB / {1}%
+{0} min
+há {0} min
+{0} removido de {1}
+{0} s
+{0} saves
+{0} enviado
+Configurações de {0} salvas
+{0} O arquivo de versão e o manifesto de componentes estão prontos para um futuro atualizador; instale um FurrVI mais novo por cima deste para atualizar.
+Sessões anteriores de {0}, as mais recentes primeiro.
+1 (menor atraso)
+há 1 dia
+1080p (1920 × 1080)
+1440p (2560 × 1440)
+16 MB
+2 (padrão)
+2 (mais suave)
+32 MB
+Percentil 5
+720p (1280 × 720)
+8 MB
+Já existe na pasta do host um dxgi.dll ou OptiScaler.ini que o FurrVI não instalou. A instalação faz um backup dele antes.
+Há um jogo aberto, então uma nova inicialização é recusada até ele fechar.
+Sobre
+Ação necessária
+Ações
+Adaptativo
+ADAPTATIVO
+Adicionar build
+Adicionar build personalizado
+Adicionar um build do VIctory do GitHub
+Adiciona uma entrada de inicialização para o seu usuário. Não precisa de permissão de administrador.
+Ajustes avançados
+Bate com os valores exibidos
+Todos os padrões do build
+Todos os níveis
+Também presente: {0}
+Alt
+Sempre fechar automaticamente um build personalizado quando isso acontecer
+Ambiente constante
+Piso de ambiente
+Luz ambiente
+Patches do fork AMD
+Há uma entrada antiga do FurrVI registrada; desative e ative de novo para apontá-la para esta cópia.
+e joga
+Anime4K
+Códigos de cor ANSI removidos
+Aplicado ao iniciar
+Aplicar
+Aplicar ao iniciar o jogo
+Aplicar este perfil?
+Aplique sua própria exportação do NVIDIA Profile Inspector (.nip) aos builds do FurrVI
+Aplicando configurações ({0})
+Aplicando configurações e iniciando o GTA VI pelo
+Ártico
+Como em kick.com/<nome>.
+Auto
+Escala automática
+Atraso da escala automática
+Escala automática no jogo
+Auto: {0} — {1}
+Auto: {0} MB — {1}
+Auto: {0}% — {1}
+Fazer backup agora
+Falha no backup
+Backups · {0}
+EQUILIBRADO
+Melhor
+BicubicCAS
+Vermelho-sangue e rosa.
+Procurar
+Compilar de novo
+Padrão do build
+Nome do build
+Configurações do build
+Pasta de builds
+Integrado
+Câmera
+Não é possível usar esse perfil
+Cancelar
+Buffer por etapa da placa
+Ajuste das etapas da placa
+cargo build --release
+Dinheiro
+Posicionamento de CCD
+CCDs a partir de {0}
+Alterar…
+alterado
+nome do canal
+Chat do caos
+Chaos Mod
+Personagem
+Personagem {0}
+Controle pelo chat
+Confira seu jogo e escolha um nível. Você pode mudar isso quando quiser.
+Conta corrente
+Verificando as dependências do launcher
+Conta corrente: registro, último saldo
+Verificando…
+Verificações
+Escolha a pasta extraída. O FurrVI copia dxgi.dll, OptiScaler.ini, as DLLs nvngx e a pasta OptiScaler, e registra o que copiou para que Remover desfaça exatamente isso.
+Escolha seu idioma
+Escolha seus mods
+Escolher…
+Tempo limpo
+Clone um fork do VIctory do GitHub, compile com cargo e jogue com o trainer do FurrVI.
+Clonar e compilar
+Clona em
+Clonando e compilando
+Fechar
+Fechar o jogo
+Fechar o jogo aberto
+Fechar o jogo
+Feche o jogo primeiro
+Feche o jogo primeiro.
+Feche o jogo para mudar os saves: ele grava os arquivos de save enquanto roda.
+Fechar o jogo aberto?
+Fechado a seu pedido após travamentos da GPU.
+Build personalizado fechado
+Fechar encerra o jogo sem salvar. "Manter aberto" esconde isto por 2 minutos.
+Recolher
+Recolher a barra lateral
+Em breve
+Comando copiado
+Progresso
+Componentes
+Configurar
+Configure o Smooth Motion para cada executável no NVIDIA Profile Inspector.
+Confirme apenas se este PC tem uma placa NVIDIA RTX. Uma GPU detectada que não seja RTX não pode ser forçada.
+Conflita com {0}
+Conectando
+Console
+Perfil de console
+Constante
+Continuar
+Continuar para o launcher
+Controles
+cool_fox, a receita fixa Strong3 que o MID usa
+Copiado
+Cópias
+Copiar
+Copiar caminho do log atual
+Falha ao copiar
+copiar para
+Copiar save
+Copiar slot
+Copiando de volta
+Núcleo
+Não foi possível adicionar o build
+Não foi possível criar o relatório
+Não foi possível verificar a inicialização
+Não foi possível fechar o jogo
+Não foi possível listar as sessões
+Não foi possível abrir
+Não foi possível abrir {0}
+Não foi possível abrir o NVIDIA Profile Inspector
+Não foi possível ler os saves
+Não foi possível ler as configurações do build
+Não foi possível remover
+Não foi possível renomear
+Não foi possível salvar o local do NVPI
+Não foi possível iniciar o Lossless Scaling
+Não foi possível iniciar o build
+Não foi possível iniciar
+Contado, não listado
+CPU
+CPU e memória
+Criado por
+Carmesim
+Ctrl
+personalizado
+Builds personalizados
+Builds personalizados · {0}
+Builds personalizados do GitHub ficam na
+Builds personalizados também
+Verde-escuro e menta.
+Padrão
+Padrões
+Atraso
+Verificação de dependências
+Detalhes
+Detectar de novo
+Detectar. Ajustar. Otimizar.
+Detectado
+Hardware detectado
+Detectando hardware
+Detectando hardware…
+Falha na detecção
+Diferente dos valores exibidos
+Desativado: sem geração de quadros no host HIGH atual (veja acima)
+Dispensar
+DLSS Equilibrado
+Modo DLSS
+O DLSS precisa de uma GPU NVIDIA RTX
+DLSS Desempenho
+DLSS Qualidade
+Desbloqueio do DLSS
+Desbloqueio do DLSS instalado
+Desbloqueio do DLSS removido
+dlss-unlocked-standalone-*.zip
+dlssg_sm86
+não corresponde
+Doadores
+Baixar
+Arraste um save para outro build para copiá-lo para lá, ou solte uma pasta de save do Windows sobre um build. Os saves do build ganham um backup antes.
+Arraste para outro build para copiá-lo para lá
+Chamadas de desenho
+chamadas / quadro
+Chamadas / quadro
+Chamadas de desenho por quadro
+Solte sobre um build
+Solte a pasta de save sobre o MID, o HIGH ou um build personalizado.
+Soltar para
+dxgi.dll
+ex.: heap pass, copying back, WARN
+Sessões anteriores
+Em outro lugar
+Esmeralda
+Iluminação e reflexos aprimorados para o melhor visual.
+Enter para salvar · Esc para cancelar
+Ambiente adicionado pelo FurrVI
+ERRO
+Erros
+Estimativa
+A cada 5 segundos. Sombreado: carregando (menos de {0} chamadas por quadro). Linha tracejada em 30.
+Cada inicialização prepara o trainer sozinha. Use isto só para prepará-lo de novo sem iniciar o jogo. O FurrVI\dist nunca é alterado.
+Exatamente o que o FurrVI executa (os argumentos são passados separadamente, nunca como uma única string).
+Executável
+Código de saída {0}
+encerrado ({0})
+Expandir a barra lateral
+Experimental
+Experimental: a geração de quadros do jogo não foi testada nestes builds.
+Experimental: o Series X causa travamentos graves nos builds atuais (6–20 fps, um travamento a cada quadro).
+Falha na exportação
+Exportar relatório
+Exportar relatório da sessão
+F4
+Falhou
+Poupança da família
+Longe
+Arquivos
+Arquivos ausentes
+Primeira configuração
+Corrigir. Verificar. Inspecionar.
+Fixo
+FIXO
+Fixo multiplica quadros; Adaptativo mira uma taxa de quadros alvo.
+Opções conhecidas do MID e do HIGH que este build também lê.
+flamingo, trabalho de desempenho
+Escala do fluxo
+Pasta
+Pasta ausente
+Pasta onde clonar o build
+pasta.
+patches do fork
+Encontrado no código-fonte dele. Só defina um valor se souber o que ele faz; vazio usa o padrão do build.
+Encontrado no código-fonte do build (ele lê {0} opções VICTORY_). Aplicado quando o FurrVI o inicia.
+FPS
+Contador de FPS
+FPS ao longo do tempo
+Geração de quadros
+Geração de quadros nas séries RTX 20 e 30 (ShyVortex/dlss-unlocked)
+Quadros em voo
+Quadros por segundo
+Quadros que o jogo renderiza, segundo as linhas de quadro do log
+Congele o momento, passeie com uma câmera livre pela cena e esconda o HUD, depois tire a foto.
+De {0}
+De ruas vazias ao horário de pico, para carros e multidões.
+na página de versões e extraia.
+Build Impressed fixo · verificado por hash
+Build Impressed fixo e verificado por hash para qualquer GPU D3D12 com mesh shaders: o FSR do jogo, o posicionamento de CCD/núcleo de faixa, as janelas ReBAR e a correção de etapa de placa de 16 MB para cenas pesadas.
+FSR
+Qualidade do FSR
+Qualidade do FSR
+Nitidez do FSR
+Saída completa: {0}
+FurrVI
+O FurrVI verifica tudo o que o launcher do nível precisa antes de iniciá-lo. Corrija os itens marcados em vermelho:
+O FurrVI fecha o jogo aberto (o progresso não salvo é perdido), espera ele encerrar e inicia {0} de novo com suas configurações salvas.
+O FurrVI não conseguiu iniciar seu backend.
+Pasta do FurrVI
+O FurrVI não encontrou configurações no código-fonte deste build, então ele roda com os próprios padrões.
+O FurrVI passa isso para o trainer quando você aperta Jogar. Rodam uma vez, depois do atraso abaixo, com a história já carregada. Só mudam esta sessão: nada é gravado nos seus saves.
+O FurrVI está carregando
+O FurrVI não está rodando como administrador. Quase tudo funciona normalmente, mas algumas ações, como aplicar perfis do driver de vídeo, fechar um jogo aberto como administrador ou gravar em pastas protegidas, podem pedir permissão ou não funcionar como esperado.
+O FurrVI não está rodando como administrador. Quase tudo funciona normalmente, mas algumas ações, como aplicar perfis do driver de vídeo, fechar um jogo aberto como administrador ou gravar em pastas protegidas, podem pedir permissão ou não funcionar como esperado.\n\nPara evitar isso, feche o FurrVI, clique nele com o botão direito e escolha "Executar como administrador".
+FurrVI MID / HIGH / CUSTOM
+O FurrVI abre o Lossless Scaling quando o MID, o HIGH ou um build personalizado inicia.
+O FurrVI executa os scripts de inicialização do MID e do HIGH com suas configurações como parâmetros e nunca edita o build fixo, os backups ou os arquivos de referência do trainer.
+Trainer do FurrVI
+FurrVI v{0}
+O FurrVI vai usá-lo em tudo. Você pode trocá-lo quando quiser nas Configurações.
+O menu do FurrVI no jogo e o spooner de objetos.
+O menu próprio do FurrVI no jogo, com o spooner de objetos. Com a chave Menu de mods ligada, toda inicialização (MID, HIGH e builds personalizados) o coloca no pacote do jogo; o menu fica fechado até você apertar a tecla dele.
+O violeta do FurrVI e a arte dos personagens.
+Jogo
+Jogo fechado
+Comando do jogo (executado pelo script)
+Arquivos do jogo
+O jogo recebe:
+Pasta raiz do jogo
+Launcher do jogo
+Pacote do jogo
+Pacote do jogo encontrado
+Pacote do jogo não encontrado
+Pacote do jogo atualizado
+Jogo iniciado
+Jogabilidade
+Geral
+git clone --depth 1
+URL do GitHub
+github.com/{0}
+Modo deus
+Dourado
+GPU
+GPU não identificada. É uma placa NVIDIA RTX?
+Não foi possível detectar o tipo de GPU
+Espera da GPU
+Espera da GPU ms
+Gráficos
+Gráficos e hardware
+Os gráficos dos dois níveis, os ajustes de hardware forçados e as opções do trainer voltam ao padrão. Os caminhos de instalação, o nível escolhido e a configuração ficam como estão. Os arquivos do jogo não são mexidos.
+Agrupados por mensagem (números como N). Clique em um para buscá-lo.
+Hardware
+Hardware detectado de novo
+Detecção de hardware
+Hardware ainda não detectado
+Divirta-se!
+Ocultar
+Ocultar opções
+HIGH
+Build HIGH
+O HIGH precisa de uma GPU NVIDIA RTX compatível.
+O HIGH precisa de uma GPU NVIDIA RTX compatível. Você pode editar estas configurações, mas o HIGH não vai iniciar neste PC.
+O HIGH precisa de uma placa de vídeo NVIDIA RTX
+Memória de texturas do HIGH
+Resolução maior custa tempo de GPU; o limite costuma ser a CPU.
+Contém Sync-Trainer.ps1, paths.ps1 e o trainer de referência no dist.
+Rosa-choque e neon verde-água.
+Relatório HTML
+Hugo
+Azul-gelo sobre azul-marinho.
+Importar
+Importar um perfil da NVIDIA
+Importar pasta
+importar para
+Importar perfil
+Importar saves
+No jogo
+No trainer
+no mundo
+No mundo
+No mundo
+Índigo e ciano.
+Info
+INFO
+Iniciando o launcher
+Inspecionar (somente leitura)
+Falha na instalação
+Instalar de uma pasta
+Pasta raiz atualizada
+Instalado
+Instalado · ligado
+Instalando
+Inteiro
+Prévia interativa
+Para qual build?
+Ele sai da lista do FurrVI. A pasta clonada, o build e os saves dele continuam no disco; apague-os você mesmo se quiser.
+Os saves atuais dele ganham backup antes, na pasta de configurações do FurrVI (save-backups).
+O trabalho de GPU dele levou até
+Java
+agora mesmo
+Manter o FurrVI aberto
+Manter aberto
+Deixe esta janela aberta até o jogo iniciar.
+Manter. Mover. Continuar.
+Guardado em {0}; restaure em Backups.
+Tecla
+Tecla não alterada
+Teclas no viper.toml:
+Votos da Kick e da Rumble
+Canal da Kick
+Núcleo de faixa
+Última tela usada
+Últimas sessões
+Jogar
+Falha ao iniciar
+Iniciar agora
+Iniciar com o Windows
+Launcher
+Comportamento do launcher, caminhos de instalação e informações da versão.
+Pid do launcher {0} ·
+Configurações do launcher redefinidas
+do launcher.
+Launcher. Caminhos. Versão.
+Iniciando o jogo
+Iniciando o jogo…
+Deixar como está salvo
+Leonida
+Nível
+Modo limitado · rode como admin para tudo funcionar
+Desempenho ao vivo
+Carregado em todo jogo que você inicia: MID, HIGH e builds personalizados.
+Carregando módulos do FurrVI
+Carregando módulos
+telas de carregamento
+Localizar
+Localizar o LosslessScaling.exe
+Localizar o NVIDIA Profile Inspector
+Localize o NVIDIA Profile Inspector primeiro
+Caminho do log copiado
+Visual. Luz. Desempenho.
+procurando um log de execução
+Procurando sessões…
+Procurando o jogo…
+Lossless Scaling
+Lossless Scaling (Steam)
+Contador de FPS do Lossless Scaling
+Lossless Scaling localizado
+O Lossless Scaling começa a escalar a janela do jogo sozinho depois do atraso.
+Baixo
+FPS baixo
+Menor é mais rápido; 100 é a melhor qualidade em 1080p.
+LS1
+LSFG 1
+LSFG 2
+LSFG 3
+Modo LSFG
+LSFG1
+LSFG2
+LSFG3
+Luxemburgo
+Principal
+Manual
+igual ao dist
+Maximizar
+Mediana
+mediana ({0})
+FPS mediano
+mediana no mundo
+mediana renderizada ({0})
+Memória
+Tecla do menu
+Tecla do menu definida como {0}
+Menu lido de {0}
+Mesclado ao perfil de driver do próprio FurrVI para cada build; configurações que o arquivo não menciona ficam como estão. O NVIDIA Profile Inspector roda uma vez e o Windows pode pedir permissão de administrador.
+Mensagem
+Mensagens que se repetem centenas de vezes ou mais.
+MID
+Build MID
+Memória de texturas do MID
+Azul-meia-noite
+Minimizar
+Minimizar o FurrVI
+Menu de mods
+Modo
+Modificador
+Mods
+Mais chamadas de desenho, mais trabalho para o host.
+Mais informações
+Olhar com o mouse
+Sensibilidade do mouse
+ms / quadro
+ms / quadro renderizado
+ms por quadro no mundo. Passe o mouse sobre uma barra.
+Multiplicador
+Meu build
+Minha GPU é uma placa NVIDIA RTX
+N
+Nome (opcional)
+Quase preto e grafite, sem cor.
+Mais próximo
+Precisa de uma GPU NVIDIA RTX série 40 ou 50
+Precisa do git e das ferramentas do Rust (cargo). O FurrVI executa
+nunca
+Nunca quis
+Próximo mod
+NIS
+Não
+Nenhuma sessão do {0} gravou log.
+Ainda sem backups. O FurrVI faz um antes de cada importação, cópia ou restauração.
+Nenhuma pasta de builds definida (Configurações → Caminhos)
+Ainda não há builds personalizados.
+Nenhuma sessão anterior.
+Sem efeito neste build
+Nenhum gerador de quadros está ligado, então os quadros na tela são os renderizados.
+Nenhum quadro no mundo.
+Nenhuma pasta do jogo detectada
+Nenhum jogo aberto.
+Nenhum processo do jogo rodando agora.
+Nenhuma GPU detectada
+Nenhuma linha corresponde.
+Ainda sem sessões. Jogue o MID, o HIGH ou um build personalizado e o log aparece aqui.
+Nenhum log de execução encontrado para este nível ainda.
+Nenhum log de execução encontrado ainda.
+Ainda sem log de execução
+ainda sem log de execução
+Ainda sem saves (criados na primeira inicialização).
+Ainda sem saves.
+sem slots
+sem horários
+Nenhum aviso.
+Não é um pacote do jogo
+Não é um Lossless Scaling utilizável
+Não é uma instalação válida
+Indisponível
+Não compilado
+Não escolhido
+Ainda não escolhido
+Ainda não compatível
+Não detectado
+Não está nesta versão
+Ainda não saiu. Escolha agora e o FurrVI vai carregá-lo ao iniciar quando sair.
+Não lido pelo exe do jogo
+Não informado
+Não configurado
+Não suportado
+Nada se repete tanto.
+Nada ainda.
+Driver NVIDIA
+NVIDIA Profile Inspector
+Exportação do NVIDIA Profile Inspector
+NVIDIA Streamline (DLSS)
+NVPI encontrado
+Obsidiana
+de {0} no total
+do tempo no mundo
+Desligado
+Desligado · não injetado
+Desligado mantém a resolução do jogo e só gera quadros.
+Desligado junto com o trainer
+Desligado: os jogos iniciam intactos, sem menu de mods nem votação do caos. As configurações gráficas continuam valendo.
+Desligado: a chave Menu de mods está desligada.
+OK
+Ligado
+FPS na tela
+Ao iniciar
+Ligado com a chave Menu de mods.
+Só para CPUs Ryzen com dois CCDs
+Abrir pasta
+Abrir pasta do jogo
+Abrir NVPI
+Abrir com
+Abrir relatório
+Abre a pasta com o runtime.log (MID) ou os logs de jogo do host (HIGH).
+Abre o menu de mods no jogo. Agora {0}; uma mudança vale na próxima inicialização.
+Escala e geração de quadros opcionais. Use o jogo em modo janela ou sem bordas.
+Opções
+OptiScaler com o
+Outras opções que este build lê
+Desatualizado: a próxima inicialização prepara de novo
+Resolução de saída, gravada no settings.xml do jogo a cada sessão.
+Forçado · diferente do automático
+Arquivos do pacote, hash do MID fixo, host e argumentos do HIGH, marcadores do trainer. Somente leitura.
+Parte do trainer do FurrVI que você distribui: roda dentro do jogo sempre que o trainer é injetado e é controlado pelo menu do próprio trainer. Com a chave Menu de mods desligada, ele também não está no jogo.
+Partes deste arquivo são para {0}. O FurrVI deixa essas de fora e só aplica os perfis dos próprios builds.
+Passado para o launcher do MID a cada inicialização como -TextureRoomPercent, -Ccd, -LaneCore, -WindowsBarMB/-Pct e -CardStepsMB. Auto escolhe os valores pelo seu hardware; Manual deixa você definir.
+Caminhos
+Pause, passeie com uma câmera livre e esconda o HUD para a foto.
+por envio, {0} vezes nos últimos 30 segundos. Com a GPU tão ocupada, o Windows não consegue redesenhar a área de trabalho, então tudo engasga ou congela. Builds sem as correções de travamento do MID/HIGH (como o VIctory original) fazem isso enquanto o mundo carrega.
+Desempenho
+DESEMPENHO
+Desempenho ·
+Modo desempenho
+Modo foto
+Escolher
+Escolha pelo menos um build para aplicar.
+Escolha a pasta que contém sua instalação do GTA.
+Escolha o clima e a hora, ou congele o relógio.
+Escolha o que entra no seu jogo. O trainer do FurrVI e o chaos mod dele carregam em toda inicialização.
+Escolhido
+Escolhido. Ainda não está no jogo: o FurrVI vai carregá-lo ao iniciar quando sair.
+Jogar
+Jogar como
+Jogar. Medir. Comparar.
+player.god on
+player.neverwanted on. Ainda não totalmente verificado: a polícia ainda pode reagir em algumas perseguições.
+Jogando {0}{1}
+Usa a receita do MID: o trainer do FurrVI é colocado no pacote (a menos que a chave Menu de mods esteja desligada), a primeira inicialização começa do save do MID e usa a resolução, o FSR e as configurações de console do MID, o contador de FPS e as configurações próprias do build na engrenagem. Ele roda como furrvi-custom.exe para o FurrVI conseguir fechá-lo.
+Verificações antes de iniciar
+Preparando
+Preparando o menu de mods
+ms de preparação
+Predefinição não aplicada
+Predefinições
+Dados de prévia
+O modo prévia nunca inicia nada.
+Modo prévia: nada aqui é lido do disco.
+Mod anterior
+Saves anteriores com backup em {0}
+Problema
+Perfil aplicado
+Perfil não aplicado
+perfis no Lossless Scaling, gravados quando o FurrVI o inicia (ele precisa estar fechado nessa hora; aberto, ele sobrescreve o arquivo de configurações). Seus outros perfis não são mexidos e as configurações originais ganham backup.
+Efeitos aleatórios, alguns inofensivos e outros puro caos.
+Ray tracing
+Somente leitura: descriptografado na memória, nada é gravado.
+Somente leitura. Editar dinheiro e estatísticas ainda não está disponível: depende de um teste no jogo da verificação de integridade do save (MAC), para o FurrVI nunca gravar um save que o jogo possa recusar.
+Verificações somente leitura que rodam antes de cada inicialização.
+Lendo o chat
+Lendo saves…
+Lendo o status…
+Lendo as configurações do build…
+Lendo o código-fonte do build…
+Lendo o save…
+Lendo os arquivos do trainer…
+Pronto
+Pronto · aberto
+Pronto para jogar
+Luz indireta real do ray tracing do jogo. Desligado mantém a iluminação de preenchimento suave que o HIGH usa hoje.
+Janelas ReBAR
+Recompilar
+Linhas recentes do log
+Recomendado
+Reduzir movimento
+Referências
+patches de reflexo e ambiente
+Reflexos
+Atualizar
+Página de versões
+Realocar
+Remover
+Remover (guardado em backup)
+Remover {0} de {1}?
+Remover {0}?
+Falha ao remover
+Remover do FurrVI
+Remover da lista
+slot removido
+Renomear
+FPS renderizado
+FPS renderizado vezes os geradores de quadros listados abaixo
+Relatório
+Relatório exportado
+Requisitos
+Redefinir
+Redefinir configurações do launcher
+Redefinir as configurações do launcher?
+Voltar os ajustes forçados para automático
+Resolução
+Reiniciar
+Falha ao reiniciar
+Reiniciar o jogo
+Reiniciar o jogo ({0})
+Reiniciar o jogo ({0})?
+Restaurar
+Restaurar backup
+Volta gráficos, ajustes finos e opções do trainer ao padrão. Os caminhos são mantidos.
+Restaurar…
+Restaurado
+Tentar de novo
+rgb(167 139 250 / 0.6)
+rgb(251 191 36 / 0.1)
+rgb(251 191 36 / 0.55)
+Só RTX
+Transmissão ao vivo da Rumble
+Sessão
+Rodar a configuração
+Rodar a configuração de novo?
+Executar Sync-Trainer.ps1
+Rodar de novo a configuração guiada (instalação, hardware, nível).
+Sessões
+Executa o NVIDIA Profile Inspector (pede permissão de administrador)
+Salvar
+Dados de save
+Salvo
+Saves
+Saves não alterados
+Salvando…
+Poupança: registro, último saldo
+Escala
+Tipo de escala
+ScarlettPort
+Iluminação da cena
+ScriptHookVI, o núcleo de scripts em que o trainer roda
+Buscar nas configurações do {0}
+Buscar no log
+Segundos depois que o trainer inicia (ele inicia com o jogo, antes das telas de carregamento acabarem).
+Selecione uma pasta de save do GTA VI (data, 7952987A, saves ou uma pasta de slot)
+Selecione a pasta dlss-unlocked-standalone extraída
+Selecione a pasta do FurrVI
+Selecione a pasta do pacote do jogo
+Selecione a pasta do GTA
+Selecione a pasta do GTA (ou a pasta do pacote do jogo)
+Sensibilidade
+Series S (recomendado)
+Series X (experimental)
+Definido pelo launcher
+Defina você mesmo o clima e a hora do dia, ou pare o relógio na hora dourada e deixe assim.
+Configurar
+Configurar depois
+Configuração 0x{0}
+Configurações
+Configurações não salvas
+Seções das configurações
+Configurações com que esta sessão começou
+Configuração
+Travamentos graves nos builds atuais
+SGSR
+SharpBilinear
+Nitidez
+Shift
+Mostrar o comando de inicialização atual
+Mostrar o contador de FPS dele
+Mostra sua taxa de quadros na tela enquanto você joga.
+Azul-céu com uma linha vermelha.
+Slot {0}, revisão {1}. Checksum do cabeçalho
+Slot não removido
+Smooth Motion (NVIDIA)
+Predefinição do Smooth Motion aplicada
+Jogo fluido e ajustado para mais máquinas.
+Algumas inicializações podem mostrar faixas de cor no céu e em áreas externas por um problema de origem. Reiniciar o jogo resolve.
+Crie. Ajuste. Jogue.
+Preparar o trainer agora?
+Preparar o trainer agora
+Preparado e vinculado
+Falha na preparação
+Iniciar configuração
+Iniciar com o jogo
+Iniciando
+Iniciando {0}
+Iniciando o jogo…
+Iniciando o launcher
+Progresso da inicialização
+Configuração de inicialização não alterada
+Streaming
+Sync-Trainer.ps1 terminou.
+Vale na próxima vez que o jogo iniciar.
+Alvo
+Taxa de quadros alvo
+target\release\victory.exe
+Testado em 29/11/2026 com o dlss-unlocked NR-v0.9.97 no HIGH. Com o menu de sobreposição do OptiScaler ligado, o host travava no primeiro quadro; agora o FurrVI desliga o menu e as sobreposições na instalação, e o HIGH roda normalmente. Mas não ganha geração de quadros: o Streamline do HIGH recusa o DLSS-G ("no supported adapter found") porque o host do HIGH verifica o primeiro adaptador gráfico, que em PCs com vídeo integrado não é a placa RTX que renderiza (crates/victory-gpu/src/streamline.rs, default_adapter), e o OptiScaler nunca vê as chamadas DLSS do HIGH, então a geração de quadros FSR dele também não consegue se encaixar. A instalação fica desativada até um build do host HIGH suportar geração de quadros.
+Passagem de texturas (heap)
+Memória de texturas
+Texturas
+Obrigado por apoiar o FurrVI.
+Essa pasta tem os arquivos do jogo, mas não está dentro da estrutura do FurrVI; os launchers dos níveis não vão encontrá-la.
+O launcher do {0} saiu com o código {1}.
+O launcher do {0} não tem parâmetro de olhar com o mouse, então esta chave não faz nada lá. O HIGH recebe como -MouseLook; builds personalizados têm as próprias configurações de mouse na engrenagem.
+O chaos mod lê o chat da Twitch sozinho. Para a Kick e a Rumble, o FurrVI lê o chat enquanto o jogo roda e passa cada mensagem ao mod, que conta votos como 1, 2, 3 ou #2.
+A votação do chaos mod. O trainer lê o chat da Twitch sozinho; os chats da Kick e da Rumble chegam a ele pelo FurrVI enquanto o jogo roda (configure abaixo). Votos são mensagens como 1, 2, 3 ou #2.
+O build personalizado está congelando seu PC
+O script, os argumentos e o ambiente exatos que o FurrVI usa — útil para suporte.
+a pasta do jogo
+O pacote do jogo não foi encontrado no local conhecido.
+A pasta do GTA que contém o FurrVI, os launchers dos níveis e o pacote.
+O launcher do HIGH só recebe a memória de texturas (-TextureRoomPercent); o resto ele ajusta sozinho. Auto escolhe o valor pelo seu hardware; Manual deixa você definir.
+A pasta do host voltou a ser como era.
+O launcher terminou sem iniciar o jogo.
+O launcher parou
+O launcher muda na hora. O texto do jogo não muda: o jogo mantém a própria configuração de idioma.
+A URL da live, a URL do pop-up do chat ou o id do chat.
+a pasta de logs
+O menu de mods está desligado: os jogos iniciam sem nada injetado.
+As {0} linhas mais recentes. Palavras, ou /regex/.
+O pacote não tem pasta shvi, então não há onde entregar as mensagens.
+O .viper do pacote é reescrito pelo patcher. Seus arquivos de referência no dist não mudam.
+As configurações que o menu do jogo dele oferece.
+O slot vai para um backup do FurrVI, não é apagado. Você pode recolocá-lo em Backups.
+Os dez trechos de 5 segundos mais baixos.
+Os launchers dos níveis usam o próprio caminho do pacote; JOGAR fica bloqueado até os dois baterem.
+O trainer liga isto sozinho · ainda não testado no jogo
+As opções VICTORY_ da primeira linha do log: o que o launcher realmente entregou ao jogo.
+Temas
+depois
+Isto vai para
+Valem na próxima inicialização do build.
+DLLs de terceiros, só para um jogador, não testadas com estes builds: se o HIGH der problema, remova aqui. Alvo:
+Este build não lê VICTORY_LOAD_DLLS nem VICTORY_SHVI_CORE, então o ScriptHookVI e o trainer do FurrVI não vão carregar nele. O jogo em si ainda roda.
+O executável do jogo deste build não lê esta variável: só o script de inicialização do próprio fork lê, então o FurrVI não consegue aplicá-la.
+O menu deste build
+Este arquivo foi feito para {0}. O FurrVI nunca muda o perfil de outro programa, mas pode passar estas configurações para os próprios builds:
+esta pasta
+Isto executa o FurrVI\Sync-Trainer.ps1 para o pacote do jogo. Ele copia trainer.asi e viper_trainer.dll do FurrVI\dist para o pacote e os vincula de novo ao game_scarlett_master.viper com o viper patch.
+Isto leva alguns minutos. Acompanhe no cartão Personalizado.
+Nível
+Hora do dia
+Tempos
+Para evitar isso, feche o FurrVI, clique nele com o botão direito e escolha "Executar como administrador".
+Para o mundo
+Ferramentas
+Ferramentas e saves
+Densidade do trânsito
+Arquivos do trainer ausentes
+Seções do trainer
+Trainer preparado
+Trainer preparado, configurações gráficas do MID aplicadas.
+Status do trainer indisponível
+TrustNo1 · victory-fox-strong3-rt.exe
+TrustNo1 com DLSS pelo Streamline e iluminação de cena da NVIDIA: noites certas, postes que iluminam, reflexos e volumetria da água. Só GPUs RTX.
+Modo de ajuste
+Ligue a Geração de quadros acima: com ela desligada, o HIGH inicia o host com --no-framegen-ready.
+Ligue a Geração de quadros para o HIGH e aperte Insert no jogo para a sobreposição do OptiScaler.
+Aumente ou diminua os carros e as pessoas nas ruas, de uma cidade calma e vazia ao horário de pico.
+Ligue o menu de mods para usar isto: funciona pelo trainer.
+Desliga as animações do fundo e das páginas.
+Menos de 15 FPS
+Desconhecido
+desconhecido
+desbloqueio, colocado ao lado do host HIGH como proxy
+O progresso não salvo no jogo é perdido. O FurrVI vai encerrar:
+Não suportado
+Atualizações
+Enviar
+Utilitários, manutenção e solução de problemas.
+Valores que o launcher do nível usa para memória, posicionamento da CPU e envios para a placa.
+Falha na verificação
+Verificar arquivos do jogo
+Verificando a instalação do jogo
+VI-Patch
+via {0}
+Vice
+Forks do VIctory do GitHub, compilados neste PC e jogados com o trainer do FurrVI e as configurações do MID.
+victory-fork, correções e o caminho de upscaler do Series S
+VIctory-NVIDIA, o host DLSS que o HIGH usa
+VIctory, o runtime de Xbox Series em que os dois builds se baseiam
+Ver logs
+Ver na Steam
+VIper, o patcher de .viper que vincula o trainer
+Visual
+VItoriaBr
+Aguardando linhas de quadro (a cada 5 s)…
+Aguardando a detecção de hardware…
+Espera o jogo
+Dourado quente sobre bronze escuro.
+AVISO
+Aviso
+Avisos
+Clima e hora
+Bem-vindo ao
+O que o launcher do {0} recebe. Cada nível guarda as próprias configurações.
+Quando
+Quando o jogo iniciar
+Para onde vai o tempo de um quadro
+Onde cada build carrega os saves: importe, copie slots entre builds, faça backup e restaure.
+Onde o FurrVI guarda os builds. Builds personalizados do GitHub são clonados na pasta custom dele.
+Onde o FurrVI deve guardar seus builds?
+Qual tela abre depois da tela de abertura.
+Trabalhando
+Pasta de trabalho: {0}
+Mundo
+Pior
+Piores momentos no mundo
+Xbox2Windows
+XBR
+xcl, as ferramentas do pacote do jogo
+Sim
+sua pasta de builds
+Sua escolha é diferente do que o jogo recebe
+Suas configurações atuais são mantidas; a configuração deixa você conferir de novo a instalação e o hardware e escolher um nível.
+Sua GPU é uma RTX série {0}
+Suas últimas sessões, como o jogo está rodando agora e um relatório completo de cada sessão.
+Seu PC
+Seu PC, como o Windows o descreve.
+Seu PC, detectado {0} pelo Windows.
+O chat da sua live vota no que acontece a seguir.
+{0} de {1} atendidos · {2}
+Todos os {0} atendidos
+Movimento
+Andar para frente
+Analógico esquerdo
+Andar para trás
+Ir para a esquerda
+Ir para a direita
+Olhar para cima
+Analógico direito
+Olhar para baixo
+Olhar para a esquerda
+Olhar para a direita
+Pular
+A
+Agachar
+B
+Botão X
+X
+Entrar ou sair de um veículo
+Y
+Gatilho esquerdo (mirar)
+LT
+Gatilho direito (atirar, acelerar)
+RT
+Botão LB
+LB
+Botão RB
+RB
+Clicar analógico esquerdo
+LS
+Clicar analógico direito
+RS
+Menus
+Menu de pausa
+Menu
+Mapa
+Visualizar
+Direcional para cima
+Direcional
+Direcional para baixo
+Direcional para a esquerda
+Direcional para a direita
+Trocado com {0}
+{0} agora está em {1}.
+Essa tecla não pode ser usada
+Escolha uma letra, um número, uma tecla F, uma seta ou outra tecla comum.
+Controles do teclado
+{0} alterada(s)
+As teclas originais do build
+Estas são as teclas que vêm no build {0}. Clique em uma tecla para trocá-la. O FurrVI troca suas teclas pelas do jogo enquanto uma janela do {0} está em primeiro plano, então o build em si nunca é alterado. A tecla do menu de mods ({1}) é definida na página Mods.
+tecla do jogo {0}
+Voltar para {0}
+Aperte uma tecla…
+Configurar. Jogar. Repetir.
+Teclas
+Seus controles de teclado para o {0}. Cada nível guarda os seus.
+Canal da Twitch definido como {0}
+Canal da Twitch removido
+Canal da Twitch não salvo
+Votos da Twitch, Kick e Rumble
+Os espectadores votam no próximo efeito do caos digitando 1, 2 ou 3. Não precisa fazer login na Twitch nem na Rumble: só o seu canal. No jogo, ligue o Modo caos e a Votação do chat no menu Caos do trainer.
+Ler o chat
+Canal da Twitch
+Como em twitch.tv/<nome>. O trainer lê sozinho.
+A Kick agora exige uma conexão com login, que o FurrVI ainda não tem: por enquanto os votos da Kick não chegam.
+#{0}, lido pelo trainer no jogo
+Nenhum canal definido
+Definido
+Os votos esperam {0} s pela live
+Sem atraso da live
+Atraso da live não salvo
+Atraso da live
+Seus espectadores veem o jogo alguns segundos atrasados. Cada votação fica aberta esse tempo a mais, então votos atrasados ainda contam.
+Nenhum
+Votos da Twitch e Rumble
+O chat vota nos efeitos do caos do trainer (menu Caos, no jogo). O trainer lê o chat da Twitch sozinho; o chat da Rumble chega a ele pelo FurrVI enquanto o jogo roda (configure abaixo). Votos são mensagens como 1, 2, 3 ou #2.
+Votação da Twitch desligada
+Votação da Twitch
+Votação da Rumble
+Desligado
+Aplicando as configurações e iniciando o GTA VI pelo launcher {0}.
+Atualizações automáticas
+Disponível agora
+Esquema de configuração
+Núcleos / threads
+VRAM dedicada
+Ryzen com dois CCDs
+Versão instalada
+Logs do launcher
+Processadores lógicos
+Mesh shaders
+Nome
+Build do sistema
+Núcleos físicos
+Processador
+RAM instalada / livre
+Lançada em
+Resizable BAR
+Arquivo de configurações
+Modelo de shader
+Utilizável pelo Windows
+ausente
+difere
+presente
+Suportado
+ativado

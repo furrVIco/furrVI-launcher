@@ -1,0 +1,36 @@
+{
+  "format": "furrvi-graphics-preset",
+  "version": 1,
+  "name": "Mid-tier PC",
+  "description": "8–12 GB graphics card (RTX 3060 Ti / 3070 / 4060 Ti / 4070, RX 6700 XT class), 8-core CPU, 16–32 GB RAM. The game's look with a little more distance, sharper textures and no motion blur.",
+  "tiers": {
+    "mid": {
+      "graphics": { "resolution": "1080p", "console": "series-s", "framesInFlight": 2, "fsrQuality": 2, "fsrSharpen": 0.45 },
+      "advanced": {
+        "game": {
+          "lodScale": "1.100000", "grassLod": "0.800000", "vehicleHDCount": "2", "treeTessellationEnabled": "false",
+          "decorationResolutionShift": "1", "manualMipBias": "-1.500000", "anisotropicFiltering": "8", "maxTexUpgradesPerFrame": "5",
+          "sharpenEnabled": "true", "sharpenIntensity": "0.800000", "motionBlur": "false",
+          "waterReflectionResX": "512", "waterReflectionResY": "256", "waterReflectionSSR": "true",
+          "shadowLongShadows": "false", "shadowParticleShadows": "true", "shadowAlphaTintedShadows": "false",
+          "volumetricsRaymarchResolutionUnclamped": "false", "ssroSampleCount": "2", "lensFlaresScreenResDivExponent": "2", "vrsEnabled": "false"
+        },
+        "env": {}
+      }
+    },
+    "high": {
+      "graphics": { "resolution": "1080p", "console": "series-s", "upscaler": "dlss-quality", "frameGeneration": false, "rayTracing": false },
+      "advanced": {
+        "game": {
+          "lodScale": "1.100000", "grassLod": "0.800000", "vehicleHDCount": "2", "treeTessellationEnabled": "false",
+          "decorationResolutionShift": "1", "manualMipBias": "-1.500000", "anisotropicFiltering": "8", "maxTexUpgradesPerFrame": "5",
+          "sharpenEnabled": "true", "sharpenIntensity": "0.800000", "motionBlur": "false",
+          "waterReflectionResX": "512", "waterReflectionResY": "256", "waterReflectionSSR": "true",
+          "shadowLongShadows": "false", "shadowParticleShadows": "true", "shadowAlphaTintedShadows": "false",
+          "volumetricsRaymarchResolutionUnclamped": "false", "ssroSampleCount": "2", "lensFlaresScreenResDivExponent": "2", "vrsEnabled": "false"
+        },
+        "env": { "VICTORY_SKIP_BINK": "1" }
+      }
+    }
+  }
+}

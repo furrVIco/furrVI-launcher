@@ -1,0 +1,16 @@
+# build output
+node_modules
+dist
+src-tauri/target
+src-tauri/target-claude
+src-tauri/gen
+tsconfig.tsbuildinfo
+*.log
+# local archives, backups and scratch captures (not source)
+*.zip
+asset-backups/
+furrvi-launcher.exe.*
+tmp-*.png
+_splash-capture.png
+splash_headless.jpg
+.claude/

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "product": "FurrVI",
+  "version": "1.0.1",
+  "channel": "stable",
+  "releasedAt": "2026-11-29",
+  "components": {
+    "mid": { "label": "Impressed (frozen, hash pinned by the launcher script)", "launcher": "cool_fox-release\strong3\Launch-Impressed-3436-SM-Frozen-1F30.ps1" },
+    "high": { "label": "TrustNo1 (DLSS via Streamline)", "launcher": "victory-dev-v2\Launch-TrustNo1-1080p-SM-Trainer.ps1", "exeName": "victory-fox-strong3-rt.exe" },
+    "trainer": { "label": "FurrVI trainer", "dist": ["FurrVI\dist\shvi\plugins\trainer.asi", "FurrVI\dist\mods\viper_trainer.dll"] }
+  },
+  "updates": { "enabled": false, "feed": null, "note": "Automatic updates are not part of this release." }
+}

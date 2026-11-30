@@ -1,0 +1,245 @@
+import { useState } from "react";
+import { Download as DownloadIcon } from "lucide-react";
+import { jobActive, jobLabel, useTierBuild, useTierBuilds } from "@/components/launcher/TierBuilds";
+import { Loader2, Pause, Power, RotateCcw, ShieldAlert } from "lucide-react";
+import type { LaunchPlan, Tier } from "@/types/api";
+import { api, isTauri, windowAction } from "@/services/api";
+import { useApp } from "@/stores/app";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
+import { StatusIcon } from "@/components/ui/primitives";
+import { tierLabel } from "@/lib/format";
+import { BANDING_NOTICE } from "@/lib/graphicsRules";
+import { cn } from "@/lib/cn";
+import { PlayGlyph } from "@/components/ui/play-glyph";
+
+import { tr } from "@/lib/i18n";
+function errMsg(e: unknown) {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** Confirmation + close for the running game. Never closes anything without the user's OK. */
+export function useCloseGame() {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const toast = useApp((s) => s.toast);
+  const refresh = useApp((s) => s.refreshRuntime);
+  const processes = useApp((s) => s.runtime?.processes ?? []);
+  const dialog = (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      title={tr("Close the running game?")}
+      danger
+      busy={busy}
+      confirmLabel={tr("Close game")}
+      body={
+        <>
+          <p>{tr("Unsaved progress in the game is lost. FurrVI will end:")}</p>
+          <ul className="mt-2 space-y-1 font-mono text-xs text-muted">
+            {processes.map((p) => (
+              <li key={p.pid}>{tr("{0} · pid {1}", tr(p.name), tr(p.pid))}{p.tier ? ` · ${tierLabel(p.tier)}` : ""}
+              </li>
+            ))}
+            {processes.length === 0 && <li>{tr("No game process is running right now.")}</li>}
+          </ul>
+        </>
+      }
+      onConfirm={async () => {
+        setBusy(true);
+        try {
+          const msgs = await api.closeGame(true);
+          toast({ kind: "ok", title: tr("Game closed"), body: msgs.join("\n") });
+          setOpen(false);
+        } catch (e) {
+          toast({ kind: "error", title: tr("Could not close the game"), body: errMsg(e) });
+        } finally {
+          setBusy(false);
+          void refresh();
+        }
+      }}
+    />
+  );
+  return { open: () => setOpen(true), dialog };
+}
+
+export function useRestartGame(tier: Tier) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const toast = useApp((s) => s.toast);
+  const refresh = useApp((s) => s.refreshRuntime);
+  const dialog = (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={setOpen}
+      title={tr("Restart the game ({0})?", tierLabel(tier))}
+      busy={busy}
+      confirmLabel={tr("Restart")}
+      body={
+        <>
+          <p>{tr(BANDING_NOTICE)}</p>
+          <p className="mt-2 text-muted">{tr("FurrVI closes the running game (unsaved progress is lost), waits for it to exit, then launches {0} again with your saved settings.", tierLabel(tier))}</p>
+        </>
+      }
+      onConfirm={async () => {
+        setBusy(true);
+        try {
+          await api.restartGame(true, tier);
+          setOpen(false);
+          useApp.getState().setLaunching({ tier, since: Date.now() });
+        } catch (e) {
+          toast({ kind: "error", title: tr("Restart failed"), body: errMsg(e) });
+        } finally {
+          setBusy(false);
+          void refresh();
+        }
+      }}
+    />
+  );
+  return { open: () => setOpen(true), dialog };
+}
+
+export function PreflightList({ plan }: { plan: LaunchPlan }) {
+  return (
+    <ul className="space-y-2">
+      {plan.checks.map((c) => (
+        <li key={c.id} className="flex gap-3 text-sm">
+          <StatusIcon status={c.ok ? "ok" : c.blocking ? "fail" : "warn"} className="mt-0.5" />
+          <div className="min-w-0">
+            <div className="text-strong">{tr(c.label)}</div>
+            <div className="selectable break-words text-xs text-muted">{tr(c.detail)}</div>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The reference's pill: white with a dark play disc on the left (glass with a red disc while the game runs). Home sets
+ * --fv-play-* to scale it with the window; the fallbacks are its size in the smallest window.
+ */
+const pill =
+  "inline-flex h-[var(--fv-play-h,48px)] w-fit shrink-0 cursor-pointer select-none items-center gap-[calc(var(--fv-play-h,48px)*0.25)] " +
+  "rounded-full pl-[calc((var(--fv-play-h,48px)_-_var(--fv-play-disc,36px))/2)] pr-[calc(var(--fv-play-h,48px)*0.5)] font-display " +
+  "text-[length:var(--fv-play-t,15px)] font-semibold uppercase tracking-[0.08em] " +
+  "transition-[background-color,opacity,transform] duration-200 active:scale-[0.98]";
+const disc = "flex size-[var(--fv-play-disc,36px)] shrink-0 items-center justify-center rounded-full";
+const discIcon = "size-[var(--fv-play-icon,16px)]";
+
+/** The big PLAY button. Re-checks the launch plan, refuses on any blocker, then starts the script. */
+export function PlayButton({ tier, className }: { tier: Tier; className?: string }) {
+  const refreshPlan = useApp((s) => s.refreshPlan);
+  const toast = useApp((s) => s.toast);
+  const refresh = useApp((s) => s.refreshRuntime);
+  const minimize = useApp((s) => s.config?.app.minimize);
+  const running = useApp((s) => s.runtime?.running ?? false);
+  const launching = useApp((s) => s.runtime?.launch?.running ?? false);
+  const [busy, setBusy] = useState(false);
+  const [blocked, setBlocked] = useState<LaunchPlan | null>(null);
+  const close = useCloseGame();
+
+  const play = async () => {
+    setBusy(true);
+    try {
+      const plan = await refreshPlan(tier);
+      if (!plan) return;
+      if (!plan.ready) {
+        setBlocked(plan);
+        return;
+      }
+      await api.launch(tier);
+      useApp.getState().setLaunching({ tier, since: Date.now() });
+      if (minimize === "minimize-on-launch") void windowAction("minimize");
+    } catch (e) {
+      toast({ kind: "error", title: tr("Launch failed"), body: errMsg(e) });
+    } finally {
+      setBusy(false);
+      void refresh();
+    }
+  };
+
+  const build = useTierBuild(tier);
+  const install = useTierBuilds((s) => s.install);
+  const needsDownload = !running && !!build && !build.installed;
+  const downloading = jobActive(build);
+
+  return (
+    <>
+      {needsDownload ? (
+        <button
+          onClick={() => void install(tier)}
+          disabled={downloading}
+          title={tr("Downloads the {0} build from {1}", tier.toUpperCase(), build?.repoUrl ?? "GitHub")}
+          className={cn(pill, "bg-white text-ink hover:bg-white/90 disabled:cursor-wait disabled:opacity-90", className)}
+        >
+          <span className={cn(disc, "bg-ink text-white")}>
+            {downloading ? <Loader2 className={cn(discIcon, "animate-spin")} aria-label={tr("Working")} /> : <DownloadIcon className={discIcon} strokeWidth={2.25} />}
+          </span>
+          {downloading ? jobLabel(build) : tr("Download")}
+        </button>
+      ) : running ? (
+        <button
+          onClick={close.open}
+          className={cn(pill, "bg-[#f3b4b6] text-ink hover:bg-[#f3b4b6]/90", className)}
+        >
+          <span className={cn(disc, "bg-ink text-[#f3b4b6]")}>
+            <Pause className={cn(discIcon, "fill-current")} strokeWidth={2.25} />
+          </span>{tr("Close")}</button>
+      ) : (
+        <button
+          onClick={play}
+          disabled={busy || launching}
+          className={cn(pill, "bg-white text-ink hover:bg-white/90 disabled:cursor-wait disabled:opacity-80", className)}
+        >
+          <span className={cn(disc, "bg-ink text-white")}>
+            {busy || launching ? (
+              <Loader2 className={cn(discIcon, "animate-spin")} aria-label={tr("Working")} />
+            ) : (
+              <PlayGlyph className={cn(discIcon, "scale-[1.15]")} />
+            )}
+          </span>
+          {launching ? tr("Starting") : tr("Play")}
+        </button>
+      )}
+      {tr(close.dialog)}
+      <Dialog
+        open={!!blocked}
+        onOpenChange={(o) => !o && setBlocked(null)}
+        title={tr("{0} can't start yet", tierLabel(tier))}
+        description={tr("FurrVI checks everything the tier launcher needs before starting it. Fix the items marked red:")}
+        wide
+        footer={
+          <>
+            {blocked?.checks.some((c) => c.id === "single-instance" && !c.ok) && (
+              <Button variant="danger" onClick={() => { setBlocked(null); close.open(); }}>
+                <Power className="h-4 w-4" />{" "}{tr("Close running game")}</Button>
+            )}
+            <Button variant="primary" onClick={() => setBlocked(null)}>{tr("OK")}</Button>
+          </>
+        }
+      >
+        {blocked && (
+          <div className="max-h-[50vh] overflow-auto pr-2">
+            <PreflightList plan={blocked} />
+          </div>
+        )}
+        {!isTauri && (
+          <p className="mt-3 flex items-center gap-2 text-xs text-warn">
+            <ShieldAlert className="h-4 w-4" />{" "}{tr("Preview mode never launches anything.")}</p>
+        )}
+      </Dialog>
+    </>
+  );
+}
+
+export function RestartButton({ tier }: { tier: Tier }) {
+  const r = useRestartGame(tier);
+  return (
+    <>
+      <Button onClick={r.open}>
+        <RotateCcw className="h-4 w-4" />{" "}{tr("Restart game")}</Button>
+      {tr(r.dialog)}
+    </>
+  );
+}

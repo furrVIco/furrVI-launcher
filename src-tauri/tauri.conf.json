@@ -1,0 +1,66 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "FurrVI",
+  "version": "1.0.7",
+  "identifier": "com.furrvi.launcher",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "FurrVI",
+        "width": 1732,
+        "height": 1040,
+        "minWidth": 960,
+        "minHeight": 720,
+        "center": true,
+        "decorations": false,
+        "resizable": true,
+        "backgroundColor": "#00000000",
+        "transparent": true,
+        "shadow": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: asset:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "FurrVI",
+    "shortDescription": "FurrVI launcher",
+    "longDescription": "Desktop launcher for the FurrVI MID and HIGH tiers and the FurrVI trainer.",
+    "category": "Game",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../resources/manifest.json": "manifest.json",
+      "../resources/version.txt": "version.txt",
+      "../../dist/mods/viper_trainer.dll": "furrvi/mods/viper_trainer.dll",
+      "../../dist/shvi/shvi_core.dll": "furrvi/shvi/shvi_core.dll",
+      "../../dist/shvi/plugins/trainer.asi": "furrvi/shvi/plugins/trainer.asi",
+      "../../dist/emotes/Install-FurrVIEmotes.ps1": "furrvi/emotes/Install-FurrVIEmotes.ps1",
+      "../../dist/emotes/furrvi-emotes.json": "furrvi/emotes/furrvi-emotes.json",
+      "../../dist/emotes/furrvi-emotes.bin.gz": "furrvi/emotes/furrvi-emotes.bin.gz",
+      "../../dist/README.txt": "furrvi/README.txt"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

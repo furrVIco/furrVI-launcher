@@ -1,0 +1,441 @@
+//! Custom builds: a VIctory fork cloned from GitHub, built with cargo, and launched with the MID
+//! recipe through `resources/Launch-Custom.ps1` (trainer staging, SHVI core, seeded save, settings).
+
+pub mod settings;
+
+use crate::config::{AppConfig, CustomBuild};
+use crate::launcher::facts;
+use serde::Serialize;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+pub const LAUNCH_SCRIPT: &str = include_str!("../../resources/Launch-Custom.ps1");
+/// ScriptHookVI's host loader (scripthook-vi `hosts/victory/load_host_dlls.patch`): no published
+/// fork carries it, so FurrVI adds it to every clone before building.
+pub const LOADER_FN: &str = include_str!("../../resources/load_host_dlls.rs");
+const LOADER_ANCHOR: &str = "Arc::new(image).spawn_main(";
+
+/// Adds the VICTORY_LOAD_DLLS host-DLL loader to `apps/victory/src/run.rs`: a call right before the
+/// title's main thread starts, and the function at the end of the file. Idempotent.
+pub fn apply_trainer_loader(repo: &Path) -> Result<&'static str, String> {
+    let file = repo.join(r"apps\victory\src\run.rs");
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    if text.contains("VICTORY_LOAD_DLLS") || text.contains("fn load_host_dlls") {
+        return Ok("already present");
+    }
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = String::with_capacity(text.len() + LOADER_FN.len() + 256);
+    let mut inserted = false;
+    for line in text.split_inclusive('\n') {
+        if !inserted && line.contains(LOADER_ANCHOR) {
+            let indent: String = line.chars().take_while(|c| c.is_whitespace()).collect();
+            out.push_str(&format!("{indent}// FurrVI: host DLLs in VICTORY_LOAD_DLLS (ScriptHookVI) see the mapped title first.{nl}"));
+            out.push_str(&format!("{indent}load_host_dlls(image.base(), image.info().size_of_image as u64, exe);{nl}"));
+            inserted = true;
+        }
+        out.push_str(line);
+    }
+    if !inserted {
+        return Err(format!("{} has no `{LOADER_ANCHOR}` line to hook; the trainer cannot load in this fork.", file.display()));
+    }
+    if !out.ends_with('\n') {
+        out.push_str(nl);
+    }
+    out.push_str(nl);
+    out.push_str(&LOADER_FN.replace("\r\n", "\n").replace('\n', nl));
+    std::fs::write(&file, out).map_err(|e| e.to_string())?;
+    Ok("added")
+}
+
+/// `https://github.com/<owner>/<repo>` with an optional `.git` / trailing slash.
+pub fn parse_github_url(url: &str) -> Result<(String, String), String> {
+    parse_github_ref(url).map(|(o, r, _)| (o, r))
+}
+
+/// Same, also accepting a branch link `https://github.com/<owner>/<repo>/tree/<branch>`.
+pub fn parse_github_ref(url: &str) -> Result<(String, String, Option<String>), String> {
+    const HINT: &str = "Use a GitHub address like https://github.com/owner/repo (a /tree/<branch> link works too).";
+    let u = url.trim().trim_end_matches('/');
+    let rest = u.strip_prefix("https://github.com/").ok_or(HINT)?;
+    let (repo_part, branch) = match rest.split_once("/tree/") {
+        Some((r, b)) => (r, Some(b)),
+        None => (rest, None),
+    };
+    let repo_part = repo_part.strip_suffix(".git").unwrap_or(repo_part);
+    let mut parts = repo_part.split('/');
+    let (owner, repo) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let ok = |s: &str| !s.is_empty() && s.len() <= 100 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) && !s.starts_with('.');
+    if parts.next().is_some() || !ok(owner) || !ok(repo) {
+        return Err(HINT.into());
+    }
+    let branch = match branch {
+        None => None,
+        Some(b) => {
+            let good = !b.is_empty()
+                && b.len() <= 200
+                && !b.starts_with('-')
+                && !b.contains("..")
+                && b.chars().all(|c| c.is_ascii_alphanumeric() || "-_./".contains(c));
+            if !good {
+                return Err(HINT.into());
+            }
+            Some(b.to_string())
+        }
+    };
+    Ok((owner.to_string(), repo.to_string(), branch))
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Step {
+    Cloning,
+    Building,
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JobState {
+    pub step: Step,
+    pub log: String,
+    pub message: String,
+}
+
+pub type Job = Arc<Mutex<JobState>>;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomStatus {
+    pub build: CustomBuild,
+    /// "installing", "ready", "failed", "not-built" or "missing".
+    pub state: String,
+    pub step: Option<Step>,
+    pub message: String,
+    pub exe: Option<String>,
+    /// The build reads VICTORY_LOAD_DLLS or VICTORY_SHVI_CORE, so the FurrVI trainer loads.
+    pub trainer_loader: Option<bool>,
+    pub data_dir: String,
+    pub log: Option<String>,
+    pub log_tail: Vec<String>,
+}
+
+/// Saves and logs live next to the clone, not in it: VIctory refuses game data inside its source tree.
+fn work_dir(b: &CustomBuild) -> PathBuf {
+    let dir = Path::new(&b.dir);
+    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| b.id.clone());
+    dir.with_file_name(format!("{name}-furrvi"))
+}
+
+pub fn data_dir(b: &CustomBuild) -> PathBuf {
+    work_dir(b).join("data")
+}
+
+pub fn logs_dir(b: &CustomBuild) -> PathBuf {
+    work_dir(b).join("logs")
+}
+
+/// The built host: `target\release\victory.exe`, else another `victory*.exe` there.
+pub fn find_exe(dir: &Path) -> Option<PathBuf> {
+    let rel = dir.join(r"target\release");
+    let main = rel.join("victory.exe");
+    if main.is_file() {
+        return Some(main);
+    }
+    let mut c: Vec<PathBuf> = std::fs::read_dir(&rel)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            let n = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+            n.starts_with("victory") && n.ends_with(".exe")
+        })
+        .collect();
+    c.sort();
+    c.into_iter().next()
+}
+
+fn tail(path: &Path, n: usize) -> Vec<String> {
+    let text = std::fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let lines: Vec<String> = text.lines().map(|l| crate::monitoring::strip_ansi(l.trim_end_matches('\r'))).filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(n)..].to_vec()
+}
+
+pub fn status(b: &CustomBuild, job: Option<&Job>) -> CustomStatus {
+    let dir = Path::new(&b.dir);
+    let exe = find_exe(dir);
+    let job = job.map(|j| j.lock().unwrap().clone());
+    let (state, step, message, log) = match &job {
+        Some(j) if j.step == Step::Cloning || j.step == Step::Building => ("installing", Some(j.step.clone()), j.message.clone(), Some(j.log.clone())),
+        Some(j) if j.step == Step::Failed => ("failed", Some(Step::Failed), j.message.clone(), Some(j.log.clone())),
+        _ if !dir.is_dir() => ("missing", None, format!("{} no longer exists.", dir.display()), None),
+        _ if exe.is_some() => ("ready", job.as_ref().map(|j| j.step.clone()), "Built and ready to play.".into(), job.as_ref().map(|j| j.log.clone())),
+        _ => ("not-built", None, "Cloned, but no target\\release\\victory.exe yet. Build it again.".into(), job.as_ref().map(|j| j.log.clone())),
+    };
+    let trainer_loader = exe.as_deref().and_then(|e| facts::file_contains(e, &["VICTORY_LOAD_DLLS", "VICTORY_SHVI_CORE"]).ok()).map(|v| v.iter().any(|x| *x));
+    CustomStatus {
+        build: b.clone(),
+        state: state.into(),
+        step,
+        message,
+        exe: exe.map(|e| e.display().to_string()),
+        trainer_loader,
+        data_dir: data_dir(b).display().to_string(),
+        log_tail: log.as_deref().map(|l| tail(Path::new(l), 12)).unwrap_or_default(),
+        log,
+    }
+}
+
+fn no_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+}
+
+fn run_logged(cmd: &mut Command, log: &Path) -> Result<(), String> {
+    let out = std::fs::OpenOptions::new().create(true).append(true).open(log).map_err(|e| e.to_string())?;
+    let err = out.try_clone().map_err(|e| e.to_string())?;
+    no_window(cmd);
+    let status = cmd.stdin(Stdio::null()).stdout(out).stderr(err).status().map_err(|e| format!("Could not start {:?}: {e}", cmd.get_program()))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{:?} exited with code {}", cmd.get_program(), status.code().unwrap_or(-1)))
+    }
+}
+
+/// Clones (unless the folder already holds a git checkout) and builds in the background.
+pub fn start_install(b: &CustomBuild, log: PathBuf) -> Job {
+    let job: Job = Arc::new(Mutex::new(JobState { step: Step::Cloning, log: log.display().to_string(), message: "Cloning…".into() }));
+    let (j, b) = (job.clone(), b.clone());
+    std::thread::spawn(move || {
+        let set = |step: Step, msg: &str| {
+            let mut s = j.lock().unwrap();
+            s.step = step;
+            s.message = msg.into();
+        };
+        let note = |text: &str| {
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log) {
+                let _ = writeln!(f, "== FurrVI: {text}");
+            }
+        };
+        let dir = PathBuf::from(&b.dir);
+        if !dir.join(".git").is_dir() {
+            note(&format!("git clone --depth 1 {}{} {}", b.branch.as_deref().map(|x| format!("--branch {x} ")).unwrap_or_default(), b.url, dir.display()));
+            let mut git = Command::new("git");
+            git.args(["clone", "--depth", "1"]);
+            if let Some(branch) = &b.branch {
+                git.args(["--branch", branch]);
+            }
+            if let Err(e) = run_logged(git.args(["--", &b.url]).arg(&dir), &log) {
+                note(&e);
+                return set(Step::Failed, &format!("Clone failed: {e}"));
+            }
+        } else {
+            note("Already cloned; building the existing checkout.");
+        }
+        match apply_trainer_loader(&dir) {
+            Ok(r) => note(&format!("trainer loader (VICTORY_LOAD_DLLS): {r}")),
+            Err(e) => note(&format!("trainer loader not added: {e}")),
+        }
+        set(Step::Building, "Building with cargo (this takes several minutes)…");
+        note("cargo build --release");
+        // A global CARGO_TARGET_DIR would put the exe outside the clone, where find_exe looks.
+        if let Err(e) = run_logged(Command::new("cargo").args(["build", "--release"]).current_dir(&dir).env_remove("CARGO_TARGET_DIR"), &log) {
+            note(&e);
+            return set(Step::Failed, &format!("Build failed: {e}"));
+        }
+        if find_exe(&dir).is_none() {
+            note("No victory*.exe in target\\release after the build.");
+            return set(Step::Failed, "The build finished but produced no victory*.exe in target\\release.");
+        }
+        note("Done.");
+        set(Step::Done, "Built and ready to play.");
+    });
+    job
+}
+
+pub struct LaunchInput<'a> {
+    pub build: &'a CustomBuild,
+    pub cfg: &'a AppConfig,
+    pub layout: &'a crate::paths::InstallLayout,
+    /// MID's seed `data` folder, copied on the first launch.
+    pub seed_data: Option<PathBuf>,
+    pub script_dir: &'a Path,
+}
+
+/// The PowerShell arguments for `Launch-Custom.ps1`; graphics come from the MID settings.
+pub fn launch_args(i: &LaunchInput, exe: &Path, script: &Path) -> Vec<String> {
+    let g = &i.cfg.graphics.mid;
+    let fps_overlay = i.layout.gta_root.join(r"cool_fox-release\strong3\displayed-fps-overlay\Start-DisplayedFpsOverlay.ps1");
+    let mut a: Vec<String> = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"].map(String::from).to_vec();
+    a.push(script.display().to_string());
+    let mut kv = |k: &str, v: String| {
+        a.push(format!("-{k}"));
+        a.push(v);
+    };
+    kv("Exe", exe.display().to_string());
+    kv("GameDir", i.layout.package_dir.display().to_string());
+    kv("DataDir", data_dir(i.build).display().to_string());
+    if let Some(s) = &i.seed_data {
+        kv("SeedData", s.display().to_string());
+    }
+    kv("SyncTrainer", i.layout.sync_trainer_script().display().to_string());
+    kv("ShviCore", i.layout.shvi_core().display().to_string());
+    kv("FpsOverlay", fps_overlay.display().to_string());
+    kv("DisplayMode", g.resolution.display_mode().into());
+    kv("FsrQuality", g.fsr_quality.min(4).to_string());
+    kv("FsrSharpen", format!("{:.2}", g.fsr_sharpen));
+    kv("Console", g.console.cli().into());
+    kv("FpsCounter", if i.cfg.trainer.fps_counter { "On" } else { "Off" }.into());
+    kv("Trainer", if i.cfg.trainer.enabled { "On" } else { "Off" }.into());
+    kv("EnvFile", env_file(i.build).display().to_string());
+    a
+}
+
+/// The build's gear settings as `VAR=value` lines, next to its data folder.
+pub fn env_file(b: &CustomBuild) -> PathBuf {
+    data_dir(b).parent().map(|p| p.join("furrvi-settings.env")).unwrap_or_else(|| data_dir(b).join("furrvi-settings.env"))
+}
+
+/// Writes the launch script and starts it detached; its console output goes to `out_log`.
+pub fn launch(i: &LaunchInput, out_log: &Path) -> Result<String, String> {
+    let exe = find_exe(Path::new(&i.build.dir)).ok_or("This build has no victory.exe yet. Build it first.")?;
+    std::fs::create_dir_all(i.script_dir).map_err(|e| e.to_string())?;
+    let script = i.script_dir.join("Launch-Custom.ps1");
+    std::fs::write(&script, LAUNCH_SCRIPT).map_err(|e| e.to_string())?;
+    let args = launch_args(i, &exe, &script);
+    let env = env_file(i.build);
+    if let Some(p) = env.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    std::fs::write(&env, settings::env_file_text(&i.build.settings)).map_err(|e| format!("Could not write {}: {e}", env.display()))?;
+    if let Some(p) = out_log.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    let out = std::fs::File::create(out_log).map_err(|e| e.to_string())?;
+    let err = out.try_clone().map_err(|e| e.to_string())?;
+    let mut cmd = Command::new(crate::launcher::powershell_exe());
+    cmd.args(&args).current_dir(i.layout.package_dir.clone()).stdin(Stdio::null()).stdout(out).stderr(err);
+    no_window(&mut cmd);
+    cmd.spawn().map_err(|e| format!("Could not start PowerShell: {e}"))?;
+    Ok(crate::launcher::display_command(&crate::launcher::powershell_exe(), &args))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn github_urls() {
+        assert_eq!(parse_github_url("https://github.com/Marvisak/VIctory").unwrap(), ("Marvisak".into(), "VIctory".into()));
+        assert_eq!(parse_github_url(" https://github.com/trustno1-coder/VIctory-NVIDIA.git/ ").unwrap().1, "VIctory-NVIDIA");
+        for bad in ["http://github.com/a/b", "https://gitlab.com/a/b", "https://github.com/a", "https://github.com/a/b/blob/main", "https://github.com/a/b;rm", "https://github.com/../b", "https://github.com/a/b/tree/-x", "https://github.com/a/b/tree/a..b", "https://github.com/a/b/tree/x;rm"] {
+            assert!(parse_github_ref(bad).is_err(), "{bad}");
+        }
+        assert_eq!(
+            parse_github_ref("https://github.com/trustno1-coder/VIctory-NVIDIA/tree/main").unwrap(),
+            ("trustno1-coder".into(), "VIctory-NVIDIA".into(), Some("main".into()))
+        );
+        assert_eq!(parse_github_ref("https://github.com/a/b/tree/feature/x/").unwrap().2.as_deref(), Some("feature/x"));
+        assert_eq!(parse_github_ref("https://github.com/a/b").unwrap().2, None);
+    }
+
+    #[test]
+    fn launch_args_carry_mid_graphics() {
+        let t = tempfile::tempdir().unwrap();
+        let mut cfg = AppConfig::default();
+        cfg.graphics.mid.fsr_quality = 3;
+        cfg.trainer.fps_counter = false;
+        let layout = crate::paths::InstallLayout::from_root(t.path());
+        let b = CustomBuild { id: "x".into(), name: "x".into(), url: "https://github.com/a/b".into(), dir: t.path().join("b").display().to_string(), added_at: String::new(), branch: None, settings: Default::default() };
+        let i = LaunchInput { build: &b, cfg: &cfg, layout: &layout, seed_data: None, script_dir: t.path() };
+        let a = launch_args(&i, Path::new("C:/b/target/release/victory.exe"), Path::new("C:/s.ps1"));
+        let after = |f: &str| a.iter().position(|x| x == f).map(|i| a[i + 1].as_str());
+        assert_eq!(after("-FsrQuality"), Some("3"));
+        assert_eq!(after("-FpsCounter"), Some("Off"));
+        assert_eq!(after("-Console"), Some("series-s"));
+        assert!(after("-DataDir").unwrap().ends_with(r"b-furrvi\data"), "saves live next to the clone, outside its source tree");
+        assert!(after("-SyncTrainer").unwrap().ends_with("Sync-Trainer.ps1"));
+    }
+
+    /// The real clone + `cargo build --release` job, against a local repository (no network).
+    #[test]
+    fn clone_and_build_a_local_repo() {
+        let t = tempfile::tempdir().unwrap();
+        let src = t.path().join("origin");
+        std::fs::create_dir_all(src.join("src")).unwrap();
+        std::fs::write(src.join("Cargo.toml"), "[package]\nname = \"victory\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n").unwrap();
+        std::fs::write(src.join("src/main.rs"), "fn main() { let _ = \"VICTORY_LOAD_DLLS\"; println!(\"{}\", std::env::var(\"VICTORY_LOAD_DLLS\").unwrap_or_default()); }\n").unwrap();
+        let git = |args: &[&str]| assert!(Command::new("git").args(args).current_dir(&src).output().unwrap().status.success(), "{args:?}");
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
+
+        let b = CustomBuild { id: "t".into(), name: "t".into(), url: src.display().to_string(), dir: t.path().join("clone").display().to_string(), added_at: String::new(), branch: None, settings: Default::default() };
+        let job = start_install(&b, t.path().join("install.log"));
+        for _ in 0..600 {
+            if matches!(job.lock().unwrap().step, Step::Done | Step::Failed) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        let s = status(&b, Some(&job));
+        assert_eq!(s.state, "ready", "{} / {:?}", s.message, s.log_tail);
+        assert!(s.exe.unwrap().ends_with(r"target\release\victory.exe"));
+        assert_eq!(s.trainer_loader, Some(true));
+        assert!(s.log_tail.iter().any(|l| l.contains("cargo build --release")));
+    }
+
+    #[test]
+    fn loader_is_hooked_before_the_title_runs() {
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join(r"apps\victory\src\run.rs");
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(&f, "use std::path::Path;\r\npub fn run(exe: &Path) {\r\n    // SAFETY: x\r\n    let main = unsafe { Arc::new(image).spawn_main(dlls)? };\r\n}\r\n").unwrap();
+        assert_eq!(apply_trainer_loader(t.path()), Ok("added"));
+        let s = std::fs::read_to_string(&f).unwrap();
+        let call = s.find("    load_host_dlls(image.base()").unwrap();
+        assert!(call < s.find("spawn_main").unwrap(), "call goes right before the title starts");
+        assert!(s.contains("fn load_host_dlls(base: usize, size: u64, exe: &Path)") && s.contains("VICTORY_LOAD_DLLS"));
+        assert!(!s.contains("\r\r") && !s.replace("\r\n", "").contains('\n'), "line endings kept");
+        assert_eq!(apply_trainer_loader(t.path()), Ok("already present"));
+        std::fs::write(&f, "fn other() {}\n").unwrap();
+        assert!(apply_trainer_loader(t.path()).is_err());
+    }
+
+    /// Real upstream VIctory (local checkout): clone it, add the loader, and type-check the app.
+    /// Slow; run with `cargo test --lib live_upstream_loader -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_upstream_loader_compiles() {
+        let src = Path::new(r"C:\Users\dev\Downloads\GTA\xcl-dev\victory-research");
+        if !src.join(".git").is_dir() {
+            return;
+        }
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("victory");
+        assert!(Command::new("git").args(["clone", "--depth", "1", "--", &src.display().to_string()]).arg(&dir).status().unwrap().success());
+        assert_eq!(apply_trainer_loader(&dir), Ok("added"));
+        let out = Command::new("cargo")
+            .args(["check", "-p", "victory", "--quiet"])
+            .current_dir(&dir)
+            .env("CARGO_TARGET_DIR", src.join("target"))
+            .output()
+            .unwrap();
+        eprintln!("{}", String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "the patched upstream does not compile");
+    }
+
+    #[test]
+    fn launch_script_parses_its_own_params() {
+        let p = crate::launcher::probe::ScriptProbe::parse(Path::new("C:/x.ps1"), LAUNCH_SCRIPT);
+        for n in ["Exe", "GameDir", "DataDir", "SyncTrainer", "DisplayMode", "FsrQuality", "FsrSharpen", "Console", "FpsCounter"] {
+            assert!(p.param(n).is_some(), "{n}");
+        }
+    }
+}

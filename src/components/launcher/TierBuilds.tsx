@@ -1,0 +1,430 @@
+import { useEffect, useRef, useState } from "react";
+import { create } from "zustand";
+import { Download, ExternalLink, FolderOpen, FolderSearch, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import type { Tier, TierBuildStatus, TierRelease } from "@/types/api";
+import { api, openExternalUrl, pickFolder } from "@/services/api";
+import { useApp } from "@/stores/app";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
+import { Badge, KV, Panel } from "@/components/ui/primitives";
+import { cn } from "@/lib/cn";
+import { tr } from "@/lib/i18n";
+
+/**
+ * MID and HIGH as downloadable builds (GitHub releases of furrVIco/furrVI-mid and furrVI-high): one shared
+ * status store, polled every second while a download runs and every 8 s otherwise, read by the Home cards,
+ * PLAY (which turns into Download) and Settings → Updates.
+ */
+
+const ACTIVE = new Set(["checking", "downloading", "extracting"]);
+
+interface TierBuildsStore {
+  builds: Partial<Record<Tier, TierBuildStatus>>;
+  latest: Partial<Record<Tier, TierRelease | { error: string }>>;
+  checking: boolean;
+  refresh: () => Promise<void>;
+  install: (tier: Tier) => Promise<void>;
+  remove: (tier: Tier) => Promise<void>;
+  locate: (tier: Tier) => Promise<void>;
+  check: () => Promise<void>;
+}
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export const useTierBuilds = create<TierBuildsStore>((set, get) => ({
+  builds: {},
+  latest: {},
+  checking: false,
+  refresh: async () => {
+    try {
+      const list = await api.tierBuilds();
+      const prev = get().builds;
+      const next: Partial<Record<Tier, TierBuildStatus>> = {};
+      for (const b of list) {
+        next[b.tier] = b;
+        // a download that just finished or failed: tell the user once, and refresh what PLAY will do
+        const was = prev[b.tier]?.job?.step;
+        const now = b.job?.step;
+        if (was && ACTIVE.has(was) && now === "done") {
+          useApp.getState().toast({ kind: "ok", title: tr("{0} build ready", b.tier.toUpperCase()), body: b.job?.message ?? "" });
+          void useApp.getState().refreshPlan(b.tier);
+        } else if (was && ACTIVE.has(was) && now === "failed") {
+          useApp.getState().toast({ kind: "error", title: tr("{0} download failed", b.tier.toUpperCase()), body: b.job?.message ?? "" });
+        }
+      }
+      set({ builds: next });
+    } catch {
+      /* the next poll tries again */
+    }
+  },
+  install: async (tier) => {
+    try {
+      const s = await api.tierBuildInstall(tier);
+      set({ builds: { ...get().builds, [tier]: s } });
+      schedule(1000);
+    } catch (e) {
+      useApp.getState().toast({ kind: "error", title: tr("Download failed"), body: errText(e) });
+    }
+  },
+  remove: async (tier) => {
+    try {
+      const s = await api.tierBuildDelete(tier, true);
+      set({ builds: { ...get().builds, [tier]: s } });
+      useApp.getState().toast({ kind: "ok", title: tr("{0} build deleted", tier.toUpperCase()), body: "" });
+      void useApp.getState().refreshPlan(tier);
+    } catch (e) {
+      useApp.getState().toast({ kind: "error", title: tr("Delete failed"), body: errText(e) });
+    }
+  },
+  locate: async (tier) => {
+    const dir = await pickFolder(tr("Where is your {0} build? Pick the folder its setup installed to (or where you unzipped it)", tier.toUpperCase()));
+    if (!dir) return;
+    try {
+      const s = await api.tierBuildLocate(tier, dir);
+      set({ builds: { ...get().builds, [tier]: s } });
+      useApp.getState().toast({ kind: "ok", title: tr("{0} build found", tier.toUpperCase()), body: `${s.dir ?? dir}${s.version ? ` · ${s.version}` : ""}` });
+      void useApp.getState().refreshPlan(tier);
+    } catch (e) {
+      useApp.getState().toast({ kind: "error", title: tr("That isn't a {0} build", tier.toUpperCase()), body: errText(e) });
+    }
+  },
+  check: async () => {
+    set({ checking: true });
+    const latest: Partial<Record<Tier, TierRelease | { error: string }>> = {};
+    await Promise.all(
+      (["mid", "high"] as Tier[]).map(async (t) => {
+        try {
+          latest[t] = await api.tierBuildCheck(t);
+        } catch (e) {
+          latest[t] = { error: errText(e) };
+        }
+      }),
+    );
+    set({ latest, checking: false });
+  },
+}));
+
+// one poller for the whole app
+let timer: ReturnType<typeof setTimeout> | null = null;
+let users = 0;
+function schedule(ms?: number) {
+  if (timer) clearTimeout(timer);
+  if (users === 0) return;
+  const busy = Object.values(useTierBuilds.getState().builds).some((b) => b?.job && ACTIVE.has(b.job.step));
+  timer = setTimeout(async () => {
+    await useTierBuilds.getState().refresh();
+    schedule();
+  }, ms ?? (busy ? 1000 : 8000));
+}
+
+/** The tier's build status, kept fresh while the component is on screen. */
+export function useTierBuild(tier: Tier): TierBuildStatus | undefined {
+  useEffect(() => {
+    users++;
+    if (users === 1) void useTierBuilds.getState().refresh().then(() => schedule());
+    return () => {
+      users--;
+      if (users === 0 && timer) clearTimeout(timer);
+    };
+  }, []);
+  return useTierBuilds((s) => s.builds[tier]);
+}
+
+export function jobActive(b: TierBuildStatus | undefined) {
+  return !!b?.job && ACTIVE.has(b.job.step);
+}
+
+export function jobLabel(b: TierBuildStatus | undefined): string {
+  const j = b?.job;
+  if (!j) return "";
+  if (j.step === "downloading") return j.total > 0 ? tr("Downloading {0}%", Math.floor((j.received / j.total) * 100)) : tr("Downloading");
+  if (j.step === "extracting") return tr("Installing");
+  if (j.step === "checking") return tr("Checking");
+  return "";
+}
+
+/**
+ * The three dots on a tier card: Locate a build folder (a MID / HIGH setup's, or one unzipped by hand: checked
+ * before it is taken), open the build's folder, or delete it (after a confirmation). The original MID/HIGH
+ * folders on this PC can be opened but not deleted from here.
+ */
+export function TierCardMenu({ tier, className }: { tier: Tier; className?: string }) {
+  const b = useTierBuild(tier);
+  const remove = useTierBuilds((s) => s.remove);
+  const locate = useTierBuilds((s) => s.locate);
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+
+  if (!b) return null;
+  const canDelete = b.source === "downloaded" && !jobActive(b);
+  const item = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-white/85 transition-colors hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40";
+
+  return (
+    <div ref={ref} className={cn("relative", className)}>
+      <button
+        type="button"
+        aria-label={tr("{0} build options", tier.toUpperCase())}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+        className="flex size-[var(--fv-check,26px)] items-center justify-center rounded-full bg-black/55 text-white/85 ring-1 ring-white/15 backdrop-blur transition-colors hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+      >
+        <MoreHorizontal className="size-[60%]" />
+      </button>
+      {open && (
+        <div role="menu" className="absolute bottom-[calc(100%+6px)] right-0 z-30 w-52 rounded-xl bg-[#14111c]/95 p-1 shadow-2xl ring-1 ring-white/10 backdrop-blur-xl">
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            disabled={jobActive(b)}
+            title={tr("Pick the folder a {0} setup installed to, or where you unzipped the build", tier.toUpperCase())}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+              void locate(tier);
+            }}
+          >
+            <FolderSearch className="size-4 text-white/60" />
+            {tr("Locate…")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            disabled={!b.installed || !b.dir}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+              if (b.dir) void api.openPath(b.dir).catch((err) => useApp.getState().toast({ kind: "error", title: tr("Could not open the folder"), body: errText(err) }));
+            }}
+          >
+            <FolderOpen className="size-4 text-white/60" />
+            {tr("Open in Explorer")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={cn(item, canDelete && "text-[#f3b4b6] hover:bg-[#f3b4b6]/10")}
+            disabled={!b.installed || !canDelete}
+            title={b.source === "local" ? tr("This is the original build on this PC; only downloaded builds can be deleted here.") : undefined}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+              setConfirm(true);
+            }}
+          >
+            <Trash2 className="size-4" />
+            {tr("Delete")}
+          </button>
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={tr("Delete the {0} build?", tier.toUpperCase())}
+        body={tr("This removes {0} from your computer. Your game files and saves stay. You can download the build again at any time.", b.dir ?? "")}
+        confirmLabel={tr("Delete")}
+        danger
+        busy={busy}
+        onConfirm={async () => {
+          setBusy(true);
+          await remove(tier);
+          setBusy(false);
+          setConfirm(false);
+        }}
+      />
+    </div>
+  );
+}
+
+/** A short "Download" / progress badge for a tier card that has no build yet. */
+export function TierCardBadge({ tier, className }: { tier: Tier; className?: string }) {
+  const b = useTierBuild(tier);
+  if (!b || b.installed) return null;
+  const active = jobActive(b);
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/85 ring-1 ring-white/15", className)}>
+      {active ? <Loader2 className="size-2.5 animate-spin" aria-hidden /> : <Download className="size-2.5" aria-hidden />} {active ? jobLabel(b) : tr("Download")}
+    </span>
+  );
+}
+
+const fmtSize = (n: number) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : `${Math.max(1, Math.round(n / (1 << 20)))} MB`);
+
+/** Settings → Updates: each build's installed and latest version, Check for updates, and Install update. */
+export function TierUpdatesPanel() {
+  const mid = useTierBuild("mid");
+  const high = useTierBuild("high");
+  const { latest, checking, check, install } = useTierBuilds();
+  useEffect(() => {
+    void check();
+  }, [check]);
+
+  return (
+    <Panel>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="text-[clamp(14px,1.5vh,16px)] font-medium text-strong">{tr("Game builds")}</div>
+        <Button size="sm" variant="secondary" onClick={() => void check()} loading={checking}>
+          <RefreshCw className="size-3.5" /> {tr("Check for updates")}
+        </Button>
+      </div>
+      {([mid, high] as (TierBuildStatus | undefined)[]).map((b, i) => {
+        const tier = (["mid", "high"] as Tier[])[i];
+        const rel = latest[tier];
+        const release = rel && !("error" in rel) ? rel : null;
+        const active = jobActive(b);
+        const newer = !!release && !!b?.installed && b.source === "downloaded" && release.tag !== b.version;
+        const missing = !!b && !b.installed;
+        return (
+          <div key={tier} className="border-t border-white/[0.06] py-3 first-of-type:border-t-0">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 font-semibold text-white">
+                  {tier.toUpperCase()}
+                  {b?.source === "local" && <Badge tone="muted">{tr("Your own build")}</Badge>}
+                  {b?.source === "downloaded" && !newer && release && <Badge tone="ok">{tr("Up to date")}</Badge>}
+                  {newer && <Badge tone="brand">{tr("Update available")}</Badge>}
+                  {missing && <Badge tone="warn">{tr("Not downloaded")}</Badge>}
+                </div>
+                <a
+                  href={b?.repoUrl}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    if (b?.repoUrl) void openExternalUrl(b.repoUrl);
+                  }}
+                  className="mt-0.5 inline-flex items-center gap-1 truncate font-mono text-[12px] text-muted hover:text-white"
+                >
+                  {b?.repo ?? `furrVIco/furrVI-${tier}`} <ExternalLink className="size-3" />
+                </a>
+              </div>
+              {(missing || newer) && (
+                <Button size="sm" variant="primary" disabled={active} loading={active} onClick={() => void install(tier)}>
+                  <Download className="size-3.5" /> {active ? jobLabel(b) : missing ? tr("Download") : tr("Install update")}
+                </Button>
+              )}
+            </div>
+            <div className="mt-2 grid gap-0.5">
+              <KV k="Installed" v={b?.source === "local" ? tr("Original scripts on this PC") : b?.version ?? (b?.installed ? tr("Unknown version") : "—")} />
+              <KV
+                k="Latest"
+                v={rel ? ("error" in rel ? <span className="text-warn">{tr(rel.error)}</span> : `${release!.tag}${release!.size ? ` · ${fmtSize(release!.size)}` : ""}`) : checking ? tr("Checking…") : "—"}
+              />
+              {active && b?.job && <KV k="Progress" v={tr(b.job.message)} />}
+              {!active && b?.job?.step === "failed" && <KV k="Last attempt" v={<span className="text-warn">{tr(b.job.message)}</span>} />}
+            </div>
+          </div>
+        );
+      })}
+    </Panel>
+  );
+}
+
+/** "v1.2.3" → [1, 2, 3]; a newer release has a larger tuple. */
+function versionParts(tag: string): number[] {
+  return (tag.match(/\d+/g) ?? []).map(Number);
+}
+
+export function isNewer(latest: string, installed: string): boolean {
+  const a = versionParts(latest);
+  const b = versionParts(installed);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+
+const CHECK_EVERY_MS = 30 * 60 * 1000;
+/** answered "Later" this session: asked again at the next start, or for a newer release */
+const later = new Set<string>();
+
+/**
+ * Looks for new MID / HIGH releases shortly after start and every 30 minutes, and asks before updating a build
+ * the launcher manages. Nothing is downloaded without "Update now". The update copies the release's files over
+ * the build in place; the launcher's settings, the game's own graphics settings and saves are not in that folder
+ * and stay as they are.
+ */
+export function BuildUpdatePrompt() {
+  const mid = useTierBuild("mid");
+  const high = useTierBuild("high");
+  const latest = useTierBuilds((s) => s.latest);
+  const install = useTierBuilds((s) => s.install);
+  const [, bump] = useState(0);
+
+  useEffect(() => {
+    const first = setTimeout(() => void useTierBuilds.getState().check(), 6000);
+    const every = setInterval(() => void useTierBuilds.getState().check(), CHECK_EVERY_MS);
+    return () => {
+      clearTimeout(first);
+      clearInterval(every);
+    };
+  }, []);
+
+  const offer = ([mid, high] as (TierBuildStatus | undefined)[])
+    .map((b) => {
+      const rel = b && latest[b.tier];
+      if (!b || !rel || "error" in rel || b.source !== "downloaded" || !b.version || jobActive(b)) return null;
+      if (!isNewer(rel.tag, b.version) || later.has(`${b.tier}@${rel.tag}`)) return null;
+      return { b, rel };
+    })
+    .find(Boolean);
+  if (!offer) return null;
+  const { b, rel } = offer;
+  const name = b.tier.toUpperCase();
+  const close = () => {
+    later.add(`${b.tier}@${rel.tag}`);
+    bump((n) => n + 1);
+  };
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && close()}
+      title={tr("{0} update available", name)}
+      description={tr("FurrVI {0} {1} is out. You have {2}.", name, rel.tag, b.version)}
+      footer={
+        <>
+          <Button variant="ghost" onClick={close}>{tr("Later")}</Button>
+          <Button
+            variant="primary"
+            onClick={() => {
+              close();
+              void install(b.tier);
+            }}
+          >
+            <Download className="h-4 w-4" /> {tr("Update now")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 text-sm leading-relaxed text-soft">
+        <p>{tr("Only the build's own files are replaced ({0}).", rel.size ? `${Math.round(rel.size / 1048576)} MB` : rel.assetName)}</p>
+        <p>{tr("Your launcher settings, the game's graphics settings and your saves stay as they are.")}</p>
+        <p className="text-muted">{tr("Close the game first if it is running.")}</p>
+        {rel.htmlUrl && (
+          <button type="button" onClick={() => void openExternalUrl(rel.htmlUrl)} className="inline-flex cursor-pointer items-center gap-1.5 text-white/70 transition-colors hover:text-white">
+            {tr("What's new")} <ExternalLink className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+    </Dialog>
+  );
+}

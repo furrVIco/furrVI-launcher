@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#171027"/>
+      <stop offset="1" stop-color="#05050D"/>
+    </linearGradient>
+    <linearGradient id="viFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F3E8FF"/>
+      <stop offset="0.45" stop-color="#D8B4FE"/>
+      <stop offset="1" stop-color="#A66BFF"/>
+    </linearGradient>
+    <filter id="glow" x="-60%" y="-60%" width="220%" height="220%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="28" result="b"/>
+      <feColorMatrix in="b" type="matrix" values="0.7 0 0 0 0.35  0 0.35 0 0 0.1  0 0 1 0 0.55  0 0 0 0.9 0" result="t"/>
+      <feMerge>
+        <feMergeNode in="t"/>
+        <feMergeNode in="t"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect x="48" y="48" width="928" height="928" rx="220" fill="url(#bg)"/>
+  <rect x="48" y="48" width="928" height="928" rx="220" fill="none" stroke="#8D52E8" stroke-width="18"/>
+  <g transform="translate(289.92 381)" filter="url(#glow)">
+    <path d="M150.68 296L68.78 296L2 2L87.26 2L129.26 193.52L249.38 2L335.06 2L150.68 296M383.36 296L300.20 296L359 2L442.16 2" fill="url(#viFill)"/>
+  </g>
+</svg>
