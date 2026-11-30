@@ -1002,3 +1002,35 @@ Wann dëse PC nach kee Rust oder keng C++-Build-Tools huet, bitt FurrVI un, se (
 Dëse PC brauch Rust a Microsoft seng C++-Build-Tools fir en ze bauen. Nach eng Kéier bauen installéiert se fir dech.
 Rust an d'C++-Build-Tools ginn installéiert (eemol, ka 10–30 Minutten daueren)…
 Quellcode gëtt erofgelueden…
+Shader virkompiléieren
+Iwwersetzt all Shader vum Spill am Viraus, sou datt de Start an nei Gebidder net rucken, während se kompiléiert ginn. Eemol pro Build-Versioun: e puer Minutten, ongeféier 1 GB Disk.
+Builds ginn iwwerpréift…
+Bis elo {0} Shader…
+Start…
+Net disponibel.
+Aktuell · {0} Shader · {1}
+De Build huet sech zënter dem leschte Virkompiléieren geännert ({0}). Nach eng Kéier virkompiléieren.
+Nach net virkompiléiert.
+Eegen
+Aktuell
+Stoppen
+Nach eng Kéier
+Virkompiléieren
+Leeft am Hannergrond mat niddreger Prioritéit an deene selwechten Astellunge wéi e Start. No engem Build-Update oder enger geännerter Host-Astellung muss nei virkompiléiert ginn. D'Spill kann an der Zäit net starten.
+{0}: Shader
+Shader konnten net virkompiléiert ginn
+Nach net gebaut.
+Net installéiert. Lued et fir d'éischt op der Start-Säit erof.
+Dëse Build huet kee Shader-Virkompiléierer (sengem Host feelt de Befeel `shaders`).
+Build läschen
+{0} läschen?
+Dëst läscht säin Dossier ({0}), de gebauten Host an d'Spillstänn a Logs vun dësem Build, an hëlt en aus der FurrVI-Lëscht. Dat kann een net réckgängeg maachen. MID- an HIGH-Spillstänn bleiwen onberéiert.
+Build geläscht
+Konnt net läschen
+Spillastellungen (settings.xml, wéi se elo sinn)
+Genee Startastellungen
+Gestart {0} mat FurrVI {1}: all Parameter, Schalter an Astellung, déi de Launcher dem Spill ginn huet.
+Kee Startprotokoll passt zu dësem Laf (virun dëser Launcher-Versioun oder ausserhalb vu FurrVI gestart). D'Spillastellunge ginn ugewisen, wann se nieft dem Laf fonnt ginn.
+Astellunge filteren, z. B. fsr, lodScale, VICTORY_
+Näischt ze weisen.
+Läschen

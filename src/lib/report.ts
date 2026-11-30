@@ -136,6 +136,15 @@ export function reportHtml(r: RunReport) {
   const hist = r.history.map((h) => row([esc(h.when ? new Date(h.when).toLocaleString() : "—"), num(h.summary.median), num(h.summary.low), num(h.summary.worst), clock(h.summary.worldS), esc(h.console ?? "—")])).join("");
   const noise = r.noise.map(([k, n]) => row([esc(k), String(n)])).join("");
   const sw = r.switches.map(([k, v]) => `<span class="sw"><b>${esc(k)}</b>=${esc(v)}</span>`).join(" ");
+  const groups = [...(r.launch?.sections ?? []), ...((r.gameSettings ?? []).length ? [{ title: "Game settings (settings.xml, as it is now)", rows: r.gameSettings ?? [] }] : [])];
+  const launch =
+    `<div class="card"><h2>Exact launch settings</h2><div class="sub">${
+      r.launch
+        ? `Launched ${esc(new Date(r.launch.time).toLocaleString())} with FurrVI ${esc(r.launch.launcherVersion)}: every parameter, switch and setting the launcher handed the game.`
+        : "No launch record fits this run (started before this launcher version, or from outside FurrVI)."
+    }</div>${r.launch ? `<div class="cmd">${esc(r.launch.command)}</div>` : ""}<div class="grid2">${groups
+      .map((g) => `<div><h3>${esc(g.title)} · ${g.rows.length}</h3><table>${g.rows.map(([k, v]) => `<tr><td class="kv">${esc(k)}</td><td class="kv v2">${esc(v)}</td></tr>`).join("")}</table></div>`)
+      .join("")}</div>${r.gameSettingsPath ? `<div class="sub">${esc(r.gameSettingsPath)}</div>` : ""}</div>`;
   const legend = PARTS.map((p) => `<span><i style="background:${p.color}"></i>${esc(p.label)}</span>`).join("") + `<span><i style="background:rgba(255,255,255,.18)"></i>Elsewhere</span>`;
   const lines = JSON.stringify(r.lines.map((l) => [l.t, l.level, l.module, l.text])).replace(/</g, "\\u003c");
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -153,6 +162,8 @@ h1{font-size:34px;margin:0;letter-spacing:-.02em}h1 span{background:linear-gradi
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:6px 8px;border-top:1px solid rgba(255,255,255,.06);vertical-align:top}th{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:rgba(255,255,255,.45);font-weight:600;border:0}
 .ex{color:rgba(255,255,255,.45);font-size:12px;word-break:break-all}.warn{color:#fbbf24}.bad{color:#f87171}
 .sw{display:inline-block;font:12px ui-monospace,Consolas,monospace;background:rgba(166,107,255,.12);border-radius:8px;padding:2px 7px;margin:2px}
+.cmd{font:12px ui-monospace,Consolas,monospace;background:rgba(0,0,0,.4);border-radius:10px;padding:10px;word-break:break-all;margin-bottom:10px;color:rgba(255,255,255,.75)}
+h3{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.5);margin:10px 0 4px}.kv{font:12px ui-monospace,Consolas,monospace;padding:3px 8px}.v2{color:rgba(255,255,255,.7);word-break:break-all}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}@media(max-width:900px){.grid2{grid-template-columns:1fr}}
 input,select{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:#fff;border-radius:999px;padding:8px 14px;font:inherit}
 #hits{font:12px ui-monospace,Consolas,monospace;max-height:520px;overflow:auto;margin-top:10px}#hits div{padding:2px 0;border-top:1px solid rgba(255,255,255,.04);word-break:break-all}#hits b{color:#C79BFF;font-weight:600}
@@ -164,6 +175,7 @@ input,select{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,
 <div class="card"><h2>Draws per frame</h2><div class="sub">More draws, more work for the host: this is what makes busy scenes slower.</div>${lineChart(r, "draws")}</div>
 <div class="card"><h2>Where a frame's time goes</h2><div class="sub">Milliseconds per frame in the world, every 5 seconds. Hover a bar for the numbers.</div><div class="legend">${legend}</div>${partsChart(r)}</div>
 ${sw ? `<div class="card"><h2>Settings this run started with</h2><div class="sub">The VICTORY_ switches from the log's first line: what the launcher really handed the game.</div>${sw}</div>` : ""}
+${launch}
 <div class="card"><h2>Worst moments in the world</h2><div class="sub">The ten lowest 5-second stretches.</div><table><tr><th>When</th><th>FPS</th><th>ms</th><th>Preparing</th><th>GPU wait</th><th>Copying back</th><th>Draws</th></tr>${worst || row(["—", "", "", "", "", "", ""])}</table></div>
 <div class="grid2"><div class="card"><h2>Warnings</h2><div class="sub">Grouped by message (numbers as N).</div><table><tr><th></th><th>Where</th><th>Message</th><th>Times</th><th>From–to</th></tr>${warns || row(["", "", "No warnings.", "", ""])}</table></div>
 <div class="card"><h2>Earlier runs</h2><div class="sub">The same build's previous runs, newest first.</div><table><tr><th>When</th><th>Median</th><th>Low</th><th>Worst</th><th>In world</th><th>Console</th></tr>${hist || row(["No earlier runs.", "", "", "", "", ""])}</table></div></div>

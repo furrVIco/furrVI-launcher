@@ -1002,3 +1002,35 @@ Si este PC aún no tiene Rust ni las herramientas de compilación de C++, FurrVI
 Este PC necesita Rust y las herramientas de compilación de C++ de Microsoft para compilarlo. Recompilar las instala por ti.
 Instalando Rust y las herramientas de compilación de C++ (una sola vez, puede tardar 10–30 minutos)…
 Descargando el código…
+Precompilar shaders
+Traduce todos los shaders del juego por adelantado, para que el inicio y las zonas nuevas no den tirones mientras se compilan. Una vez por versión del build: unos minutos y alrededor de 1 GB de disco.
+Comprobando builds…
+{0} shaders hasta ahora…
+Iniciando…
+No disponible.
+Al día · {0} shaders · {1}
+El build cambió desde la última precompilación ({0}). Vuelve a precompilar.
+Aún sin precompilar.
+Personalizado
+Al día
+Detener
+Repetir
+Precompilar
+Se ejecuta en segundo plano con prioridad baja y los mismos ajustes que un inicio. Una actualización del build o un cambio de ajustes del host obliga a precompilar de nuevo. El juego no puede iniciarse mientras tanto.
+{0}: shaders
+No se pudieron precompilar los shaders
+Aún sin compilar.
+No instalado. Descárgalo primero desde la página Lanzar.
+Este build no tiene precompilador de shaders (a su host le falta el comando `shaders`).
+Eliminar build
+¿Eliminar {0}?
+Esto elimina su carpeta ({0}), el host compilado y las partidas y registros propios de este build, y lo quita de la lista de FurrVI. No se puede deshacer. Las partidas de MID y HIGH no se tocan.
+Build eliminado
+No se pudo eliminar
+Ajustes del juego (settings.xml, tal como está ahora)
+Ajustes exactos del lanzamiento
+Lanzado {0} con FurrVI {1}: cada parámetro, opción y ajuste que el lanzador pasó al juego.
+Ningún registro de lanzamiento corresponde a esta partida (iniciada antes de esta versión del lanzador o fuera de FurrVI). Los ajustes del juego se muestran si se encuentran junto a la partida.
+Filtrar ajustes, p. ej. fsr, lodScale, VICTORY_
+Nada que mostrar.
+Eliminar

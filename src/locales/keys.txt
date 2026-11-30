@@ -1002,3 +1002,35 @@ If this PC has no Rust or C++ build tools yet, FurrVI offers to install them (on
 This PC needs Rust and Microsoft's C++ build tools to build it. Build again installs them for you.
 Installing Rust and the C++ build tools (one time, can take 10–30 minutes)…
 Downloading the source…
+Pre-compile shaders
+Translates every shader of the game ahead of time, so starts and new areas don't stutter while they compile. Once per build version: a few minutes, about 1 GB of disk.
+Checking builds…
+{0} shaders so far…
+Starting…
+Not available.
+Up to date · {0} shaders · {1}
+The build changed since the last pre-compile ({0}). Pre-compile again.
+Not pre-compiled yet.
+Custom
+Up to date
+Stop
+Run again
+Pre-compile
+Runs in the background at low priority with the same settings a start uses. A build update or a changed host setting means pre-compiling again. The game can't start while it runs.
+{0}: shaders
+Could not pre-compile shaders
+Not built yet.
+Not installed. Download it from the Launch page first.
+This build has no shader pre-compiler (its host lacks the `shaders` command).
+Delete build
+Delete {0}?
+This deletes its folder ({0}), the built game host and this build's own saves and logs, and takes it off FurrVI's list. It can't be undone. MID and HIGH saves are not touched.
+Build deleted
+Could not delete
+Game settings (settings.xml, as it is now)
+Exact launch settings
+Launched {0} with FurrVI {1}: every parameter, switch and setting the launcher handed the game.
+No launch record fits this run (runs started before this launcher version, or from outside FurrVI). The game's own settings are shown when they are found beside the run.
+Filter settings, e.g. fsr, lodScale, VICTORY_
+Nothing to show.
+Delete

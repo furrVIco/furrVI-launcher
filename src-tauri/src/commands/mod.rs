@@ -26,6 +26,8 @@ pub struct AppState {
     pub custom_jobs: Mutex<std::collections::HashMap<String, crate::custom::Job>>,
     /// MID / HIGH build downloads (see `tierbuild`).
     pub tier_jobs: Mutex<std::collections::HashMap<Tier, crate::tierbuild::Job>>,
+    /// Shader pre-compiles by build ("mid", "high", "custom:<id>").
+    pub shader_jobs: Mutex<std::collections::HashMap<String, crate::shaders::Job>>,
     pub chat: std::sync::Arc<crate::chatbridge::Bridge>,
 }
 
@@ -42,6 +44,7 @@ impl AppState {
             logs_dir: config_dir.join("logs"),
             custom_jobs: Mutex::new(std::collections::HashMap::new()),
             tier_jobs: Mutex::new(std::collections::HashMap::new()),
+            shader_jobs: Mutex::new(std::collections::HashMap::new()),
             chat: Default::default(),
             config_dir,
         }
@@ -59,6 +62,11 @@ impl AppState {
 
     fn launcher_busy(&self) -> bool {
         self.launch.lock().unwrap().as_ref().map(|l| l.is_running()).unwrap_or(false)
+    }
+
+    /// A shader pre-compile is running (the game waits for it: both would fight over the CPU and the cache).
+    fn compiling_shaders(&self) -> bool {
+        self.shader_jobs.lock().unwrap().values().any(|j| j.lock().unwrap().step == crate::shaders::Step::Running)
     }
 }
 
@@ -342,7 +350,70 @@ fn queue_start_commands(state: &AppState) {
     }
 }
 
+/// The launcher's settings every launch record carries (see `launches`).
+fn record_common(rec: &mut crate::launches::LaunchRecord, state: &AppState, cfg: &crate::config::AppConfig) {
+    rec.add_value("Trainer", &cfg.trainer);
+    rec.add_value("Lossless Scaling", &cfg.lossless);
+    rec.add_value("Hardware overrides", &cfg.hardware_overrides);
+    rec.add_value("This PC", &state.hardware());
+}
+
+fn record_tier_launch(state: &AppState, tier: Tier, plan: &LaunchPlan) {
+    let cfg = state.cfg.lock().unwrap().clone();
+    let (t, label) = match tier {
+        Tier::Mid => ("mid", "MID"),
+        Tier::High => ("high", "HIGH"),
+    };
+    let mut rec = crate::launches::LaunchRecord::new(t, label, plan.launcher_command.clone());
+    rec.add("Script parameters", crate::launches::script_params(&plan.args));
+    rec.add("Environment set by the launcher", plan.env.iter().map(|e| (e.name.clone(), e.value.clone())).collect());
+    rec.add(
+        "How each setting was applied",
+        plan.settings.iter().map(|s| (s.key.clone(), format!("{} ({:?}){}", s.effective, s.status, if s.note.is_empty() { String::new() } else { format!(" — {}", s.note) }))).collect(),
+    );
+    if let Some(g) = &plan.game_command {
+        rec.add("Game command", vec![("command".into(), g.clone())]);
+    }
+    rec.add_value("Graphics (launcher)", match tier {
+        Tier::Mid => &cfg.graphics.mid,
+        Tier::High => &cfg.graphics.high,
+    });
+    let adv = cfg.advanced.for_tier(tier);
+    rec.add("Game settings.xml changes (Build settings)", adv.game.iter().map(|(k, v)| (k.clone(), v.clone())).collect());
+    rec.add("Host switches (Build settings)", adv.env.iter().map(|(k, v)| (k.clone(), if v.is_empty() { "(off)".into() } else { v.clone() })).collect());
+    if let Some(dir) = crate::tierbuild::downloaded(&cfg, tier) {
+        rec.add("Build", vec![("downloaded build".into(), dir.display().to_string())]);
+    }
+    record_common(&mut rec, state, &cfg);
+    crate::launches::save(&state.config_dir, &rec);
+}
+
+fn record_custom_launch(state: &AppState, cfg: &crate::config::AppConfig, b: &crate::config::CustomBuild, cmd: &str, args: &[String], staged: Option<&trainer::SyncResult>) {
+    let mut rec = crate::launches::LaunchRecord::new("custom", &b.name, cmd.to_string());
+    rec.add("Script parameters", crate::launches::script_params(args));
+    let mut build: Vec<(String, String)> = vec![
+        ("name".into(), b.name.clone()),
+        ("repository".into(), b.url.clone()),
+        ("branch".into(), b.branch.clone().unwrap_or_else(|| "(default)".into())),
+        ("folder".into(), b.dir.clone()),
+    ];
+    if let Some(e) = crate::custom::find_exe(Path::new(&b.dir)) {
+        build.push(("executable".into(), e.display().to_string()));
+    }
+    rec.add("Custom build", build);
+    rec.add("Build settings (gear)", b.settings.iter().map(|(k, v)| (k.clone(), if v.is_empty() { "(off)".into() } else { v.clone() })).collect());
+    rec.add_value("Graphics (the MID settings custom builds use)", &cfg.graphics.mid);
+    if let Some(s) = staged {
+        rec.add("Trainer staging (launcher's own copy)", vec![("command".into(), s.command.clone()), ("ok".into(), s.ok.to_string())]);
+    }
+    record_common(&mut rec, state, cfg);
+    crate::launches::save(&state.config_dir, &rec);
+}
+
 fn start(state: &AppState, tier: Tier) -> Result<runner::LaunchSnapshot, String> {
+    if state.compiling_shaders() {
+        return Err("Shaders are being pre-compiled. Wait for it to finish, or stop it, then play.".into());
+    }
     let plan = plan_for(state, tier);
     // a downloaded build: put the FurrVI menu and the emote pack into the game first
     let staged = {
@@ -359,6 +430,7 @@ fn start(state: &AppState, tier: Tier) -> Result<runner::LaunchSnapshot, String>
         crate::advanced::write(&state.config_dir, tier, &adv).map_err(|e| format!("advanced settings not written: {e}"))?;
     }
     let running = runner::spawn(&plan, &state.logs_dir)?;
+    record_tier_launch(state, tier, &plan);
     queue_start_commands(state);
     let lossless = state.cfg.lock().unwrap().lossless.clone();
     if let Some(note) = crate::lossless::start_with_game(&lossless) {
@@ -637,7 +709,8 @@ pub async fn runs_list(state: State<'_, AppState>) -> Result<Vec<crate::report::
 pub async fn run_report(state: State<'_, AppState>, path: String) -> Result<crate::report::Report, String> {
     let all = all_runs(&state);
     let run = all.iter().find(|r| r.path == path).cloned().ok_or("That run is not in FurrVI's list.")?;
-    tauri::async_runtime::spawn_blocking(move || crate::report::build(&run, &all)).await.map_err(|e| e.to_string())?
+    let cfg_dir = state.config_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || crate::report::build(&run, &all, Some(&cfg_dir))).await.map_err(|e| e.to_string())?
 }
 
 /// Saves an exported report where the player chose (an .html file only).
@@ -1206,6 +1279,141 @@ pub fn custom_list(state: State<AppState>) -> Vec<crate::custom::CustomStatus> {
     custom_statuses(&state)
 }
 
+// ---- shader pre-compiling -----------------------------------------------------------------
+
+/// A build shaders can be pre-compiled for, and how that stands.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShaderTarget {
+    /// "mid", "high" or "custom:<id>"
+    pub key: String,
+    pub label: String,
+    /// Installed (or built) and its host has the `shaders` command.
+    pub supported: bool,
+    pub reason: Option<String>,
+    pub job: Option<crate::shaders::JobState>,
+    pub last: Option<crate::shaders::Marker>,
+    /// The last pre-compile was for this very build (not an older version).
+    pub current: bool,
+}
+
+fn tier_runtime(cfg: &crate::config::AppConfig, tier: Tier) -> Option<PathBuf> {
+    crate::tierbuild::downloaded(cfg, tier).map(|d| d.join("bin").join(format!("furrvi-{}.exe", crate::tierbuild::tier_name(tier))))
+}
+
+/// Where HIGH's `play` keeps its logs and the F1 menu's settings (Launch-FurrVI.ps1 points LOCALAPPDATA there).
+fn high_play_home() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("FurrVI").join("high").join("profile").join("victory"))
+}
+
+fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>, Option<String>), String> {
+    let cfg = state.cfg.lock().unwrap().clone();
+    let (label, runtime) = match key {
+        "mid" => ("FurrVI MID".to_string(), tier_runtime(&cfg, Tier::Mid)),
+        "high" => ("FurrVI HIGH".to_string(), tier_runtime(&cfg, Tier::High)),
+        k => {
+            let id = k.strip_prefix("custom:").ok_or("Unknown build.")?;
+            let b = cfg.custom_builds.iter().find(|b| b.id == id).ok_or("Unknown custom build.")?;
+            (b.name.clone(), crate::custom::find_exe(Path::new(&b.dir)))
+        }
+    };
+    let reason = match &runtime {
+        None if key.starts_with("custom:") => Some("Not built yet.".to_string()),
+        None => Some("Not installed. Download it from the Launch page first.".to_string()),
+        Some(r) if !r.is_file() => Some(format!("{} is missing.", r.display())),
+        Some(r) if !crate::shaders::supports(r) => Some("This build has no shader pre-compiler (its host lacks the `shaders` command).".to_string()),
+        Some(_) => None,
+    };
+    Ok((label, runtime, reason))
+}
+
+/// MID, HIGH and every custom build, with whether shaders can be pre-compiled and the last pre-compile.
+#[tauri::command]
+pub async fn shader_targets(state: State<'_, AppState>) -> Result<Vec<ShaderTarget>, String> {
+    let mut keys = vec!["mid".to_string(), "high".to_string()];
+    keys.extend(state.cfg.lock().unwrap().custom_builds.iter().map(|b| format!("custom:{}", b.id)));
+    let mut out = Vec::new();
+    for key in keys {
+        let (label, runtime, reason) = shader_target(&state, &key)?;
+        let last = crate::shaders::read_marker(&state.config_dir, &key);
+        let current = match (&last, &runtime) {
+            (Some(m), Some(r)) => crate::shaders::is_current(m, r),
+            _ => false,
+        };
+        let job = state.shader_jobs.lock().unwrap().get(&key).map(|j| j.lock().unwrap().clone());
+        out.push(ShaderTarget { key, label, supported: reason.is_none(), reason, job, last, current });
+    }
+    Ok(out)
+}
+
+/// Pre-compiles one build's shaders in the background (below-normal priority). `jobs`: worker threads, 0 = all cores.
+#[tauri::command]
+pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<u32>) -> Result<(), String> {
+    if let Some(p) = processes::list_game_processes().first() {
+        return Err(format!("{} is running (pid {}). Close the game first.", p.name, p.pid));
+    }
+    if state.launcher_busy() {
+        return Err("A launch is in progress.".into());
+    }
+    if state.compiling_shaders() {
+        return Err("Shaders are already being pre-compiled. One build at a time.".into());
+    }
+    let (_, runtime, reason) = shader_target(&state, &key)?;
+    if let Some(r) = reason {
+        return Err(r);
+    }
+    let runtime = runtime.ok_or("No host executable.")?;
+    let jobs = jobs.unwrap_or(0).min(256);
+    let req = match key.as_str() {
+        "mid" | "high" => {
+            let tier = if key == "mid" { Tier::Mid } else { Tier::High };
+            if state.tier_jobs.lock().unwrap().get(&tier).is_some_and(|j| {
+                !matches!(j.lock().unwrap().step, crate::tierbuild::JobStep::Done | crate::tierbuild::JobStep::Failed)
+            }) {
+                return Err("This build is being downloaded or updated. Pre-compile after that.".into());
+            }
+            let plan = plan_for(&state, tier);
+            let (script, script_args) = crate::shaders::split_args(&plan.args).ok_or("The build's launch command has no script.")?;
+            crate::shaders::Request {
+                script,
+                script_args,
+                runtime,
+                play_home: if tier == Tier::High { high_play_home() } else { None },
+                env: plan.env.iter().map(|e| (e.name.clone(), e.value.clone())).collect(),
+                jobs,
+            }
+        }
+        k => {
+            let id = k.strip_prefix("custom:").unwrap_or_default();
+            if state.custom_jobs.lock().unwrap().get(id).is_some_and(|j| {
+                matches!(j.lock().unwrap().step, crate::custom::Step::Tools | crate::custom::Step::Cloning | crate::custom::Step::Building)
+            }) {
+                return Err("This build is being built. Pre-compile after that.".into());
+            }
+            let b = find_custom(&state, id)?;
+            let cfg = state.cfg.lock().unwrap().clone();
+            let layout = layout_from(&cfg);
+            let input = crate::custom::LaunchInput { build: &b, cfg: &cfg, layout: &layout, seed_data: None, script_dir: &state.config_dir.join("scripts") };
+            let (_, args) = crate::custom::prepare(&input)?;
+            let (script, script_args) = crate::shaders::split_args(&args).ok_or("The build's launch command has no script.")?;
+            crate::shaders::Request { script, script_args, runtime, play_home: None, env: vec![], jobs }
+        }
+    };
+    let safe: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
+    let log = state.logs_dir.join(format!("shaders-{safe}-{}.log", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+    let job = crate::shaders::start(req, &key, &state.config_dir, log)?;
+    state.shader_jobs.lock().unwrap().insert(key, job);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn shader_stop(state: State<AppState>, key: String) -> Result<(), String> {
+    if let Some(j) = state.shader_jobs.lock().unwrap().get(&key) {
+        crate::shaders::stop(j);
+    }
+    Ok(())
+}
+
 /// What building a custom build needs on this PC (Rust, the C++ build tools, git) and what is there.
 #[tauri::command]
 pub async fn custom_tools() -> Result<crate::custom::toolchain::Tools, String> {
@@ -1321,18 +1529,34 @@ pub fn custom_rename(state: State<AppState>, id: String, name: String) -> Result
     state.store.save(&snapshot)
 }
 
-/// Removes the build from FurrVI's list. Its folder is left on disk.
+/// Deletes the build: its folder (source and built host) and its `<name>-furrvi` folder (saves, logs, settings),
+/// then takes it off FurrVI's list. A folder that doesn't look like a build FurrVI made is left alone (only the
+/// list entry goes). `delete_files: false` only takes it off the list. Returns what was done.
 #[tauri::command]
-pub fn custom_remove(state: State<AppState>, id: String) -> Result<(), String> {
+pub async fn custom_remove(state: State<'_, AppState>, id: String, delete_files: Option<bool>) -> Result<String, String> {
+    let b = find_custom(&state, &id)?;
+    if let Some(j) = state.custom_jobs.lock().unwrap().get(&id) {
+        if matches!(j.lock().unwrap().step, crate::custom::Step::Tools | crate::custom::Step::Cloning | crate::custom::Step::Building) {
+            return Err("This build is being installed. Wait for it to finish first.".into());
+        }
+    }
+    let mut done = String::new();
+    if delete_files.unwrap_or(true) {
+        if processes::list_game_processes().iter().any(|p| p.name.to_lowercase().starts_with("furrvi-custom")) {
+            return Err("This build is running. Close the game first.".into());
+        }
+        let bb = b.clone();
+        done = tauri::async_runtime::spawn_blocking(move || crate::custom::delete_files(&bb)).await.map_err(|e| e.to_string())??;
+    }
     let mut cfg = state.cfg.lock().unwrap();
     cfg.custom_builds.retain(|b| b.id != id);
     state.store.save(&cfg)?;
     state.custom_jobs.lock().unwrap().remove(&id);
-    Ok(())
+    Ok(if done.is_empty() { format!("{} was taken off the list; its files stay on disk.", b.name) } else { done })
 }
 
 #[tauri::command]
-pub fn custom_launch(state: State<AppState>, id: String) -> Result<String, String> {
+pub async fn custom_launch(state: State<'_, AppState>, id: String) -> Result<String, String> {
     let b = find_custom(&state, &id)?;
     let running = processes::list_game_processes();
     if let Some(p) = running.first() {
@@ -1341,14 +1565,30 @@ pub fn custom_launch(state: State<AppState>, id: String) -> Result<String, Strin
     if state.launcher_busy() {
         return Err("A launch is already in progress.".into());
     }
+    if state.compiling_shaders() {
+        return Err("Shaders are being pre-compiled. Wait for it to finish, or stop it, then play.".into());
+    }
     let cfg = state.cfg.lock().unwrap().clone();
     let layout = layout_from(&cfg);
-    if !layout.sync_trainer_script().is_file() {
-        return Err(format!("Missing {}; the trainer cannot be staged.", layout.sync_trainer_script().display()));
+    // A player's install has no Sync-Trainer.ps1 (the developer's script): stage the menu from the copy this
+    // launcher carries and patch the game with an installed MID / HIGH build's viper.exe, like "Stage trainer now".
+    let mut staged = None;
+    if cfg.trainer.enabled && !layout.sync_trainer_script().is_file() {
+        let (l, viper) = (layout.clone(), crate::tierbuild::build_viper(&cfg));
+        let r = tauri::async_runtime::spawn_blocking(move || trainer::sync(&l, viper)).await.map_err(|e| e.to_string())??;
+        if !layout.package_viper().is_file() {
+            return Err(format!(
+                "The FurrVI menu could not be patched into the game ({}). Install MID or HIGH once (FurrVI uses its patcher), or turn the Mod menu off on the Mods page to play this build without it.",
+                r.output.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("no game_scarlett_master.viper")
+            ));
+        }
+        staged = Some(r);
     }
     let input = crate::custom::LaunchInput { build: &b, cfg: &cfg, layout: &layout, seed_data: mid_seed_data(&layout), script_dir: &state.config_dir.join("scripts") };
     let out = state.logs_dir.join(format!("custom-{}-launch-{}.log", b.id, chrono::Local::now().format("%Y%m%d-%H%M%S")));
+    let (_, args) = crate::custom::prepare(&input)?;
     let cmd = crate::custom::launch(&input, &out)?;
+    record_custom_launch(&state, &cfg, &b, &cmd, &args, staged.as_ref());
     queue_start_commands(&state);
     if let Some(note) = crate::lossless::start_with_game(&cfg.lossless) {
         eprintln!("FurrVI: {note}");

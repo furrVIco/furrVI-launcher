@@ -1002,3 +1002,35 @@ Si ce PC n'a pas encore Rust ni les outils de compilation C++, FurrVI propose de
 Ce PC a besoin de Rust et des outils de compilation C++ de Microsoft pour le compiler. Recompiler les installe pour vous.
 Installation de Rust et des outils de compilation C++ (une seule fois, 10–30 minutes possibles)…
 Téléchargement du code…
+Précompiler les shaders
+Traduit à l'avance tous les shaders du jeu, pour que le démarrage et les nouvelles zones ne saccadent pas pendant leur compilation. Une fois par version du build : quelques minutes, environ 1 Go de disque.
+Vérification des builds…
+{0} shaders pour l'instant…
+Démarrage…
+Indisponible.
+À jour · {0} shaders · {1}
+Le build a changé depuis la dernière précompilation ({0}). Précompilez à nouveau.
+Pas encore précompilé.
+Personnalisé
+À jour
+Arrêter
+Relancer
+Précompiler
+Tourne en arrière-plan en priorité basse avec les mêmes réglages qu'un lancement. Une mise à jour du build ou un réglage d'hôte modifié demande de précompiler à nouveau. Le jeu ne peut pas démarrer pendant ce temps.
+{0} : shaders
+Impossible de précompiler les shaders
+Pas encore compilé.
+Non installé. Téléchargez-le d'abord depuis la page Lancer.
+Ce build n'a pas de précompilateur de shaders (son hôte n'a pas la commande `shaders`).
+Supprimer le build
+Supprimer {0} ?
+Cela supprime son dossier ({0}), l'hôte compilé ainsi que les sauvegardes et journaux propres à ce build, et le retire de la liste de FurrVI. C'est irréversible. Les sauvegardes MID et HIGH ne sont pas touchées.
+Build supprimé
+Suppression impossible
+Réglages du jeu (settings.xml, état actuel)
+Réglages exacts du lancement
+Lancé le {0} avec FurrVI {1} : chaque paramètre, option et réglage transmis au jeu par le lanceur.
+Aucun enregistrement de lancement ne correspond à cette partie (lancée avant cette version du lanceur ou hors de FurrVI). Les réglages du jeu sont affichés s'ils sont trouvés à côté de la partie.
+Filtrer les réglages, ex. fsr, lodScale, VICTORY_
+Rien à afficher.
+Supprimer

@@ -122,13 +122,15 @@ pub fn install(note: &dyn Fn(&str), log: &Path) -> Result<(), String> {
         if !is_exe(&vs) {
             return Err("The Visual Studio Build Tools download is not a program.".into());
         }
-        let mut cmd = Command::new(&vs);
-        cmd.args(["--quiet", "--wait", "--norestart", "--nocache", "--add", "Microsoft.VisualStudio.Workload.VCTools", "--includeRecommended"]);
-        super::no_window(&mut cmd);
-        let code = cmd.status().map_err(|e| format!("Could not start the Build Tools installer: {e}"))?.code().unwrap_or(-1);
+        note("Windows asks for administrator permission now: the Build Tools installer needs it (accept the prompt).");
+        let started = std::time::SystemTime::now();
+        let code = run_vs_installer(&vs)?;
         // 3010: installed, a restart is suggested (not needed to build)
         if code != 0 && code != 3010 {
-            return Err(format!("The Build Tools installer exited with code {code}. Run it again, or install \"Desktop development with C++\" from visualstudio.microsoft.com/visual-cpp-build-tools."));
+            for l in vs_installer_log_tail(started, 25) {
+                note(&format!("installer log: {l}"));
+            }
+            return Err(vs_exit_message(code));
         }
         if !msvc_ready() {
             return Err("The Build Tools installer finished, but the C++ tools or Windows SDK are still missing.".into());
@@ -152,6 +154,65 @@ pub fn install(note: &dyn Fn(&str), log: &Path) -> Result<(), String> {
         note("Rust installed.");
     }
     Ok(())
+}
+
+/// The Build Tools installer's switches: the C++ workload with its recommended parts (MSVC x64 tools and a
+/// Windows SDK). `--passive` shows its progress window and needs no clicks.
+const VS_ARGS: [&str; 7] = ["--passive", "--wait", "--norestart", "--add", "Microsoft.VisualStudio.Workload.VCTools", "--includeRecommended", "--nocache"];
+
+/// Runs the Build Tools installer elevated and returns its exit code. Its silent mode needs administrator
+/// rights: started unelevated and windowless (as the launcher used to), it exited with code 1 on players'
+/// PCs (2026-11-30). 1223: the player declined the Windows prompt.
+fn run_vs_installer(vs: &Path) -> Result<i32, String> {
+    let quoted: Vec<String> = VS_ARGS.iter().map(|a| format!("'{a}'")).collect();
+    let script = format!(
+        "$ErrorActionPreference='Stop'; try {{ $p = Start-Process -FilePath '{}' -ArgumentList @({}) -Verb RunAs -Wait -PassThru; exit $p.ExitCode }} catch {{ exit 1223 }}",
+        vs.display().to_string().replace('\'', "''"),
+        quoted.join(",")
+    );
+    let mut cmd = Command::new(crate::launcher::powershell_exe());
+    cmd.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", &script]);
+    super::no_window(&mut cmd);
+    let status = cmd.status().map_err(|e| format!("Could not start the Build Tools installer: {e}"))?;
+    Ok(status.code().unwrap_or(-1))
+}
+
+pub fn vs_exit_message(code: i32) -> String {
+    const MANUAL: &str = "Or install \"Desktop development with C++\" yourself from visualstudio.microsoft.com/visual-cpp-build-tools, then press Build again.";
+    let why = match code {
+        1223 => "Windows' administrator prompt was declined, so the Build Tools were not installed. Press Build again and accept it.".to_string(),
+        1602 | 5004 => "The Build Tools installation was cancelled.".to_string(),
+        1618 | 5005 => "Another installation is running (Windows Update or another installer). Wait for it to finish, then press Build again.".to_string(),
+        5007 => "The Build Tools installer says this PC does not meet its requirements (Windows 10 1809 or newer, 64-bit).".to_string(),
+        3015 | 1641 | 5100 => "Windows needs a restart before the Build Tools can install. Restart the PC, then press Build again.".to_string(),
+        8006 => "The Visual Studio Installer is open or busy. Close it, then press Build again.".to_string(),
+        _ => format!("The Build Tools installer exited with code {code} (its log is in the build log above). Restart the PC and press Build again."),
+    };
+    format!("{why} {MANUAL}")
+}
+
+/// The newest lines of the Visual Studio installer's own logs written since `since` (%TEMP%\dd_*.log),
+/// error logs first: why an installation failed.
+fn vs_installer_log_tail(since: std::time::SystemTime, n: usize) -> Vec<String> {
+    let tmp = std::env::temp_dir();
+    let mut logs: Vec<(bool, std::time::SystemTime, PathBuf)> = std::fs::read_dir(&tmp)
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().to_lowercase();
+                    let t = e.metadata().ok()?.modified().ok()?;
+                    (name.starts_with("dd_") && name.ends_with(".log") && t >= since).then(|| (name.contains("error"), t, e.path()))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    logs.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)));
+    let Some((_, _, p)) = logs.into_iter().find(|(_, _, p)| std::fs::metadata(p).is_ok_and(|m| m.len() > 0)) else { return vec![] };
+    let text = std::fs::read(&p).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let lines: Vec<String> = text.lines().filter(|l| !l.trim().is_empty()).map(|l| l.chars().take(300).collect()).collect();
+    let mut out = vec![p.display().to_string()];
+    out.extend(lines[lines.len().saturating_sub(n)..].iter().cloned());
+    out
 }
 
 /// Puts `%USERPROFILE%\.cargo\bin` on the user's PATH (what rustup does without --no-modify-path),
@@ -202,6 +263,14 @@ mod tests {
         assert!(!t.missing(), "git is optional");
         assert!(Tools { cargo: None, ..t.clone() }.missing());
         assert!(Tools { msvc: false, ..t }.missing());
+    }
+
+    #[test]
+    fn installer_codes_say_what_to_do() {
+        assert!(vs_exit_message(1223).contains("declined"));
+        assert!(vs_exit_message(1618).contains("Another installation"));
+        assert!(vs_exit_message(1).contains("code 1") && vs_exit_message(1).contains("Desktop development with C++"));
+        assert!(VS_ARGS.contains(&"--passive") && !VS_ARGS.contains(&"--quiet"));
     }
 
     #[test]

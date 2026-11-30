@@ -10,6 +10,7 @@ pub mod dlss_unlock;
 pub mod hardware;
 pub mod keybinds;
 pub mod launcher;
+pub mod launches;
 pub mod lossless;
 pub mod monitoring;
 pub mod nip;
@@ -20,6 +21,7 @@ pub mod processes;
 pub mod report;
 pub mod saves;
 pub mod selfupdate;
+pub mod shaders;
 pub mod tierbuild;
 pub mod trainer;
 
@@ -118,6 +120,9 @@ pub fn run() {
             commands::custom_save_settings,
             commands::custom_rebuild,
             commands::custom_tools,
+            commands::shader_targets,
+            commands::shader_start,
+            commands::shader_stop,
             commands::custom_remove,
             commands::custom_rename,
             commands::custom_launch,

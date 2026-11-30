@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { PreflightList, useCloseGame, useRestartGame } from "@/components/launcher/GameControls";
 import { PerfReadout } from "@/components/launcher/PerfReadout";
+import { ShaderPrecompile } from "@/components/tools/ShaderPrecompile";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { Slider, Switch } from "@/components/ui/controls";
 import { BANDING_NOTICE } from "@/lib/graphicsRules";
@@ -169,6 +170,10 @@ function ToolsSection({ tier }: { tier: Tier }) {
           }}
         />
         <ToolRow icon={<Undo2 className="h-4 w-4" />} title={tr("Reset launcher settings")} subtitle={tr("Restore graphics, tuning and trainer options to defaults. Paths are kept.")} onClick={() => setConfirmReset(true)} />
+      </div>
+
+      <div className="mt-[clamp(24px,3.2vh,40px)]">
+        <ShaderPrecompile />
       </div>
 
       <div className="mt-[clamp(24px,3.2vh,40px)] grid items-start @min-[760px]:grid-cols-[minmax(0,1fr)_clamp(340px,34vw,560px)] gap-[clamp(16px,1.8vh,24px)]">

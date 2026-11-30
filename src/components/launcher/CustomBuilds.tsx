@@ -222,7 +222,7 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
           shown && (
             <>
               <Button variant="ghost" onClick={() => setRemoving(shown)}>
-                <Trash2 className="h-4 w-4" />{" "}{tr("Remove from list")}</Button>
+                <Trash2 className="h-4 w-4" />{" "}{tr("Delete build")}</Button>
               <Button onClick={() => void api.openPath(shown.build.dir)}>
                 <FolderOpen className="h-4 w-4" />{" "}{tr("Open folder")}</Button>
               {shown.state !== "installing" && (
@@ -283,12 +283,15 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
       <ConfirmDialog
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(null)}
-        title={tr("Remove {0}?", removing?.build.name)}
-        body={tr("It leaves FurrVI's list. The cloned folder, the build and its saves stay on disk; delete them yourself if you want them gone.")}
-        confirmLabel={tr("Remove")}
+        title={tr("Delete {0}?", removing?.build.name)}
+        body={tr("This deletes its folder ({0}), the built game host and this build's own saves and logs, and takes it off FurrVI's list. It can't be undone. MID and HIGH saves are not touched.", removing?.build.dir)}
+        confirmLabel={tr("Delete")}
         onConfirm={async () => {
           if (!removing) return;
-          await api.customRemove(removing.build.id).catch((e) => toast({ kind: "error", title: tr("Could not remove"), body: err(e) }));
+          await api
+            .customRemove(removing.build.id)
+            .then((msg) => toast({ kind: "ok", title: tr("Build deleted"), body: msg }))
+            .catch((e) => toast({ kind: "error", title: tr("Could not delete"), body: err(e) }));
           setRemoving(null);
           setDetail(null);
           await refresh();

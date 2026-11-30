@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$GameDir,
     [Parameter(Mandatory)][string]$DataDir,
     [string]$SeedData = '',
-    [Parameter(Mandatory)][string]$SyncTrainer,
+    # The developer's FurrVI\Sync-Trainer.ps1; empty on a player's install (FurrVI staged the trainer already).
+    [string]$SyncTrainer = '',
     [string]$ShviCore = '',
     [string]$FpsOverlay = '',
     [ValidateSet('1280x720','1920x1080','2560x1440')][string]$DisplayMode = '1920x1080',
@@ -17,7 +18,9 @@ param(
     # Off: the original executable with no ScriptHook (the Mods page's Mod menu switch).
     [ValidateSet('On','Off')][string]$Trainer = 'On',
     # VAR=value lines from the build's gear settings, applied after the defaults below.
-    [string]$EnvFile = ''
+    [string]$EnvFile = '',
+    # sets the start's environment and returns without copying, patching or starting anything (shader pre-compile)
+    [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 
@@ -28,14 +31,14 @@ if (-not (Test-Path -LiteralPath $Exe)) { throw "Missing build: $Exe" }
 $game = Join-Path $GameDir 'game_scarlett_master.viper'
 # Viper's modded copy links a trainer either way; without one, play the original executable.
 if ($Trainer -eq 'Off') { $game = Join-Path $GameDir 'game_scarlett_master.exe'; $ShviCore = '' }
-if (-not (Test-Path -LiteralPath $game)) { throw "Missing game package file: $game" }
+if (-not (Test-Path -LiteralPath $game) -and -not $DryRun) { throw "Missing game package file: $game" }
 
 # A fixed name so FurrVI can find and close this game like MID and HIGH.
 $runtime = Join-Path (Split-Path -Parent $Exe) 'furrvi-custom.exe'
-Copy-Item -LiteralPath $Exe -Destination $runtime -Force
+if (-not $DryRun) { Copy-Item -LiteralPath $Exe -Destination $runtime -Force }
 
 # First launch: start from MID's save. Later launches keep this build's own progress.
-if (-not (Test-Path -LiteralPath $DataDir)) {
+if (-not $DryRun -and -not (Test-Path -LiteralPath $DataDir)) {
     if ($SeedData -and (Test-Path -LiteralPath $SeedData)) {
         Copy-Item -LiteralPath $SeedData -Destination $DataDir -Recurse
     } else {
@@ -44,7 +47,7 @@ if (-not (Test-Path -LiteralPath $DataDir)) {
 }
 
 $settings = Join-Path $DataDir '7952987A\storage\settings\settings.xml'
-if (Test-Path -LiteralPath $settings) {
+if (-not $DryRun -and (Test-Path -LiteralPath $settings)) {
     $x = Get-Content -LiteralPath $settings -Raw
     $w, $h = $DisplayMode -split 'x'
     $x = $x -replace '(?s)(<resolutionFullscreen>\s*<width value=")\d+(" />\s*<height value=")\d+', "`${1}$w`${2}$h"
@@ -55,14 +58,14 @@ if (Test-Path -LiteralPath $settings) {
 }
 
 # FurrVI trainer: canonical dist ASI/DLL into the package + viper patch, same as MID and HIGH.
-if ($Trainer -eq 'On') {
+if ($Trainer -eq 'On' -and -not $DryRun -and $SyncTrainer -and (Test-Path -LiteralPath $SyncTrainer)) {
 $paths = Join-Path (Split-Path -Parent $SyncTrainer) 'paths.ps1'
 if (Test-Path -LiteralPath $paths) { . $paths }
 . $SyncTrainer -GameDir $GameDir
 Sync-FurrVITrainer -GameDir $GameDir -AllowFallback | Out-Null
 }
 $menuLock = Join-Path $GameDir 'shvi\menulock.bin'
-if (Test-Path -LiteralPath $menuLock -PathType Leaf) { [IO.File]::WriteAllBytes($menuLock, [byte[]]@(0)) }
+if (-not $DryRun -and (Test-Path -LiteralPath $menuLock -PathType Leaf)) { [IO.File]::WriteAllBytes($menuLock, [byte[]]@(0)) }
 
 Get-ChildItem Env:VICTORY_* -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" -ErrorAction SilentlyContinue }
 if ($ShviCore -and (Test-Path -LiteralPath $ShviCore)) {
@@ -88,6 +91,8 @@ if ($EnvFile -and (Test-Path -LiteralPath $EnvFile)) {
 # Forks such as VIctory-NVIDIA show the title a keyboard only with MOUSE AND KEYBOARD on; the
 # FurrVI menu reads F4 from the title's keyboard, so turn it on unless the player chose controls.
 if ($Trainer -eq 'On' -and -not $env:VICTORY_MNK -and -not $env:VICTORY_CONTROLS) { $env:VICTORY_MNK = '1' }
+
+if ($DryRun) { Write-Host "Custom build $Exe; dry run: nothing copied, patched or started."; exit 0 }
 
 $logDir = Join-Path (Split-Path -Parent $DataDir) 'logs'
 $null = New-Item -ItemType Directory -Path $logDir -Force

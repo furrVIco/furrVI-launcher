@@ -571,6 +571,36 @@ export interface CustomStatus {
   needsTools: boolean;
 }
 
+// ---- shader pre-compiling -----------------------------------------------------------------
+export interface ShaderJob {
+  step: "running" | "done" | "failed" | "stopped";
+  message: string;
+  log: string;
+  shaders: number;
+  failed: number;
+  /** how far through the game's files, when the host reports it */
+  percent: number | null;
+  startedAt: string;
+}
+export interface ShaderMarker {
+  runtime: string;
+  at: string;
+  shaders: number;
+  failed: number;
+  seconds: number;
+}
+export interface ShaderTarget {
+  /** "mid", "high" or "custom:<id>" */
+  key: string;
+  label: string;
+  supported: boolean;
+  reason: string | null;
+  job: ShaderJob | null;
+  last: ShaderMarker | null;
+  /** the last pre-compile was for this very build */
+  current: boolean;
+}
+
 // ---- DLSS unlock ---------------------------------------------------------------------------
 export interface DlssUnlockInstalled {
   files: string[];
@@ -688,6 +718,19 @@ export interface RunReport {
   totalLines: number;
   history: RunHistoryRow[];
   worldDraws: number;
+  /** what the launcher handed this run (src-tauri/src/launches), when a launch record fits the log */
+  launch: LaunchRecord | null;
+  /** the game's own settings.xml beside the run, as it is now */
+  gameSettings: [string, string][];
+  gameSettingsPath: string | null;
+}
+export interface LaunchRecord {
+  time: string;
+  tier: string;
+  label: string;
+  launcherVersion: string;
+  command: string;
+  sections: { title: string; rows: [string, string][] }[];
 }
 
 // ---- MID / HIGH builds from GitHub (src-tauri/src/tierbuild) ----------------------------------
