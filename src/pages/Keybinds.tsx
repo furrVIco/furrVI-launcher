@@ -4,10 +4,13 @@
 // builds. While a MID or HIGH window is in front, the launcher swaps each key the player chose for the game's
 // key, so the game sees what it always saw.
 import { useEffect, useState } from "react";
-import { Keyboard, RotateCcw, X } from "lucide-react";
-import type { Tier } from "@/types/api";
+import { Keyboard, Mouse, RotateCcw, X } from "lucide-react";
+import type { SettingApplication, Tier } from "@/types/api";
 import { useApp } from "@/stores/app";
+import { useLaunchPlan } from "@/hooks";
 import { Panel, PanelTitle } from "@/components/ui/primitives";
+import { SettingRow } from "@/components/settings/SettingRow";
+import { Slider, Switch } from "@/components/ui/controls";
 import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
 
@@ -70,6 +73,7 @@ const GROUPS: { title: string; actions: Action[] }[] = [
 ];
 
 const NAMED: Record<number, string> = {
+  0x01: "Left click", 0x02: "Right click", 0x04: "Middle click", 0x05: "Mouse 4", 0x06: "Mouse 5",
   0x08: "Backspace", 0x09: "Tab", 0x0d: "Enter", 0x10: "Shift", 0x11: "Ctrl", 0x12: "Alt", 0x13: "Pause", 0x14: "Caps Lock", 0x1b: "Esc", 0x20: "Space",
   0x21: "Page Up", 0x22: "Page Down", 0x23: "End", 0x24: "Home", 0x25: "←", 0x26: "↑", 0x27: "→", 0x28: "↓", 0x2d: "Insert", 0x2e: "Delete",
   0xba: ";", 0xbb: "=", 0xbc: ",", 0xbd: "-", 0xbe: ".", 0xbf: "/", 0xc0: "`", 0xdb: "[", 0xdc: "\\", 0xdd: "]", 0xde: "'", 0x6a: "Num *", 0x6b: "Num +", 0x6d: "Num -", 0x6e: "Num .", 0x6f: "Num /",
@@ -100,8 +104,62 @@ function vkFromCode(code: string): number | null {
   return map[code] ?? null;
 }
 
+/** A mouse button (MouseEvent.button) as its virtual-key code: left, right, middle, back (4), forward (5). */
+function vkFromMouse(button: number): number | null {
+  return ({ 0: 0x01, 2: 0x02, 1: 0x04, 3: 0x05, 4: 0x06 } as Record<number, number>)[button] ?? null;
+}
+
+/** One empty object, so the store selector returns the same value when nothing is bound (a new {} each read loops React). */
+const NO_BINDS: Record<string, number> = {};
+
+/** For a tier whose launcher has no mouse-look parameter: say so instead of looking switched on. */
+function notPassed(tier: Tier): SettingApplication {
+  return {
+    key: "mouseLook",
+    label: tr("Mouse look"),
+    requested: "",
+    effective: "(not passed)",
+    status: "no-effect",
+    via: null,
+    matches: false,
+    note: tr("The {0} launcher has no mouse-look parameter, so this switch does nothing there. HIGH takes it as -MouseLook; custom builds have their own mouse settings behind the gear.", tier === "mid" ? "MID" : "HIGH"),
+  };
+}
+
+/** Mouse look (camera on the mouse) and its sensitivity: passed to the build as -MouseLook -MouseSensitivity. */
+function MouseLookPanel({ tier }: { tier: Tier }) {
+  const graphics = useApp((s) => s.config!.graphics[tier]);
+  const update = useApp((s) => s.update);
+  const { plan } = useLaunchPlan(tier);
+  const app = plan?.settings.find((s) => s.key === "mouseLook") ?? notPassed(tier);
+  return (
+    <Panel>
+      <PanelTitle icon={<Mouse className="h-4 w-4" />} title={tr("Mouse")} hint={tr("Camera on the mouse, and mouse buttons as keys")} />
+      <SettingRow
+        icon={<Mouse />}
+        title={tr("Mouse look")}
+        tip="Captures the mouse for camera look. Off by default."
+        app={app}
+        control={<Switch label={tr("Mouse look")} checked={graphics.mouseLook} onChange={(v) => update((c) => void (c.graphics[tier].mouseLook = v))} />}
+      />
+      {graphics.mouseLook && (
+        <SettingRow
+          title={tr("Sensitivity")}
+          app={app}
+          control={
+            <div className="w-[230px]">
+              <Slider label={tr("Mouse sensitivity")} min={0.1} max={2} step={0.1} value={graphics.mouseSensitivity} onChange={(v) => update((c) => void (c.graphics[tier].mouseSensitivity = Math.round(v * 10) / 10))} format={(v) => v.toFixed(1)} />
+            </div>
+          }
+        />
+      )}
+      <p className="mt-2 text-xs text-muted">{tr("Mouse buttons work as keys too: click a control below, then click the mouse button you want for it (left, right, middle, back or forward).")}</p>
+    </Panel>
+  );
+}
+
 export function KeybindsSection({ tier }: { tier: Tier }) {
-  const binds = useApp((s) => s.config?.keybinds?.[tier] ?? {});
+  const binds = useApp((s) => s.config?.keybinds?.[tier] ?? NO_BINDS);
   const update = useApp((s) => s.update);
   const toast = useApp((s) => s.toast);
   const menuKey = useApp((s) => s.trainer?.menuKey ?? "F4");
@@ -148,8 +206,25 @@ export function KeybindsSection({ tier }: { tier: Tier }) {
       }
       set(a, vk);
     };
+    // a mouse button goes to the action too; the click that started listening has already happened
+    const onMouse = (e: MouseEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.("[data-keybind-cancel]")) return; // the button's own cancel
+      e.preventDefault();
+      e.stopPropagation();
+      const vk = vkFromMouse(e.button);
+      const a = actions.find((x) => x.id === listening);
+      setListening(null);
+      if (vk != null && a) set(a, vk);
+    };
+    const noMenu = (e: MouseEvent) => e.preventDefault();
     window.addEventListener("keydown", onKey, { capture: true });
-    return () => window.removeEventListener("keydown", onKey, { capture: true });
+    window.addEventListener("mousedown", onMouse, { capture: true });
+    window.addEventListener("contextmenu", noMenu, { capture: true });
+    return () => {
+      window.removeEventListener("keydown", onKey, { capture: true });
+      window.removeEventListener("mousedown", onMouse, { capture: true });
+      window.removeEventListener("contextmenu", noMenu, { capture: true });
+    };
   }, [listening]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
@@ -168,6 +243,8 @@ export function KeybindsSection({ tier }: { tier: Tier }) {
           )}
         </p>
       </Panel>
+
+      <MouseLookPanel tier={tier} />
 
       <div className="grid gap-[clamp(14px,1.6vh,20px)] @min-[900px]:grid-cols-2">
         {GROUPS.map((g) => {
@@ -209,8 +286,8 @@ export function KeybindsSection({ tier }: { tier: Tier }) {
                       >
                         {on ? (
                           <>
-                            <span className="font-sans text-[12px] font-medium">{tr("Press a key…")}</span>
-                            <X className="h-3.5 w-3.5 opacity-70" aria-label={tr("Cancel")} />
+                            <span className="font-sans text-[12px] font-medium">{tr("Press a key or click…")}</span>
+                            <X data-keybind-cancel className="h-3.5 w-3.5 opacity-70" aria-label={tr("Cancel")} />
                           </>
                         ) : (
                           keyName(k)

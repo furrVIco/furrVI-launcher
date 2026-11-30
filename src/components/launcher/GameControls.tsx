@@ -152,6 +152,11 @@ export function PlayButton({ tier, className }: { tier: Tier; className?: string
         return;
       }
       await api.launch(tier);
+      // HIGH: a start can take over console / DLSS / frame generation chosen in the game's F1 menu
+      if (tier === "high") {
+        const c = await api.configGet().catch(() => null);
+        if (c) useApp.setState((s) => ({ config: s.config ? { ...s.config, graphics: c.graphics } : c }));
+      }
       useApp.getState().setLaunching({ tier, since: Date.now() });
       if (minimize === "minimize-on-launch") void windowAction("minimize");
     } catch (e) {

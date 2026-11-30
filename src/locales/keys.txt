@@ -992,7 +992,7 @@ Supported
 enabled
 Install the build tools?
 Custom builds are compiled on this PC. FurrVI will download and install, from their official sites:
-Microsoft C++ Build Tools (C++ workload and Windows SDK, about 3–6 GB)
+Microsoft's C++ compiler and Windows SDK (about 300 MB from Microsoft, under the Visual Studio Build Tools licence; no installer or admin prompt)
 Rust (rustup and the stable toolchain, about 300 MB)
 One time only, it runs silently and can take 10–30 minutes. The build starts right after.
 Install and build
@@ -1034,3 +1034,7 @@ No launch record fits this run (runs started before this launcher version, or fr
 Filter settings, e.g. fsr, lodScale, VICTORY_
 Nothing to show.
 Delete
+Mouse
+Camera on the mouse, and mouse buttons as keys
+Mouse buttons work as keys too: click a control below, then click the mouse button you want for it (left, right, middle, back or forward).
+Press a key or click…

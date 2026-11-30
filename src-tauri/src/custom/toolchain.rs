@@ -72,8 +72,23 @@ fn windows_sdk() -> bool {
         .unwrap_or(false)
 }
 
-/// Any Visual Studio (or Build Tools) with the x64 C++ tools, plus a Windows SDK.
+/// The C++ tools a build can use: an installed Visual Studio / Build Tools, or FurrVI's own unpacked copy
+/// (`msvc.rs`, which needs its environment passed to cargo: `msvc_env`).
 pub fn msvc_ready() -> bool {
+    vs_msvc_ready() || super::msvc::installed().is_some()
+}
+
+/// The environment cargo needs for FurrVI's unpacked C++ tools; nothing when Visual Studio has them installed
+/// (rustc finds those by itself).
+pub fn msvc_env() -> Vec<(String, String)> {
+    if vs_msvc_ready() {
+        return vec![];
+    }
+    super::msvc::installed().map(|(root, m)| super::msvc::env(&root, &m)).unwrap_or_default()
+}
+
+/// Any Visual Studio (or Build Tools) with the x64 C++ tools, plus a Windows SDK.
+fn vs_msvc_ready() -> bool {
     let Some(vw) = vswhere() else { return false };
     let mut cmd = Command::new(vw);
     cmd.args(["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"]);
@@ -116,6 +131,14 @@ fn is_exe(p: &Path) -> bool {
 /// Installs whatever of Rust and the C++ build tools is missing. `note` writes to the build log.
 pub fn install(note: &dyn Fn(&str), log: &Path) -> Result<(), String> {
     let dir = std::env::temp_dir().join("FurrVI-buildtools");
+    if !msvc_ready() {
+        // first without the Visual Studio Installer (it fails on some PCs): Microsoft's packages, unpacked
+        note("Getting Microsoft's C++ compiler and the Windows SDK (about 300 MB, no installer, no administrator prompt)…");
+        match super::msvc::install(note) {
+            Ok(_) => {}
+            Err(e) => note(&format!("Unpacking the C++ tools failed ({e}); trying the Visual Studio Build Tools installer instead.")),
+        }
+    }
     if !msvc_ready() {
         note("Installing Microsoft C++ Build Tools (C++ workload + Windows SDK, a few GB; this takes a while)…");
         let vs = download(VS_BUILD_TOOLS_URL, &dir, "vs_BuildTools.exe")?;

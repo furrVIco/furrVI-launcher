@@ -992,7 +992,7 @@ do
 aktivéiert
 Build-Tools installéieren?
 Eegen Builds ginn op dësem PC kompiléiert. FurrVI luet vun den offiziellen Säiten erof an installéiert:
-Microsoft C++ Build Tools (C++-Workload a Windows SDK, ongeféier 3–6 GB)
+Microsoft säi C++-Compiler an de Windows SDK (ongeféier 300 MB vu Microsoft, ënner der Lizenz vun de Visual Studio Build Tools; ouni Installer an ouni Administrateur-Ufro)
 Rust (rustup an déi stabil Toolchain, ongeféier 300 MB)
 Nëmmen eemol; leeft am Hannergrond a ka 10–30 Minutten daueren. Duerno fänkt de Build direkt un.
 Installéieren a bauen
@@ -1034,3 +1034,7 @@ Kee Startprotokoll passt zu dësem Laf (virun dëser Launcher-Versioun oder auss
 Astellunge filteren, z. B. fsr, lodScale, VICTORY_
 Näischt ze weisen.
 Läschen
+Maus
+Kamera mat der Maus a Maustaste als Tasten
+Maustaste ginn och als Tasten: klick ënnen op eng Steierung an dann op d'Maustast déi s du wëlls (lénks, riets, Mëtt, zréck oder vir).
+Dréck eng Tast oder klick…

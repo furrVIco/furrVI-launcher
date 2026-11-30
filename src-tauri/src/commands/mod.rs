@@ -239,6 +239,12 @@ pub fn check_dependencies(state: State<AppState>) -> Vec<DependencyCheck> {
     v
 }
 
+/// The saved settings as the backend has them (a start can take over choices from HIGH's F1 menu).
+#[tauri::command]
+pub fn config_get(state: State<AppState>) -> AppConfig {
+    state.cfg.lock().unwrap().clone()
+}
+
 #[tauri::command]
 pub fn save_config(state: State<AppState>, config: AppConfig) -> Result<AppConfig, String> {
     let mut c = config;
@@ -410,9 +416,33 @@ fn record_custom_launch(state: &AppState, cfg: &crate::config::AppConfig, b: &cr
     crate::launches::save(&state.config_dir, &rec);
 }
 
+fn menu_sync_path(state: &AppState) -> PathBuf {
+    state.config_dir.join("high-menu-sync.json")
+}
+
+/// HIGH's F1 menu saves console, DLSS and frame generation in victory-settings.txt, and the build's script writes
+/// the launcher's choices there at every start. What differs from the launcher's last start was changed in F1:
+/// take it over into the HIGH graphics settings, so the next start keeps it instead of resetting it.
+fn adopt_high_menu(state: &AppState) {
+    let downloaded = crate::tierbuild::downloaded(&state.cfg.lock().unwrap(), Tier::High).is_some();
+    let Some(menu) = downloaded.then(high_play_home).flatten().and_then(|h| std::fs::read_to_string(h.join("victory-settings.txt")).ok()) else {
+        return;
+    };
+    let last: launcher::high::MenuSync = std::fs::read_to_string(menu_sync_path(state)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let mut cfg = state.cfg.lock().unwrap();
+    let changed = launcher::high::adopt_menu_choices(&mut cfg.graphics.high, &menu, &last);
+    if !changed.is_empty() {
+        eprintln!("FurrVI: took over from HIGH's F1 menu: {}", changed.join(", "));
+        let _ = state.store.save(&cfg);
+    }
+}
+
 fn start(state: &AppState, tier: Tier) -> Result<runner::LaunchSnapshot, String> {
     if state.compiling_shaders() {
         return Err("Shaders are being pre-compiled. Wait for it to finish, or stop it, then play.".into());
+    }
+    if tier == Tier::High {
+        adopt_high_menu(state);
     }
     let plan = plan_for(state, tier);
     // a downloaded build: put the FurrVI menu and the emote pack into the game first
@@ -431,6 +461,10 @@ fn start(state: &AppState, tier: Tier) -> Result<runner::LaunchSnapshot, String>
     }
     let running = runner::spawn(&plan, &state.logs_dir)?;
     record_tier_launch(state, tier, &plan);
+    if tier == Tier::High {
+        let sync = launcher::high::MenuSync::of(&state.cfg.lock().unwrap().graphics.high);
+        let _ = std::fs::write(menu_sync_path(state), serde_json::to_string(&sync).unwrap_or_default());
+    }
     queue_start_commands(state);
     let lossless = state.cfg.lock().unwrap().lossless.clone();
     if let Some(note) = crate::lossless::start_with_game(&lossless) {

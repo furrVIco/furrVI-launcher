@@ -992,7 +992,7 @@ Pris en charge
 activé
 Installer les outils de compilation ?
 Les builds personnalisés sont compilés sur ce PC. FurrVI va télécharger et installer, depuis leurs sites officiels :
-Microsoft C++ Build Tools (charge de travail C++ et Windows SDK, environ 3–6 Go)
+Le compilateur C++ et le Windows SDK de Microsoft (environ 300 Mo depuis Microsoft, sous la licence Visual Studio Build Tools ; sans installateur ni demande d'administrateur)
 Rust (rustup et la toolchain stable, environ 300 Mo)
 Une seule fois ; l'installation est silencieuse et peut prendre 10–30 minutes. La compilation démarre juste après.
 Installer et compiler
@@ -1034,3 +1034,7 @@ Aucun enregistrement de lancement ne correspond à cette partie (lancée avant c
 Filtrer les réglages, ex. fsr, lodScale, VICTORY_
 Rien à afficher.
 Supprimer
+Souris
+Caméra à la souris et boutons de la souris comme touches
+Les boutons de la souris servent aussi de touches : cliquez sur une commande ci-dessous, puis sur le bouton de souris voulu (gauche, droit, milieu, précédent ou suivant).
+Appuyez sur une touche ou cliquez…

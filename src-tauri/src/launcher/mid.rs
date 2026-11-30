@@ -24,8 +24,14 @@ pub fn card_steps_choice(mb: u32) -> u32 {
 }
 
 pub fn plan(input: &PlanInput) -> LaunchPlan {
+    plan_with(input, &input.layout.mid_launcher())
+}
+
+/// The plan for a given launch script: the developer's (`plan`) or a downloaded build's (`tierbuild::plan`, which
+/// keeps only the arguments: each is passed only when that script declares the parameter).
+pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
     let layout = input.layout;
-    let script = layout.mid_launcher();
+    let script = script.to_path_buf();
     let probe = ScriptProbe::read(&script).ok();
     let g = &input.cfg.graphics.mid;
     let program = powershell_exe();

@@ -100,6 +100,7 @@ export const api = {
   customAdd: (url: string, parent: string | null, name?: string, installTools = false) => call<CustomStatus>("custom_add", { url, parent, name: name ?? null, installTools }),
   customTools: () => call<CustomTools>("custom_tools"),
   shaderTargets: () => call<ShaderTarget[]>("shader_targets"),
+  configGet: () => call<AppConfig>("config_get"),
   shaderStart: (key: string, jobs?: number) => call<void>("shader_start", { key, jobs: jobs ?? null }),
   shaderStop: (key: string) => call<void>("shader_stop", { key }),
   customSettings: (id: string) => call<BuildSettings>("custom_settings", { id }),

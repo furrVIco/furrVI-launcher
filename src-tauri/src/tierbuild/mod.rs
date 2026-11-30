@@ -619,6 +619,11 @@ pub fn build_viper(cfg: &AppConfig) -> Option<(PathBuf, PathBuf)> {
 }
 
 /// The launch of a downloaded build: its own script with the game folder and its folder.
+/// `-Name` (a parameter), not a value such as -0.5.
+fn is_param_name(v: &str) -> bool {
+    v.len() > 1 && v.starts_with('-') && v[1..].chars().all(|c| c.is_ascii_alphabetic())
+}
+
 pub fn plan(t: Tier, input: &PlanInput, dir: &Path) -> LaunchPlan {
     let script = dir.join(LAUNCH_SCRIPT);
     let game = input.layout.package_dir.clone();
@@ -638,6 +643,28 @@ pub fn plan(t: Tier, input: &PlanInput, dir: &Path) -> LaunchPlan {
     let program = launcher::powershell_exe();
     let mut args = launcher::base_args(&script);
     args.extend(["-GameDir".to_string(), game.display().to_string(), "-BuildDir".to_string(), dir.display().to_string()]);
+    // The Graphics page's choices (console, resolution, DLSS / FSR, frame generation, ray tracing, mouse look, FPS
+    // counter, mod menu, texture memory...): the same mapping as the developer's scripts, each passed only when this
+    // build's script declares that parameter. Without them every start used the script's defaults (Series S...).
+    let sub = match t {
+        Tier::Mid => launcher::mid::plan_with(input, &script),
+        Tier::High => launcher::high::plan_with(input, &script),
+    };
+    let base = launcher::base_args(&script).len();
+    let mut i = base;
+    while i < sub.args.len() {
+        let a = &sub.args[i];
+        // a value follows unless the next item is another -Name (switches such as -MouseLook)
+        let has_value = sub.args.get(i + 1).is_some_and(|v| !is_param_name(v));
+        if !matches!(a.as_str(), "-GameDir" | "-BuildDir" | "-DryRun" | "-SettingsFile") {
+            args.push(a.clone());
+            if has_value {
+                args.push(sub.args[i + 1].clone());
+            }
+        }
+        i += if has_value { 2 } else { 1 };
+    }
+    let settings = sub.settings;
     LaunchPlan {
         tier: t,
         script: script.display().to_string(),
@@ -647,7 +674,7 @@ pub fn plan(t: Tier, input: &PlanInput, dir: &Path) -> LaunchPlan {
         env: vec![],
         cwd: dir.display().to_string(),
         game_command: None,
-        settings: vec![],
+        settings,
         ready: blockers.is_empty(),
         blockers,
         checks,
@@ -660,6 +687,70 @@ pub fn plan(t: Tier, input: &PlanInput, dir: &Path) -> LaunchPlan {
 mod tests {
     use super::*;
     use std::os::windows::fs::OpenOptionsExt;
+
+    /// A downloaded build gets the Graphics page's choices as its script's parameters (the released 1.0.3 scripts).
+    #[test]
+    fn downloaded_builds_get_the_graphics_settings() {
+        use crate::config::{ConsoleProfile, Resolution, Upscaler};
+        let t = tempfile::tempdir().unwrap();
+        let layout = crate::paths::InstallLayout::from_root(t.path());
+        let mut cfg = AppConfig::default();
+        cfg.graphics.high.console = ConsoleProfile::SeriesX;
+        cfg.graphics.high.resolution = Resolution::R1440;
+        cfg.graphics.high.upscaler = Upscaler::DlssBalanced;
+        cfg.graphics.high.frame_generation = true;
+        cfg.graphics.high.mouse_look = true;
+        cfg.graphics.mid.console = ConsoleProfile::SeriesX;
+        cfg.graphics.mid.fsr_quality = 3;
+        cfg.trainer.enabled = false;
+        let input = PlanInput { layout: &layout, cfg: &cfg, hw: None, running: &[], launcher_busy: false };
+        let after = |a: &[String], f: &str| a.iter().position(|x| x == f).and_then(|i| a.get(i + 1)).cloned();
+        for (tier, fixture) in [(Tier::High, "release-high-Launch-FurrVI.ps1"), (Tier::Mid, "release-mid-Launch-FurrVI.ps1")] {
+            let dir = t.path().join(tier_name(tier));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(fixture), dir.join(LAUNCH_SCRIPT)).unwrap();
+            let p = plan(tier, &input, &dir);
+            let a = &p.args;
+            assert_eq!(after(a, "-Console").as_deref(), Some("series-x"), "{tier:?}: {a:?}");
+            assert_eq!(after(a, "-Trainer").as_deref(), Some("Off"), "{tier:?}");
+            assert_eq!(a.iter().filter(|x| *x == "-GameDir").count(), 1);
+            assert!(!p.settings.is_empty());
+            if tier == Tier::High {
+                assert_eq!(after(a, "-DisplayMode").as_deref(), Some("2560x1440"));
+                assert_eq!(after(a, "-Dlss").as_deref(), Some("balanced"));
+                assert_eq!(after(a, "-FrameGen").as_deref(), Some("On"));
+                let i = a.iter().position(|x| x == "-MouseLook").expect("mouse look switch");
+                assert!(a[i + 1].starts_with('-'), "a switch takes no value: {a:?}");
+            } else {
+                assert_eq!(after(a, "-FsrQuality").as_deref(), Some("3"));
+            }
+        }
+    }
+
+    /// The released builds' scripts accept every value the launcher passes (their ValidateSet / ValidateRange):
+    /// -DryRun with this PC's hardware and the user's saved settings. `cargo test --lib live_release_scripts -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_release_scripts_take_the_arguments() {
+        let gta = PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join(r"Downloads\GTA");
+        let layout = crate::paths::InstallLayout::from_root(&gta);
+        let hw = crate::hardware::detect();
+        let cfg = crate::config::ConfigStore::new(&PathBuf::from(std::env::var_os("APPDATA").unwrap()).join("com.furrvi.launcher")).load().0;
+        let input = PlanInput { layout: &layout, cfg: &cfg, hw: Some(&hw), running: &[], launcher_busy: false };
+        for tier in [Tier::Mid, Tier::High] {
+            let dir = gta.join(format!(r"FurrVI\release\out\furrVI-{}", tier_name(tier)));
+            if !dir.join(LAUNCH_SCRIPT).is_file() {
+                continue;
+            }
+            let p = plan(tier, &input, &dir);
+            let mut args = p.args.clone();
+            args.push("-DryRun".into());
+            let out = std::process::Command::new(&p.program).args(&args).output().unwrap();
+            let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            eprintln!("{tier:?}: {}\n{text}", launcher::display_command(&p.program, &args));
+            assert!(out.status.success() && text.contains("Dry run"), "{tier:?} refused its arguments");
+        }
+    }
 
     #[test]
     fn build_dirs_follow_the_builds_folder() {

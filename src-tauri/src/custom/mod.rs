@@ -2,6 +2,7 @@
 //! recipe through `resources/Launch-Custom.ps1` (trainer staging, SHVI core, seeded save, settings).
 
 pub mod settings;
+pub mod msvc;
 pub mod toolchain;
 
 use crate::config::{AppConfig, CustomBuild};
@@ -291,6 +292,11 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
         // toolchain (rust-toolchain.toml) is fetched by rustup on first use.
         let mut cargo_cmd = Command::new(&cargo);
         cargo_cmd.args(["build", "--release"]).current_dir(&dir).env_remove("CARGO_TARGET_DIR").env("RUSTUP_AUTO_INSTALL", "1").env("PATH", toolchain::build_path(&cargo));
+        // FurrVI's own unpacked C++ tools (no Visual Studio on this PC): their PATH / INCLUDE / LIB, cargo's bin first
+        for (k, v) in toolchain::msvc_env() {
+            let v = if k == "PATH" { format!("{};{v}", cargo.parent().map(|p| p.display().to_string()).unwrap_or_default()) } else { v };
+            cargo_cmd.env(k, v);
+        }
         if let Err(e) = run_logged(&mut cargo_cmd, &log) {
             note(&e);
             return set(Step::Failed, &format!("Build failed: {e}"));
