@@ -33,7 +33,7 @@ const USER_AGENT: &str = "FurrVI-launcher";
 static RESOURCES: OnceCell<PathBuf> = OnceCell::new();
 
 /// HTTPS through Windows' own TLS (ureq's native-tls feature needs the connector set explicitly).
-fn agent() -> Result<ureq::Agent, String> {
+pub(crate) fn agent() -> Result<ureq::Agent, String> {
     let tls = native_tls::TlsConnector::new().map_err(|e| format!("TLS is not available: {e}"))?;
     Ok(ureq::AgentBuilder::new().tls_connector(Arc::new(tls)).user_agent(USER_AGENT).build())
 }

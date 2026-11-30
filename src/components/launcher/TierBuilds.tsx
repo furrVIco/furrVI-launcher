@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { Download, ExternalLink, FolderOpen, FolderSearch, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
-import type { Tier, TierBuildStatus, TierRelease } from "@/types/api";
+import type { LauncherUpdate, Tier, TierBuildStatus, TierRelease } from "@/types/api";
 import { api, openExternalUrl, pickFolder } from "@/services/api";
 import { useApp } from "@/stores/app";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,11 @@ interface TierBuildsStore {
   builds: Partial<Record<Tier, TierBuildStatus>>;
   latest: Partial<Record<Tier, TierRelease | { error: string }>>;
   checking: boolean;
+  /** the latest launcher release against this launcher */
+  launcher: LauncherUpdate | { error: string } | null;
+  launcherBusy: boolean;
+  /** downloads and starts the launcher's own update (the launcher then closes and restarts) */
+  updateLauncher: () => Promise<void>;
   refresh: () => Promise<void>;
   install: (tier: Tier) => Promise<void>;
   remove: (tier: Tier) => Promise<void>;
@@ -35,6 +40,18 @@ export const useTierBuilds = create<TierBuildsStore>((set, get) => ({
   builds: {},
   latest: {},
   checking: false,
+  launcher: null,
+  launcherBusy: false,
+  updateLauncher: async () => {
+    set({ launcherBusy: true });
+    try {
+      await api.launcherUpdateInstall();
+      // the launcher closes itself while the setup runs; nothing more happens here
+    } catch (e) {
+      set({ launcherBusy: false });
+      useApp.getState().toast({ kind: "error", title: tr("Launcher not updated"), body: errText(e) });
+    }
+  },
   refresh: async () => {
     try {
       const list = await api.tierBuilds();
@@ -91,16 +108,24 @@ export const useTierBuilds = create<TierBuildsStore>((set, get) => ({
   check: async () => {
     set({ checking: true });
     const latest: Partial<Record<Tier, TierRelease | { error: string }>> = {};
-    await Promise.all(
-      (["mid", "high"] as Tier[]).map(async (t) => {
+    let launcher: LauncherUpdate | { error: string } | null = null;
+    await Promise.all([
+      ...(["mid", "high"] as Tier[]).map(async (t) => {
         try {
           latest[t] = await api.tierBuildCheck(t);
         } catch (e) {
           latest[t] = { error: errText(e) };
         }
       }),
-    );
-    set({ latest, checking: false });
+      (async () => {
+        try {
+          launcher = await api.launcherUpdateCheck();
+        } catch (e) {
+          launcher = { error: errText(e) };
+        }
+      })(),
+    ]);
+    set({ latest, launcher, checking: false });
   },
 }));
 
@@ -367,6 +392,9 @@ export function BuildUpdatePrompt() {
   const high = useTierBuild("high");
   const latest = useTierBuilds((s) => s.latest);
   const install = useTierBuilds((s) => s.install);
+  const launcher = useTierBuilds((s) => s.launcher);
+  const launcherBusy = useTierBuilds((s) => s.launcherBusy);
+  const updateLauncher = useTierBuilds((s) => s.updateLauncher);
   const [, bump] = useState(0);
 
   useEffect(() => {
@@ -377,6 +405,41 @@ export function BuildUpdatePrompt() {
       clearInterval(every);
     };
   }, []);
+
+  const launcherRel = launcher && !("error" in launcher) && launcher.newer && !later.has(`launcher@${launcher.latest}`) ? launcher : null;
+  if (launcherRel) {
+    const closeLauncher = () => {
+      later.add(`launcher@${launcherRel.latest}`);
+      bump((n) => n + 1);
+    };
+    return (
+      <Dialog
+        open
+        onOpenChange={(o) => !o && !launcherBusy && closeLauncher()}
+        title={tr("FurrVI launcher update")}
+        description={tr("FurrVI {0} is out. You have {1}.", launcherRel.latest, launcherRel.current)}
+        footer={
+          <>
+            <Button variant="ghost" onClick={closeLauncher} disabled={launcherBusy}>{tr("Later")}</Button>
+            <Button variant="primary" loading={launcherBusy} onClick={() => void updateLauncher()}>
+              <Download className="h-4 w-4" /> {launcherBusy ? tr("Downloading…") : tr("Update now")}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm leading-relaxed text-soft">
+          <p>{tr("FurrVI downloads the new setup ({0}), checks it, installs it and starts again by itself.", launcherRel.size ? `${Math.round(launcherRel.size / 1048576)} MB` : launcherRel.assetName)}</p>
+          <p>{tr("Your settings, builds and saves stay as they are.")}</p>
+          <p className="text-muted">{tr("Close the game first if it is running.")}</p>
+          {launcherRel.htmlUrl && (
+            <button type="button" onClick={() => void openExternalUrl(launcherRel.htmlUrl)} className="inline-flex cursor-pointer items-center gap-1.5 text-white/70 transition-colors hover:text-white">
+              {tr("What's new")} <ExternalLink className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </Dialog>
+    );
+  }
 
   const offer = ([mid, high] as (TierBuildStatus | undefined)[])
     .map((b) => {
@@ -426,5 +489,57 @@ export function BuildUpdatePrompt() {
         )}
       </div>
     </Dialog>
+  );
+}
+
+/** Settings → Updates: this launcher against its latest GitHub release, with a consented update. */
+export function LauncherUpdatePanel({ version }: { version?: string }) {
+  const { launcher, checking, check, launcherBusy, updateLauncher } = useTierBuilds();
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    if (!useTierBuilds.getState().launcher) void check();
+  }, [check]);
+  const rel = launcher && !("error" in launcher) ? launcher : null;
+  return (
+    <Panel>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-[clamp(14px,1.5vh,16px)] font-medium text-strong">
+          {tr("FurrVI launcher")}
+          {rel && (rel.newer ? <Badge tone="brand">{tr("Update available")}</Badge> : <Badge tone="ok">{tr("Up to date")}</Badge>)}
+        </div>
+        <Button size="sm" variant="secondary" onClick={() => void check()} loading={checking}>
+          <RefreshCw className="size-3.5" /> {tr("Check for updates")}
+        </Button>
+      </div>
+      <div className="grid gap-0.5 py-2">
+        <KV k="Installed" v={version ?? rel?.current ?? "?"} />
+        <KV
+          k="Latest"
+          v={launcher ? ("error" in launcher ? <span className="text-warn">{tr(launcher.error)}</span> : `${launcher.latest}${launcher.size ? ` · ${fmtSize(launcher.size)}` : ""}`) : checking ? tr("Checking…") : "—"}
+        />
+      </div>
+      {rel?.newer && (
+        <div className="flex justify-end">
+          <Button size="sm" variant="primary" loading={launcherBusy} onClick={() => setConfirm(true)}>
+            <Download className="size-3.5" /> {launcherBusy ? tr("Downloading…") : tr("Update now")}
+          </Button>
+        </div>
+      )}
+      <p className="mt-2 text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">
+        {tr("FurrVI checks for a new launcher when it starts and every 30 minutes, and asks before updating. The update downloads the new setup from GitHub, checks it, installs it and starts FurrVI again. Settings, builds and saves stay.")}
+      </p>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={tr("Update the launcher?")}
+        body={rel ? tr("FurrVI {0} replaces {1}. FurrVI closes, installs the update and starts again.", rel.latest, rel.current) : ""}
+        confirmLabel={tr("Update now")}
+        busy={launcherBusy}
+        onConfirm={() => {
+          setConfirm(false);
+          void updateLauncher();
+        }}
+      />
+    </Panel>
   );
 }

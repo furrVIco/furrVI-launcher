@@ -237,6 +237,10 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
       return r([]);
     case "tier_builds":
       return r(previewTierBuilds());
+    case "launcher_update_check":
+      return r({ current: "1.0.8", latest: "v1.0.9", newer: true, name: "FurrVI launcher v1.0.9", publishedAt: "2026-11-30T05:00:00Z", htmlUrl: "https://github.com/furrVIco/furrVI-launcher/releases/latest", assetName: "FurrVI_1.0.9_x64-setup.exe", assetUrl: "", size: 17_260_000, sha256: null });
+    case "launcher_update_install":
+      return Promise.reject(new Error("Preview mode: nothing is downloaded."));
     case "tier_build_check":
       return r({ tag: "v1.1.0", name: "FurrVI " + String(args?.tier).toUpperCase() + " 1.1.0", publishedAt: "2026-11-29T18:00:00Z", htmlUrl: "https://github.com/furrVIco/furrVI-" + String(args?.tier), assetName: "furrVI-" + String(args?.tier) + ".zip", assetUrl: "", size: 734003200 });
     case "tier_build_install":

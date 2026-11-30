@@ -703,6 +703,20 @@ export interface TierBuildStatus {
   buildsDir: string | null;
   job: TierJob | null;
 }
+/** The latest FurrVI launcher release (furrVIco/furrVI-launcher) against this launcher. */
+export interface LauncherUpdate {
+  current: string;
+  latest: string;
+  newer: boolean;
+  name: string;
+  publishedAt: string;
+  htmlUrl: string;
+  assetName: string;
+  assetUrl: string;
+  size: number;
+  sha256: string | null;
+}
+
 export interface TierRelease {
   tag: string;
   name: string;

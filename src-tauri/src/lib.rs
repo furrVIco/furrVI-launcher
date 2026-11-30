@@ -19,6 +19,7 @@ pub mod platform;
 pub mod processes;
 pub mod report;
 pub mod saves;
+pub mod selfupdate;
 pub mod tierbuild;
 pub mod trainer;
 
@@ -76,6 +77,8 @@ pub fn run() {
             commands::tier_build_delete,
             commands::tier_build_locate,
             commands::preset_read,
+            commands::launcher_update_check,
+            commands::launcher_update_install,
             commands::preset_write,
             commands::launch_status,
             commands::close_game,

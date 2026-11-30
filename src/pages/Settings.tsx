@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { TierUpdatesPanel } from "@/components/launcher/TierBuilds";
+import { LauncherUpdatePanel, TierUpdatesPanel } from "@/components/launcher/TierBuilds";
 import { AppWindow, Download, Languages, FolderOpen, Info, MonitorUp, Palette, Power, RotateCcw, Settings2, SlidersHorizontal, Wand2, Zap } from "lucide-react";
 import type { LayoutInfo, MinimizeBehavior, StartupBehavior } from "@/types/api";
 import { api, isTauri, pickFolder } from "@/services/api";
@@ -270,12 +270,14 @@ export function Settings() {
 
       {tab === "updates" && (
         <div className="grid items-start gap-[clamp(16px,1.8vh,24px)] @min-[1000px]:grid-cols-2">
-          <TierUpdatesPanel />
+          <div className="space-y-[clamp(16px,1.8vh,24px)]">
+            <LauncherUpdatePanel version={boot?.appVersion} />
+            <TierUpdatesPanel />
+          </div>
           <Panel>
-            <KV k="Installed version" v={`${boot?.appVersion ?? "?"}${manifest?.channel ? ` (${manifest.channel})` : ""}`} />
-            <KV k="Released" v={manifest?.releasedAt ?? "—"} />
+            <KV k="Launcher" v={tr("Checked against GitHub releases (furrVIco/furrVI-launcher)")} />
             <KV k="Game builds" v={tr("Checked against GitHub releases")} />
-            <p className="mt-3 text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">{tr("MID and HIGH download from their GitHub releases and update from here. The menu and emotes come with this launcher and are put into the game each time you play.")}</p>
+            <p className="mt-3 text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">{tr("The launcher and MID / HIGH all update from their GitHub releases, and FurrVI asks before each update. The menu and emotes come with this launcher and are put into the game each time you play.")}</p>
           </Panel>
           {manifest && (
             <Panel>
@@ -293,6 +295,11 @@ export function Settings() {
         <div className="grid items-start gap-[clamp(16px,1.8vh,24px)] @min-[1000px]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
           <Panel>
             <KV k="FurrVI" v={`${boot?.appVersion ?? "?"}`} />
+            <div className="my-2">
+              <Button size="sm" variant="secondary" onClick={() => setTab("updates")}>
+                <Download className="size-3.5" /> {tr("Check for launcher updates")}
+              </Button>
+            </div>
             <KV k="Settings file" v={<span className="selectable break-all font-mono text-[clamp(11px,1.15vh,12.5px)]">{tr(boot?.configPath)}</span>} />
             <KV k="Launcher logs" v={<span className="selectable break-all font-mono text-[clamp(11px,1.15vh,12.5px)]">{tr(boot?.logsDir)}</span>} />
             <KV k="Config schema" v={`v${config.version}`} />

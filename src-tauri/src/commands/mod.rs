@@ -1545,6 +1545,36 @@ pub async fn tier_build_check(tier: Tier) -> Result<crate::tierbuild::Release, S
     tauri::async_runtime::spawn_blocking(move || crate::tierbuild::latest_release(tier)).await.map_err(|e| e.to_string())?
 }
 
+/// Is a newer FurrVI launcher released? (GitHub, furrVIco/furrVI-launcher)
+#[tauri::command]
+pub async fn launcher_update_check(app: tauri::AppHandle) -> Result<crate::selfupdate::LauncherUpdate, String> {
+    let current = app.package_info().version.to_string();
+    tauri::async_runtime::spawn_blocking(move || crate::selfupdate::check(&current)).await.map_err(|e| e.to_string())?
+}
+
+/// Updates the launcher, after the player said yes: downloads and checks the latest setup, starts it
+/// (progress bar only; it starts FurrVI again when done) and closes this launcher so it can be replaced.
+/// Settings, builds and saves are not in the install folder and stay.
+#[tauri::command]
+pub async fn launcher_update_install(app: tauri::AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if !processes::list_game_processes().is_empty() || state.launcher_busy() {
+        return Err("Close the game first, then update the launcher.".into());
+    }
+    let current = app.package_info().version.to_string();
+    let setup = tauri::async_runtime::spawn_blocking(move || -> Result<PathBuf, String> {
+        let u = crate::selfupdate::check(&current)?;
+        if !u.newer {
+            return Err(format!("FurrVI {current} is already the latest launcher."));
+        }
+        crate::selfupdate::download(&u, &crate::selfupdate::download_dir())
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    crate::selfupdate::run_installer(&setup)?;
+    app.exit(0);
+    Ok(())
+}
+
 /// A graphics preset file the user picked to import (checked by the page). JSON only, at most 256 KB.
 #[tauri::command]
 pub fn preset_read(path: String) -> Result<String, String> {

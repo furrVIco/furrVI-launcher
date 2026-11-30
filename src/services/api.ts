@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type {
+import type { LauncherUpdate,
   BuildSettings,
   RunInfo,
   RunReport,
@@ -92,6 +92,8 @@ export const api = {
   tierBuildDelete: (tier: Tier, confirmed: boolean) => call<TierBuildStatus>("tier_build_delete", { tier, confirmed }),
   tierBuildLocate: (tier: Tier, path: string) => call<TierBuildStatus>("tier_build_locate", { tier, path }),
   presetRead: (path: string) => call<string>("preset_read", { path }),
+  launcherUpdateCheck: () => call<LauncherUpdate>("launcher_update_check"),
+  launcherUpdateInstall: () => call<void>("launcher_update_install"),
   presetWrite: (path: string, text: string) => call<void>("preset_write", { path, text }),
   customAdd: (url: string, parent: string | null, name?: string) => call<CustomStatus>("custom_add", { url, parent, name: name ?? null }),
   customSettings: (id: string) => call<BuildSettings>("custom_settings", { id }),
