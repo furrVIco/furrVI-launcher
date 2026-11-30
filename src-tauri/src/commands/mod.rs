@@ -1206,10 +1206,16 @@ pub fn custom_list(state: State<AppState>) -> Vec<crate::custom::CustomStatus> {
     custom_statuses(&state)
 }
 
-fn start_custom_job(state: &AppState, b: &crate::config::CustomBuild) {
+/// What building a custom build needs on this PC (Rust, the C++ build tools, git) and what is there.
+#[tauri::command]
+pub async fn custom_tools() -> Result<crate::custom::toolchain::Tools, String> {
+    tauri::async_runtime::spawn_blocking(crate::custom::toolchain::check).await.map_err(|e| e.to_string())
+}
+
+fn start_custom_job(state: &AppState, b: &crate::config::CustomBuild, install_tools: bool) {
     let log = state.logs_dir.join(format!("custom-{}-{}.log", b.id, chrono::Local::now().format("%Y%m%d-%H%M%S")));
     let _ = std::fs::create_dir_all(&state.logs_dir);
-    let job = crate::custom::start_install(b, log);
+    let job = crate::custom::start_install(b, log, install_tools);
     state.custom_jobs.lock().unwrap().insert(b.id.clone(), job);
 }
 
@@ -1241,7 +1247,7 @@ pub fn custom_save_settings(state: State<AppState>, id: String, values: std::col
 }
 
 #[tauri::command]
-pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, name: Option<String>) -> Result<crate::custom::CustomStatus, String> {
+pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, name: Option<String>, install_tools: Option<bool>) -> Result<crate::custom::CustomStatus, String> {
     let (owner, repo, branch) = crate::custom::parse_github_ref(&url)?;
     // Default: `<builds folder>\custom`, created on first use.
     let parent = match parent.filter(|p| !p.trim().is_empty()) {
@@ -1257,7 +1263,7 @@ pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, n
         return Err(format!("{} is not a folder.", parent.display()));
     }
     let dir = parent.join(&repo);
-    if dir.exists() && !dir.join(".git").is_dir() && std::fs::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
+    if dir.exists() && !crate::custom::has_source(&dir) && std::fs::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
         return Err(format!("{} already exists and is not a git checkout. Pick another folder.", dir.display()));
     }
     let b = crate::config::CustomBuild {
@@ -1277,7 +1283,7 @@ pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, n
         cfg.custom_builds.push(b.clone());
         state.store.save(&cfg)?;
     }
-    start_custom_job(&state, &b);
+    start_custom_job(&state, &b, install_tools.unwrap_or(false));
     Ok(crate::custom::status(&b, state.custom_jobs.lock().unwrap().get(&b.id)))
 }
 
@@ -1286,15 +1292,15 @@ fn find_custom(state: &AppState, id: &str) -> Result<crate::config::CustomBuild,
 }
 
 #[tauri::command]
-pub fn custom_rebuild(state: State<AppState>, id: String) -> Result<(), String> {
+pub fn custom_rebuild(state: State<AppState>, id: String, install_tools: Option<bool>) -> Result<(), String> {
     let b = find_custom(&state, &id)?;
     if let Some(j) = state.custom_jobs.lock().unwrap().get(&id) {
         let s = j.lock().unwrap().step.clone();
-        if s == crate::custom::Step::Cloning || s == crate::custom::Step::Building {
+        if matches!(s, crate::custom::Step::Tools | crate::custom::Step::Cloning | crate::custom::Step::Building) {
             return Err("This build is already being installed.".into());
         }
     }
-    start_custom_job(&state, &b);
+    start_custom_job(&state, &b, install_tools.unwrap_or(false));
     Ok(())
 }
 

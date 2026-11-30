@@ -117,6 +117,7 @@ pub fn run() {
             commands::custom_settings,
             commands::custom_save_settings,
             commands::custom_rebuild,
+            commands::custom_tools,
             commands::custom_remove,
             commands::custom_rename,
             commands::custom_launch,

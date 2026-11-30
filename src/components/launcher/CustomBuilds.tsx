@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, FolderOpen, GitBranch, Hammer, Loader2, Pencil, Play, Plus, Settings, Trash2 } from "lucide-react";
 import { CustomBuildSettings } from "@/components/launcher/CustomBuildSettings";
-import type { CustomStatus } from "@/types/api";
+import type { CustomStatus, CustomTools } from "@/types/api";
 import { api, isTauri, pickFolder } from "@/services/api";
 import { useApp } from "@/stores/app";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,14 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
   const [gear, setGear] = useState<CustomStatus | null>(null);
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   const err = (e: unknown) => String(e instanceof Error ? e.message : e);
+  // the one-time "install the build tools?" question, and what to run once it is answered
+  const [toolsAsk, setToolsAsk] = useState<{ tools: CustomTools; run: (installTools: boolean) => Promise<void> } | null>(null);
+  /** Runs `run` straight away when this PC can build, else asks first to install Rust / the C++ build tools. */
+  const withTools = async (run: (installTools: boolean) => Promise<void>) => {
+    const tools = await api.customTools().catch(() => null);
+    if (!tools || (tools.cargo && tools.msvc)) return run(false);
+    setToolsAsk({ tools, run });
+  };
 
   const refresh = useCallback(async () => setBuilds(await api.customList().catch(() => [])), []);
   useEffect(() => void refresh(), [refresh]);
@@ -59,14 +67,15 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
       toast({ kind: "error", title: tr("Launch failed"), body: err(e) });
     }
   };
-  const rebuild = async (b: CustomStatus) => {
-    try {
-      await api.customRebuild(b.build.id);
-      await refresh();
-    } catch (e) {
-      toast({ kind: "error", title: tr("Could not start the build"), body: err(e) });
-    }
-  };
+  const rebuild = (b: CustomStatus) =>
+    withTools(async (installTools) => {
+      try {
+        await api.customRebuild(b.build.id, installTools);
+        await refresh();
+      } catch (e) {
+        toast({ kind: "error", title: tr("Could not start the build"), body: err(e) });
+      }
+    });
   // the nickname only: the folder, branch and id stay as they are
   const rename = async () => {
     const e = editing;
@@ -164,7 +173,7 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
                     <span className={cn(b.state === "ready" ? "text-ok" : b.state === "installing" ? "text-brand-hi" : "text-warn")}>
                       {tr(STATE_LABEL[b.state])}
                     </span>
-                    {b.state === "installing" && b.step && <span className="truncate text-muted">· {tr(b.step)}</span>}
+                    {b.state === "installing" && b.step && <span className="truncate text-muted">· {tr(b.step === "tools" ? "installing build tools" : b.step)}</span>}
                     {b.state === "ready" && b.trainerLoader === false && <span className="truncate text-warn">{tr("· no trainer loader")}</span>}
                   </div>
                 </button>
@@ -194,6 +203,7 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
       </Dialog>
 
       <AddDialog
+        withTools={withTools}
         open={adding}
         onOpenChange={setAdding}
         onAdded={() => {
@@ -249,6 +259,28 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
       {gear && <CustomBuildSettings id={gear.build.id} name={gear.build.name} open={!!gear} onOpenChange={(o) => !o && setGear(null)} />}
 
       <ConfirmDialog
+        open={!!toolsAsk}
+        onOpenChange={(o) => !o && setToolsAsk(null)}
+        title={tr("Install the build tools?")}
+        body={
+          <div className="space-y-2 text-sm text-soft">
+            <p>{tr("Custom builds are compiled on this PC. FurrVI will download and install, from their official sites:")}</p>
+            <ul className="list-disc space-y-1 pl-5">
+              {toolsAsk && !toolsAsk.tools.msvc && <li>{tr("Microsoft C++ Build Tools (C++ workload and Windows SDK, about 3–6 GB)")}</li>}
+              {toolsAsk && !toolsAsk.tools.cargo && <li>{tr("Rust (rustup and the stable toolchain, about 300 MB)")}</li>}
+            </ul>
+            <p className="text-xs text-muted">{tr("One time only, it runs silently and can take 10–30 minutes. The build starts right after.")}</p>
+          </div>
+        }
+        confirmLabel={tr("Install and build")}
+        onConfirm={() => {
+          const a = toolsAsk;
+          setToolsAsk(null);
+          if (a) void a.run(true);
+        }}
+      />
+
+      <ConfirmDialog
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(null)}
         title={tr("Remove {0}?", removing?.build.name)}
@@ -266,7 +298,17 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
   );
 }
 
-function AddDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (o: boolean) => void; onAdded: () => void }) {
+function AddDialog({
+  open,
+  onOpenChange,
+  onAdded,
+  withTools,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onAdded: () => void;
+  withTools: (run: (installTools: boolean) => Promise<void>) => Promise<void>;
+}) {
   const toast = useApp((s) => s.toast);
   const [url, setUrl] = useState("");
   const buildsDir = useApp((s) => s.config?.paths.buildsDir ?? null);
@@ -279,8 +321,13 @@ function AddDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpenChang
 
   const add = async () => {
     setBusy(true);
+    await withTools(addWith);
+    setBusy(false);
+  };
+  const addWith = async (installTools: boolean) => {
+    setBusy(true);
     try {
-      await api.customAdd(url.trim(), parent || null, name.trim() || undefined);
+      await api.customAdd(url.trim(), parent || null, name.trim() || undefined, installTools);
       toast({ kind: "ok", title: tr("Cloning and building"), body: tr("This takes several minutes. Follow it on the Custom card.") });
       onOpenChange(false);
       setUrl("");
@@ -341,7 +388,7 @@ function AddDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpenChang
             className="h-10 w-full rounded-xl bg-white/[0.04] px-3 text-sm text-strong ring-1 ring-white/10 outline-none placeholder:text-muted focus:ring-brand/50"
           />
         </label>
-        <p className="text-xs text-muted">{tr("Needs git and the Rust toolchain (cargo). FurrVI runs")}{" "}<span className="font-mono">{tr("git clone --depth 1")}</span>{" "}{tr("then")}{" "}<span className="font-mono">{tr("cargo build --release")}</span>{" "}{tr("and plays")}{" "}<span className="font-mono">{tr("target\\release\\victory.exe")}</span>{tr(". Only add repositories you trust: building runs their code. Plain upstream VIctory has none of the MID/HIGH stall fixes and can freeze your PC while the world loads; FurrVI watches for that and offers to close it.")}</p>
+        <p className="text-xs text-muted">{tr("If this PC has no Rust or C++ build tools yet, FurrVI offers to install them (one time). It gets the source with")}{" "}<span className="font-mono">{tr("git clone --depth 1")}</span>{" "}{tr("(or GitHub's zip without git), then")}{" "}<span className="font-mono">{tr("cargo build --release")}</span>{" "}{tr("and plays")}{" "}<span className="font-mono">{tr("target\\release\\victory.exe")}</span>{tr(". Only add repositories you trust: building runs their code. Plain upstream VIctory has none of the MID/HIGH stall fixes and can freeze your PC while the world loads; FurrVI watches for that and offers to close it.")}</p>
       </div>
     </Dialog>
   );

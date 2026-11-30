@@ -2,6 +2,7 @@
 //! recipe through `resources/Launch-Custom.ps1` (trainer staging, SHVI core, seeded save, settings).
 
 pub mod settings;
+pub mod toolchain;
 
 use crate::config::{AppConfig, CustomBuild};
 use crate::launcher::facts;
@@ -16,6 +17,13 @@ pub const LAUNCH_SCRIPT: &str = include_str!("../../resources/Launch-Custom.ps1"
 /// fork carries it, so FurrVI adds it to every clone before building.
 pub const LOADER_FN: &str = include_str!("../../resources/load_host_dlls.rs");
 const LOADER_ANCHOR: &str = "Arc::new(image).spawn_main(";
+/// Written into a source tree downloaded as a zip (no git on this PC), so a rebuild reuses it.
+pub const SOURCE_MARKER: &str = ".furrvi-source";
+
+/// The folder already holds the source: a git checkout or FurrVI's zip download.
+pub fn has_source(dir: &Path) -> bool {
+    dir.join(".git").is_dir() || dir.join(SOURCE_MARKER).is_file()
+}
 
 /// Adds the VICTORY_LOAD_DLLS host-DLL loader to `apps/victory/src/run.rs`: a call right before the
 /// title's main thread starts, and the function at the end of the file. Idempotent.
@@ -90,6 +98,8 @@ pub fn parse_github_ref(url: &str) -> Result<(String, String, Option<String>), S
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum Step {
+    /// Installing Rust and the C++ build tools.
+    Tools,
     Cloning,
     Building,
     Done,
@@ -102,6 +112,8 @@ pub struct JobState {
     pub step: Step,
     pub log: String,
     pub message: String,
+    /// Failed because Rust or the C++ build tools are missing and installing them was not allowed.
+    pub needs_tools: bool,
 }
 
 pub type Job = Arc<Mutex<JobState>>;
@@ -120,6 +132,8 @@ pub struct CustomStatus {
     pub data_dir: String,
     pub log: Option<String>,
     pub log_tail: Vec<String>,
+    /// The last build stopped for want of Rust / the C++ build tools: Build again offers to install them.
+    pub needs_tools: bool,
 }
 
 /// Saves and logs live next to the clone, not in it: VIctory refuses game data inside its source tree.
@@ -168,7 +182,7 @@ pub fn status(b: &CustomBuild, job: Option<&Job>) -> CustomStatus {
     let exe = find_exe(dir);
     let job = job.map(|j| j.lock().unwrap().clone());
     let (state, step, message, log) = match &job {
-        Some(j) if j.step == Step::Cloning || j.step == Step::Building => ("installing", Some(j.step.clone()), j.message.clone(), Some(j.log.clone())),
+        Some(j) if matches!(j.step, Step::Tools | Step::Cloning | Step::Building) => ("installing", Some(j.step.clone()), j.message.clone(), Some(j.log.clone())),
         Some(j) if j.step == Step::Failed => ("failed", Some(Step::Failed), j.message.clone(), Some(j.log.clone())),
         _ if !dir.is_dir() => ("missing", None, format!("{} no longer exists.", dir.display()), None),
         _ if exe.is_some() => ("ready", job.as_ref().map(|j| j.step.clone()), "Built and ready to play.".into(), job.as_ref().map(|j| j.log.clone())),
@@ -185,10 +199,11 @@ pub fn status(b: &CustomBuild, job: Option<&Job>) -> CustomStatus {
         data_dir: data_dir(b).display().to_string(),
         log_tail: log.as_deref().map(|l| tail(Path::new(l), 12)).unwrap_or_default(),
         log,
+        needs_tools: job.as_ref().map(|j| j.step == Step::Failed && j.needs_tools).unwrap_or(false),
     }
 }
 
-fn no_window(cmd: &mut Command) {
+pub(crate) fn no_window(cmd: &mut Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -196,7 +211,7 @@ fn no_window(cmd: &mut Command) {
     }
 }
 
-fn run_logged(cmd: &mut Command, log: &Path) -> Result<(), String> {
+pub(crate) fn run_logged(cmd: &mut Command, log: &Path) -> Result<(), String> {
     let out = std::fs::OpenOptions::new().create(true).append(true).open(log).map_err(|e| e.to_string())?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
     no_window(cmd);
@@ -208,9 +223,10 @@ fn run_logged(cmd: &mut Command, log: &Path) -> Result<(), String> {
     }
 }
 
-/// Clones (unless the folder already holds a git checkout) and builds in the background.
-pub fn start_install(b: &CustomBuild, log: PathBuf) -> Job {
-    let job: Job = Arc::new(Mutex::new(JobState { step: Step::Cloning, log: log.display().to_string(), message: "Cloning…".into() }));
+/// Installs the build tools if needed (and allowed), gets the source unless the folder already has it (git clone,
+/// or GitHub's zip without git), and builds, in the background.
+pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job {
+    let job: Job = Arc::new(Mutex::new(JobState { step: Step::Cloning, log: log.display().to_string(), message: "Cloning…".into(), needs_tools: false }));
     let (j, b) = (job.clone(), b.clone());
     std::thread::spawn(move || {
         let set = |step: Step, msg: &str| {
@@ -224,9 +240,38 @@ pub fn start_install(b: &CustomBuild, log: PathBuf) -> Job {
             }
         };
         let dir = PathBuf::from(&b.dir);
-        if !dir.join(".git").is_dir() {
+        let tools = toolchain::check();
+        if tools.missing() {
+            if !install_tools {
+                note("Rust and/or the C++ build tools are missing; Build again installs them.");
+                let mut s = j.lock().unwrap();
+                s.needs_tools = true;
+                s.step = Step::Failed;
+                s.message = "This PC needs Rust and Microsoft's C++ build tools to build it. Build again installs them for you.".into();
+                return;
+            }
+            set(Step::Tools, "Installing Rust and the C++ build tools (one time, can take 10–30 minutes)…");
+            if let Err(e) = toolchain::install(&note, &log) {
+                note(&e);
+                return set(Step::Failed, &format!("Could not install the build tools: {e}"));
+            }
+        }
+        let Some(cargo) = toolchain::find_cargo() else {
+            return set(Step::Failed, "cargo.exe was not found after installing Rust.");
+        };
+        if has_source(&dir) {
+            note("Already cloned; building the existing checkout.");
+        } else if tools.git.is_none() && b.url.starts_with("https://github.com/") {
+            set(Step::Cloning, "Downloading the source…");
+            note(&format!("git not found; downloading the source zip of {}{}", b.url, b.branch.as_deref().map(|x| format!(" ({x})")).unwrap_or_default()));
+            if let Err(e) = toolchain::download_source(&b.url, b.branch.as_deref(), &dir, &log) {
+                note(&e);
+                return set(Step::Failed, &format!("Download failed: {e}"));
+            }
+        } else {
+            set(Step::Cloning, "Cloning…");
             note(&format!("git clone --depth 1 {}{} {}", b.branch.as_deref().map(|x| format!("--branch {x} ")).unwrap_or_default(), b.url, dir.display()));
-            let mut git = Command::new("git");
+            let mut git = Command::new(tools.git.as_deref().unwrap_or("git"));
             git.args(["clone", "--depth", "1"]);
             if let Some(branch) = &b.branch {
                 git.args(["--branch", branch]);
@@ -235,8 +280,6 @@ pub fn start_install(b: &CustomBuild, log: PathBuf) -> Job {
                 note(&e);
                 return set(Step::Failed, &format!("Clone failed: {e}"));
             }
-        } else {
-            note("Already cloned; building the existing checkout.");
         }
         match apply_trainer_loader(&dir) {
             Ok(r) => note(&format!("trainer loader (VICTORY_LOAD_DLLS): {r}")),
@@ -244,8 +287,11 @@ pub fn start_install(b: &CustomBuild, log: PathBuf) -> Job {
         }
         set(Step::Building, "Building with cargo (this takes several minutes)…");
         note("cargo build --release");
-        // A global CARGO_TARGET_DIR would put the exe outside the clone, where find_exe looks.
-        if let Err(e) = run_logged(Command::new("cargo").args(["build", "--release"]).current_dir(&dir).env_remove("CARGO_TARGET_DIR"), &log) {
+        // A global CARGO_TARGET_DIR would put the exe outside the clone, where find_exe looks. A repo's pinned
+        // toolchain (rust-toolchain.toml) is fetched by rustup on first use.
+        let mut cargo_cmd = Command::new(&cargo);
+        cargo_cmd.args(["build", "--release"]).current_dir(&dir).env_remove("CARGO_TARGET_DIR").env("RUSTUP_AUTO_INSTALL", "1").env("PATH", toolchain::build_path(&cargo));
+        if let Err(e) = run_logged(&mut cargo_cmd, &log) {
             note(&e);
             return set(Step::Failed, &format!("Build failed: {e}"));
         }
@@ -377,7 +423,7 @@ mod tests {
         git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"]);
 
         let b = CustomBuild { id: "t".into(), name: "t".into(), url: src.display().to_string(), dir: t.path().join("clone").display().to_string(), added_at: String::new(), branch: None, settings: Default::default() };
-        let job = start_install(&b, t.path().join("install.log"));
+        let job = start_install(&b, t.path().join("install.log"), false);
         for _ in 0..600 {
             if matches!(job.lock().unwrap().step, Step::Done | Step::Failed) {
                 break;
