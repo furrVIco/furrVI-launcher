@@ -6,6 +6,10 @@ The launcher downloads each tier from the **latest GitHub release** of its repos
 |---|---|
 | MID | https://github.com/furrVIco/furrVI-mid |
 | HIGH | https://github.com/furrVIco/furrVI-high |
+| HIGH on Windows 10 | https://github.com/furrVIco/furrVI-high-win10 |
+
+On a Windows 10 build (< 22000) the launcher uses the HIGH-Win10 release: its host carries the D3D12
+Agility SDK. Wine/Proton keeps the normal HIGH release, and MID still needs Windows 11.
 
 The repositories must be **public**. A private repository answers "not found" to everyone else, and the
 launcher shows "No release is published … (or the repository is private)".

@@ -12,6 +12,7 @@
 //! them: the tier counts as installed ("local") and plays as before.
 
 use crate::config::{AppConfig, Tier};
+use crate::hardware::OsInfo;
 use crate::launcher::{self, LaunchPlan, PlanInput, PreflightCheck};
 use crate::paths::InstallLayout;
 use once_cell::sync::OnceCell;
@@ -22,8 +23,9 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 pub const REPO_MID: &str = "furrVIco/furrVI-mid";
-/// The Windows 10 edition takes HIGH's Agility SDK build (Shader Model 6.6 on Windows 10).
-pub const REPO_HIGH: &str = if cfg!(feature = "win10") { "furrVIco/furrVI-high-win10" } else { "furrVIco/furrVI-high" };
+pub const REPO_HIGH: &str = "furrVIco/furrVI-high";
+/// HIGH's host in this build carries the D3D12 Agility SDK, so Shader Model 6.6 works on Windows 10.
+pub const REPO_HIGH_WIN10: &str = "furrVIco/furrVI-high-win10";
 /// The script every build ships at its top level.
 pub const LAUNCH_SCRIPT: &str = "Launch-FurrVI.ps1";
 /// What the launcher writes into a build it installed.
@@ -52,9 +54,19 @@ pub fn tier_name(t: Tier) -> &'static str {
 }
 
 pub fn repo(t: Tier) -> &'static str {
+    repo_for(t, &crate::hardware::os_info())
+}
+
+/// Windows 10 builds of the launcher normally take HIGH from the Agility SDK repository; the `win10`
+/// edition always does, even when the OS probe is unavailable. Wine keeps the normal HIGH build: its
+/// D3D12 comes from Proton, not from the Windows SDK the build carries.
+pub fn repo_for(t: Tier, os: &OsInfo) -> &'static str {
     match t {
         Tier::Mid => REPO_MID,
-        Tier::High => REPO_HIGH,
+        Tier::High => {
+            let win10 = cfg!(feature = "win10") || (os.wine.is_none() && os.build.is_some_and(|b| (10240..22000).contains(&b)));
+            if win10 { REPO_HIGH_WIN10 } else { REPO_HIGH }
+        }
     }
 }
 
@@ -668,6 +680,22 @@ mod tests {
         cfg.paths.builds_dir = Some(r"D:\FurrVI-builds".into());
         assert_eq!(build_dir(&cfg, Tier::High).unwrap(), PathBuf::from(r"D:\FurrVI-builds\high"));
         assert_eq!(repo_url(Tier::Mid), "https://github.com/furrVIco/furrVI-mid");
+    }
+
+    #[test]
+    fn high_repo_follows_windows_10_detection() {
+        let os = |name: &str, build: Option<u32>, wine: Option<&str>| OsInfo {
+            name: name.into(),
+            build,
+            x64: Some(true),
+            wine: wine.map(str::to_string),
+        };
+        let normal = if cfg!(feature = "win10") { REPO_HIGH_WIN10 } else { REPO_HIGH };
+        assert_eq!(repo_for(Tier::High, &os("Windows 10 Pro", Some(19045), None)), REPO_HIGH_WIN10);
+        assert_eq!(repo_for(Tier::High, &os("Windows 11 Pro", Some(22631), None)), normal);
+        assert_eq!(repo_for(Tier::High, &os("Windows 10 Pro", Some(19045), Some("9.0"))), normal);
+        assert_eq!(repo_for(Tier::High, &os("Windows", None, None)), normal);
+        assert_eq!(repo_for(Tier::Mid, &os("Windows 10 Pro", Some(19045), None)), REPO_MID);
     }
 
     #[test]
