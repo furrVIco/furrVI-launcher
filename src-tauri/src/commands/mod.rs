@@ -692,13 +692,44 @@ fn latest_log(layout: &InstallLayout, logs_dir: &Path, tier: Tier) -> (Option<Pa
                 .ok()
                 .and_then(|p| p.run_prefix)
                 .unwrap_or_else(|| "fox-strong3-impressed-3436-sm-".into());
-            (monitoring::latest_run(&layout.runs_dir(), &prefix).map(|d| d.join("runtime.log")), "latest MID run".into())
+            let dev = monitoring::latest_run(&layout.runs_dir(), &prefix).map(|d| d.join("runtime.log"));
+            match newest([dev, player_logs(Tier::Mid).into_iter().next()]) {
+                Some(p) => (Some(p), "latest MID run".into()),
+                None => (monitoring::latest_capture(logs_dir, "mid"), "latest MID capture".into()),
+            }
         }
         Tier::High => match high_play_log(layout) {
             Some(p) => (Some(p), "latest HIGH play log".into()),
             None => (monitoring::latest_capture(logs_dir, "high"), "latest HIGH capture".into()),
         },
     }
+}
+
+/// The newest of some log files (by last write).
+fn newest(paths: impl IntoIterator<Item = Option<PathBuf>>) -> Option<PathBuf> {
+    paths
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
+        .max_by_key(|(t, _)| *t)
+        .map(|(_, p)| p)
+}
+
+/// The host logs of the MID / HIGH builds the launcher installed, newest first: they live in the player's own
+/// folder (`Launch-FurrVI.ps1`), not in the developer's run folders. MID: `%LOCALAPPDATA%\FurrVI\mid\logs\runtime-*.log`;
+/// HIGH: `%LOCALAPPDATA%\FurrVI\high\profile\victory\logs\play-*.log`.
+fn player_logs(tier: Tier) -> Vec<PathBuf> {
+    let Some(base) = std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("FurrVI")) else { return vec![] };
+    match tier {
+        Tier::Mid => crate::report::logs_in(&base.join(r"mid\logs"), "runtime-"),
+        Tier::High => crate::report::logs_in(&base.join(r"high\profile\victory\logs"), "play-"),
+    }
+}
+
+/// When a file was made (its last write when Windows can't tell).
+fn created(p: &Path) -> Option<std::time::SystemTime> {
+    let m = std::fs::metadata(p).ok()?;
+    m.created().or_else(|_| m.modified()).ok()
 }
 
 /// The HIGH host writes its frame lines to `<$run>\profile\victory\logs\play-*.log`, not the console.
@@ -724,10 +755,30 @@ fn all_runs(state: &AppState) -> Vec<crate::report::RunInfo> {
     if let Some(dir) = launcher::probe::ScriptProbe::read(&layout.high_launcher()).ok().and_then(|p| p.var("run").map(|r| Path::new(r).join(r"profile\victory\logs"))) {
         out.extend(logs_in(&dir, "play-").into_iter().take(15).map(|p| info(&p, "high", "HIGH")));
     }
+    // the builds the launcher installed log into the player's own folder
+    for (tier, key, label) in [(Tier::Mid, "mid", "MID"), (Tier::High, "high", "HIGH")] {
+        let logs = player_logs(tier);
+        // a start whose game never wrote its own log (it closed or was killed right away) still shows up, through
+        // the launcher's capture of that start's console
+        let newest_host = logs.iter().map(|p| p.as_path()).chain(out.iter().filter(|r| r.tier == key).map(|r| Path::new(&r.path))).filter_map(created).max();
+        if let Some(cap) = monitoring::latest_capture(&state.logs_dir, key) {
+            let late = match (created(&cap), newest_host) {
+                (Some(c), Some(h)) => c > h + std::time::Duration::from_secs(60),
+                (Some(_), None) => true,
+                _ => false,
+            };
+            if late {
+                out.push(info(&cap, key, &format!("{label} (launcher capture)")));
+            }
+        }
+        out.extend(logs.into_iter().take(15).map(|p| info(&p, key, label)));
+    }
     let builds = state.cfg.lock().unwrap().custom_builds.clone();
     for b in &builds {
         out.extend(logs_in(&crate::custom::logs_dir(b), "runtime-").into_iter().take(15).map(|p| info(&p, "custom", &b.name)));
     }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|r| seen.insert(r.path.to_ascii_lowercase()));
     out.sort_by(|a, b| b.modified.cmp(&a.modified));
     out
 }
@@ -759,8 +810,10 @@ pub fn save_report_html(path: String, html: String) -> Result<String, String> {
 }
 
 fn high_play_log(layout: &crate::paths::InstallLayout) -> Option<PathBuf> {
-    let probe = launcher::probe::ScriptProbe::read(&layout.high_launcher()).ok()?;
-    monitoring::latest_play_log(&Path::new(probe.var("run")?).join(r"profile\victory\logs"))
+    let dev = launcher::probe::ScriptProbe::read(&layout.high_launcher())
+        .ok()
+        .and_then(|probe| monitoring::latest_play_log(&Path::new(probe.var("run")?).join(r"profile\victory\logs")));
+    newest([dev, player_logs(Tier::High).into_iter().next()])
 }
 
 #[tauri::command]
@@ -1936,4 +1989,18 @@ pub fn tier_build_locate(state: State<AppState>, tier: Tier, path: String) -> Re
         state.store.save(&c)?;
     }
     Ok(tier_status(&state, tier))
+}
+
+#[cfg(test)]
+mod runs_live {
+    /// What the Run page lists on this PC. `cargo test --lib live_runs_list -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn live_runs_list() {
+        let t = tempfile::tempdir().unwrap();
+        let state = super::AppState::new(t.path().to_path_buf());
+        for r in super::all_runs(&state).iter().take(12) {
+            eprintln!("{} | {} | {}", r.label, r.modified.as_deref().unwrap_or("-"), r.path);
+        }
+    }
 }

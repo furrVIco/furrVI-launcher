@@ -433,6 +433,8 @@ pub struct AppPrefs {
     /// The launcher's language: "en", "fr", "es", "ar", "pt-BR", "ckb", "de", "lb" or "it" (empty: not chosen yet, English).
     /// Kept as text so a language added later never makes an older config unreadable.
     pub language: String,
+    /// Discord Rich Presence switched off (it's on unless the player turns it off).
+    pub discord_presence_off: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

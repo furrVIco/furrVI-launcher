@@ -1046,3 +1046,19 @@ Jetzt vorkompilieren
 Ohne das übersetzt der erste Start Tausende Shader während du spielst: Die Welt kann minutenlang schwarz oder fehlerhaft bleiben und mit wenigen FPS laufen, auch wenn der FPS-Zähler eine hohe Zahl zeigt.
 Vorkompilieren dauert etwa 2 Minuten (rund 1 GB Speicher) und ist einmal pro Build-Version nötig.
 Für {0} nicht mehr fragen
+Discord-Status
+Zeigt „Spielt FurrVI“ in deinem Discord-Profil, solange der Launcher offen ist (und welchen Build du spielst), mit einem Join today !-Button zum FurrVI-Discord.
+Vorkompilieren und spielen
+Vorkompilieren dauert etwa 2 Minuten (rund 1 GB Speicher) und ist einmal pro Build-Version nötig. Das Spiel startet danach von selbst.
+Shader werden vorkompiliert… {0} %
+Shader werden vorkompiliert… {0}
+Shader werden vorkompiliert…
+Shader vorkompiliert ({0})
+Shader: gestoppt, der Rest kompiliert beim Spielen
+Shader: nicht vorkompiliert, sie kompilieren beim Spielen
+Alle Shader des Spiels werden einmal übersetzt, damit es beim Spielen nicht ruckelt oder schwarz bleibt. Das Spiel startet von selbst, wenn das fertig ist.
+Stoppen und jetzt spielen
+Eigener Build
+Ein VIctory-Build von GitHub, auf deinem PC kompiliert (FurrVI installiert, was er braucht). Für PCs, zu denen MID und HIGH nicht passen.
+Nach der Einrichtung öffnet FurrVI „Eigenen Build hinzufügen“ auf der Startseite.
+Die Prüfungen sind Ratschläge, keine Sperre: Du kannst mit jeder Wahl fortfahren.

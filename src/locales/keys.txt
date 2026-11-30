@@ -1046,3 +1046,19 @@ Pre-compile now
 Without it, the first start translates thousands of shaders while you play: the world can stay black or glitchy and run at a few FPS for several minutes, even though the FPS counter shows a high number.
 Pre-compiling takes about 2 minutes (about 1 GB of disk) and is needed once per build version.
 Don't ask again for {0}
+Discord status
+Shows "Playing FurrVI" on your Discord profile while the launcher is open (and which build you're playing), with a Join today ! button to the FurrVI Discord.
+Pre-compile and play
+Pre-compiling takes about 2 minutes (about 1 GB of disk) and is needed once per build version. The game starts by itself when it's done.
+Pre-compiling shaders… {0}%
+Pre-compiling shaders… {0}
+Pre-compiling shaders…
+Shaders pre-compiled ({0})
+Shaders: stopped, the rest compiles while you play
+Shaders: not pre-compiled, they compile while you play
+Translating every shader of the game once, so it doesn't stutter or stay black while you play. The game starts by itself when this is done.
+Stop and play now
+Custom build
+A VIctory build from GitHub, compiled on your PC (FurrVI installs what it needs). For PCs MID and HIGH don't suit.
+After setup, FurrVI opens "Add a custom build" on the Launch page.
+The checks are advice, not a lock: you can still continue with any choice.

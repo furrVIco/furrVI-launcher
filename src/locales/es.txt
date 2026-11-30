@@ -1046,3 +1046,19 @@ Precompilar ahora
 Sin esto, el primer inicio traduce miles de shaders mientras juegas: el mundo puede quedarse negro o con fallos y a pocos FPS durante varios minutos, aunque el contador de FPS muestre un número alto.
 Precompilar tarda unos 2 minutos (alrededor de 1 GB de disco) y solo hace falta una vez por versión del build.
 No volver a preguntar para {0}
+Estado de Discord
+Muestra "Jugando a FurrVI" en tu perfil de Discord mientras el launcher está abierto (y qué build estás jugando), con un botón Join today ! al Discord de FurrVI.
+Precompilar y jugar
+Precompilar tarda unos 2 minutos (alrededor de 1 GB de disco) y solo hace falta una vez por versión del build. El juego se inicia solo al terminar.
+Precompilando shaders… {0}%
+Precompilando shaders… {0}
+Precompilando shaders…
+Shaders precompilados ({0})
+Shaders: detenido, el resto se compila mientras juegas
+Shaders: sin precompilar, se compilan mientras juegas
+Traduciendo todos los shaders del juego una vez, para que no dé tirones ni se quede en negro mientras juegas. El juego se inicia solo cuando termine.
+Detener y jugar ya
+Build personalizado
+Un build de VIctory de GitHub, compilado en tu PC (FurrVI instala lo que necesita). Para PCs a los que no les van MID ni HIGH.
+Tras la configuración, FurrVI abre "Añadir un build personalizado" en la página Lanzar.
+Las comprobaciones son consejos, no un bloqueo: puedes continuar con cualquier opción.

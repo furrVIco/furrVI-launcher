@@ -1046,3 +1046,19 @@ Elo virkompiléieren
 Ouni dat iwwersetzt den éischte Start Dausende Shader während s du spills: D'Welt ka Minutte laang schwaarz oder feelerhaft bleiwen a mat wéinege FPS lafen, och wann den FPS-Zieler eng héich Zuel weist.
 Virkompiléieren dauert ongeféier 2 Minutten (ongeféier 1 GB Disk) an ass eemol pro Build-Versioun néideg.
 Fir {0} net méi froen
+Discord-Status
+Weist „Spillt FurrVI“ op dengem Discord-Profil soulaang de Launcher op ass (a wéi ee Build s du spills), mat engem Join today !-Knäppchen op den FurrVI-Discord.
+Virkompiléieren a spillen
+Virkompiléieren dauert ongeféier 2 Minutten (ongeféier 1 GB Disk) an ass eemol pro Build-Versioun néideg. D'Spill start duerno vu selwer.
+Shader gi virkompiléiert… {0} %
+Shader gi virkompiléiert… {0}
+Shader gi virkompiléiert…
+Shader virkompiléiert ({0})
+Shader: gestoppt, de Rescht kompiléiert beim Spillen
+Shader: net virkompiléiert, si kompiléieren beim Spillen
+All Shader vum Spill ginn eemol iwwersat, fir datt et beim Spillen net ruckelt oder schwaarz bleift. D'Spill start vu selwer wann dat fäerdeg ass.
+Stoppen an elo spillen
+Eegene Build
+E VIctory-Build vu GitHub, op dengem PC kompiléiert (FurrVI installéiert wat e brauch). Fir PCen, op déi MID an HIGH net passen.
+No der Ariichtung mécht FurrVI „Eegene Build derbäisetzen“ op der Start-Säit op.
+D'Préiwunge si Rotschléi, keng Spär: Du kanns mat all Wiel weiderfueren.

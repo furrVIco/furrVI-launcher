@@ -17,6 +17,14 @@ const STATE_LABEL: Record<CustomStatus["state"], string> = {
   missing: "Folder missing",
 };
 
+/** Set when something asks for "Add a custom build" before the Launch page is there (the onboarding's Custom choice). */
+let pendingAdd = false;
+/** Opens "Add a custom build" on the Launch page, now or as soon as it shows. */
+export function openAddCustomBuild() {
+  pendingAdd = true;
+  window.dispatchEvent(new Event("furrvi:add-custom"));
+}
+
 /**
  * The Launch page's custom-builds entry: a small link (styled by the page through `className`) that opens the list of
  * VIctory forks added from GitHub (build, play, details). With no builds yet it goes straight to adding one.
@@ -43,6 +51,16 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
 
   const refresh = useCallback(async () => setBuilds(await api.customList().catch(() => [])), []);
   useEffect(() => void refresh(), [refresh]);
+  // the onboarding's Custom choice (or anything else) asking for the Add dialog
+  useEffect(() => {
+    const open = () => {
+      pendingAdd = false;
+      setAdding(true);
+    };
+    if (pendingAdd) open();
+    window.addEventListener("furrvi:add-custom", open);
+    return () => window.removeEventListener("furrvi:add-custom", open);
+  }, []);
   const installing = builds.some((b) => b.state === "installing");
   useEffect(() => {
     if (!installing) return;

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { AlertTriangle, ArrowRight, Cpu, FolderOpen, MonitorCog } from "lucide-react";
+import { AlertTriangle, ArrowRight, Cpu, FolderOpen, GitBranch, MonitorCog } from "lucide-react";
 import type { HardwareSummary, InstallCheck, Tier } from "@/types/api";
 import { api, pickFolder } from "@/services/api";
 import { useApp } from "@/stores/app";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Callout, KV, Panel, Spinner, StatusIcon } from "@/components/ui/primitives";
 import { Switch } from "@/components/ui/controls";
 import { TIER_INFO, TierCard } from "@/components/launcher/TierCard";
+import { openAddCustomBuild } from "@/components/launcher/CustomBuilds";
 import { gbFromMb, yesNo } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
@@ -38,6 +39,8 @@ const WELCOME = "/assets/pages/welcome.webp";
 
 // whether the language step was passed: kept outside the component, which is re-drawn when the language changes
 let languageChosen = false;
+/** The setup's "Custom build" choice: the Launch page opens "Add a custom build" after setup. */
+let customChosen = false;
 const SKYLINE = "/assets/furrvi-loader-bg.webp";
 
 /**
@@ -61,6 +64,7 @@ export function Onboarding() {
     useApp.getState().update((c) => void (c.onboardingComplete = true));
     await useApp.getState().saveNow();
     useApp.setState({ screen: "home", phase: "app" });
+    if (customChosen) openAddCustomBuild();
   };
 
   return (
@@ -364,9 +368,16 @@ function PcSection() {
     if (!touched && hw && config && config.selectedTier !== rec) update((c) => void (c.selectedTier = rec));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hw]);
+  const [custom, setCustom] = useState(customChosen);
   const choose = (t: Tier) => {
     setTouched(true);
+    customChosen = false;
+    setCustom(false);
     update((c) => void (c.selectedTier = t));
+  };
+  const chooseCustom = () => {
+    customChosen = !custom;
+    setCustom(!custom);
   };
 
   const g = hw?.report.gpu;
@@ -419,7 +430,7 @@ function PcSection() {
               <TierCard
                 key={t}
                 tier={t}
-                selected={sel === t}
+                selected={sel === t && !custom}
                 recommended={rec === t}
                 locked={t === "high" && highLocked}
                 lockedReason="HIGH needs a supported NVIDIA RTX GPU."
@@ -427,7 +438,26 @@ function PcSection() {
               />
             ))}
           </div>
-          <p className={cn("mt-2.5 text-muted", S.body)}>{highLocked ? tr("HIGH needs a supported NVIDIA RTX GPU.") : tr(TIER_INFO[sel].short)}</p>
+          {/* a third way in, for PCs MID / HIGH don't suit (under 8 GB of video memory, no RTX card...) */}
+          <button
+            type="button"
+            onClick={chooseCustom}
+            aria-pressed={custom}
+            className={cn(
+              "mt-2.5 flex w-full cursor-pointer items-center gap-3 rounded-2xl px-4 py-3 text-left ring-1 transition-all",
+              custom ? "bg-white/[0.12] ring-white" : "bg-white/[0.04] ring-white/15 hover:bg-white/[0.08] hover:ring-white/35",
+            )}
+          >
+            <GitBranch className="h-4 w-4 shrink-0 text-white/80" />
+            <span className="min-w-0">
+              <span className="block font-display text-[length:clamp(13px,1.4vh,15px)] font-semibold uppercase tracking-[-0.01em] text-white">{tr("Custom build")}</span>
+              <span className={cn("block text-muted", S.body)}>{tr("A VIctory build from GitHub, compiled on your PC (FurrVI installs what it needs). For PCs MID and HIGH don't suit.")}</span>
+            </span>
+          </button>
+          <p className={cn("mt-2.5 text-muted", S.body)}>
+            {custom ? tr("After setup, FurrVI opens \"Add a custom build\" on the Launch page.") : highLocked ? tr("HIGH needs a supported NVIDIA RTX GPU.") : tr(TIER_INFO[sel].short)}
+          </p>
+          {missing.length > 0 && <p className={cn("mt-1.5 text-soft", S.body)}>{tr("The checks are advice, not a lock: you can still continue with any choice.")}</p>}
           {caps?.rtxSource === "unknown" && (
             <div className="mt-3 flex items-center justify-between gap-4">
               <span className={cn("text-soft", S.body)}>{tr("GPU not identified. Is it an NVIDIA RTX card?")}</span>
