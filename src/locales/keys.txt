@@ -1038,3 +1038,11 @@ Mouse
 Camera on the mouse, and mouse buttons as keys
 Mouse buttons work as keys too: click a control below, then click the mouse button you want for it (left, right, middle, back or forward).
 Press a key or click…
+Pre-compile {0}'s shaders first?
+Play anyway
+Pre-compiling {0}'s shaders
+A couple of minutes. Tools → Pre-compile shaders shows the progress; press Play when it's done.
+Pre-compile now
+Without it, the first start translates thousands of shaders while you play: the world can stay black or glitchy and run at a few FPS for several minutes, even though the FPS counter shows a high number.
+Pre-compiling takes about 2 minutes (about 1 GB of disk) and is needed once per build version.
+Don't ask again for {0}

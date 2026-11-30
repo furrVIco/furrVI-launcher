@@ -1038,3 +1038,11 @@ Ratón
 Cámara con el ratón y botones del ratón como teclas
 Los botones del ratón también sirven como teclas: haz clic en un control de abajo y luego en el botón del ratón que quieras para él (izquierdo, derecho, central, atrás o adelante).
 Pulsa una tecla o haz clic…
+¿Precompilar primero los shaders de {0}?
+Jugar igualmente
+Precompilando los shaders de {0}
+Un par de minutos. Herramientas → Precompilar shaders muestra el progreso; pulsa Jugar cuando termine.
+Precompilar ahora
+Sin esto, el primer inicio traduce miles de shaders mientras juegas: el mundo puede quedarse negro o con fallos y a pocos FPS durante varios minutos, aunque el contador de FPS muestre un número alto.
+Precompilar tarda unos 2 minutos (alrededor de 1 GB de disco) y solo hace falta una vez por versión del build.
+No volver a preguntar para {0}

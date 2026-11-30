@@ -1038,3 +1038,11 @@ Souris
 Caméra à la souris et boutons de la souris comme touches
 Les boutons de la souris servent aussi de touches : cliquez sur une commande ci-dessous, puis sur le bouton de souris voulu (gauche, droit, milieu, précédent ou suivant).
 Appuyez sur une touche ou cliquez…
+Précompiler d'abord les shaders de {0} ?
+Jouer quand même
+Précompilation des shaders de {0}
+Quelques minutes. Outils → Précompiler les shaders affiche la progression ; appuyez sur Jouer une fois terminé.
+Précompiler maintenant
+Sans cela, le premier lancement traduit des milliers de shaders pendant que vous jouez : le monde peut rester noir ou buggé et tourner à quelques FPS pendant plusieurs minutes, même si le compteur de FPS affiche un chiffre élevé.
+La précompilation prend environ 2 minutes (environ 1 Go de disque) et n'est nécessaire qu'une fois par version du build.
+Ne plus demander pour {0}

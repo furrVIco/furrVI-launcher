@@ -1038,3 +1038,11 @@ Maus
 Kamera mat der Maus a Maustaste als Tasten
 Maustaste ginn och als Tasten: klick ënnen op eng Steierung an dann op d'Maustast déi s du wëlls (lénks, riets, Mëtt, zréck oder vir).
 Dréck eng Tast oder klick…
+Fir d'éischt d'Shader vu {0} virkompiléieren?
+Trotzdeem spillen
+Shader vu {0} gi virkompiléiert
+E puer Minutten. Tools → Shader virkompiléieren weist de Fortschrëtt; dréck op Spillen wann et fäerdeg ass.
+Elo virkompiléieren
+Ouni dat iwwersetzt den éischte Start Dausende Shader während s du spills: D'Welt ka Minutte laang schwaarz oder feelerhaft bleiwen a mat wéinege FPS lafen, och wann den FPS-Zieler eng héich Zuel weist.
+Virkompiléieren dauert ongeféier 2 Minutten (ongeféier 1 GB Disk) an ass eemol pro Build-Versioun néideg.
+Fir {0} net méi froen
