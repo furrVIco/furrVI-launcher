@@ -266,7 +266,7 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
           <div className="space-y-2 text-sm text-soft">
             <p>{tr("Custom builds are compiled on this PC. FurrVI will download and install, from their official sites:")}</p>
             <ul className="list-disc space-y-1 pl-5">
-              {toolsAsk && !toolsAsk.tools.msvc && <li>{tr("Microsoft C++ Build Tools (C++ workload and Windows SDK, about 3–6 GB)")}</li>}
+              {toolsAsk && !toolsAsk.tools.msvc && <li>{tr("Microsoft's C++ compiler and Windows SDK (about 300 MB from Microsoft, under the Visual Studio Build Tools licence; no installer or admin prompt)")}</li>}
               {toolsAsk && !toolsAsk.tools.cargo && <li>{tr("Rust (rustup and the stable toolchain, about 300 MB)")}</li>}
             </ul>
             <p className="text-xs text-muted">{tr("One time only, it runs silently and can take 10–30 minutes. The build starts right after.")}</p>

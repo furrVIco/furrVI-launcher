@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { ChevronRight, ClipboardCopy, FileSearch, FolderOpen, Mouse, Power, RotateCcw, Save, ScrollText, Terminal, Undo2, Wrench } from "lucide-react";
-import type { LaunchPlan, SettingApplication, Tier } from "@/types/api";
+import { ChevronRight, ClipboardCopy, FileSearch, FolderOpen, Power, RotateCcw, Save, ScrollText, Terminal, Undo2, Wrench } from "lucide-react";
+import type { LaunchPlan, Tier } from "@/types/api";
 import { api, copyText } from "@/services/api";
 import { useApp } from "@/stores/app";
 import { useLaunchPlan, useMonitor } from "@/hooks";
@@ -12,8 +12,6 @@ import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { PreflightList, useCloseGame, useRestartGame } from "@/components/launcher/GameControls";
 import { PerfReadout } from "@/components/launcher/PerfReadout";
 import { ShaderPrecompile } from "@/components/tools/ShaderPrecompile";
-import { SettingRow } from "@/components/settings/SettingRow";
-import { Slider, Switch } from "@/components/ui/controls";
 import { BANDING_NOTICE } from "@/lib/graphicsRules";
 import { DEFAULT_GRAPHICS } from "@/lib/defaults";
 import { tierLabel } from "@/lib/format";
@@ -50,20 +48,6 @@ const TABS = [
  * Tools and Saves, one page with two tabs. The tab is the screen itself (tools or saves), so the rail, "last screen"
  * and links keep working; App renders this page for both.
  */
-/** For a control the tier's launcher has no parameter for: say so instead of looking switched on. */
-function notPassed(tier: Tier): SettingApplication {
-  return {
-    key: "mouseLook",
-    label: tr("Mouse look"),
-    requested: "",
-    effective: "(not passed)",
-    status: "no-effect",
-    via: null,
-    matches: false,
-    note: tr("The {0} launcher has no mouse-look parameter, so this switch does nothing there. HIGH takes it as -MouseLook; custom builds have their own mouse settings behind the gear.", tier === "mid" ? "MID" : "HIGH"),
-  };
-}
-
 export function Tools() {
   const screen = useApp((s) => s.screen);
   const go = useApp((s) => s.go);
@@ -102,7 +86,6 @@ function ToolsSection({ tier }: { tier: Tier }) {
   const boot = useApp((s) => s.boot);
   const toast = useApp((s) => s.toast);
   const update = useApp((s) => s.update);
-  const graphics = useApp((s) => s.config!.graphics[tier]);
   const mon = useMonitor(tier, true, 120);
   const { plan, refresh } = useLaunchPlan(tier);
   const close = useCloseGame();
@@ -178,28 +161,6 @@ function ToolsSection({ tier }: { tier: Tier }) {
 
       <div className="mt-[clamp(24px,3.2vh,40px)] grid items-start @min-[760px]:grid-cols-[minmax(0,1fr)_clamp(340px,34vw,560px)] gap-[clamp(16px,1.8vh,24px)]">
         <div className="space-y-[clamp(16px,1.8vh,24px)]">
-          <SectionLabel>{tr("Mouse look")}</SectionLabel>
-          <Panel>
-            <SettingRow
-              icon={<Mouse />}
-              title={tr("Mouse look")}
-              tip="Captures the mouse for camera look. Off by default."
-              app={plan?.settings.find((s) => s.key === "mouseLook") ?? notPassed(tier)}
-              control={<Switch label={tr("Mouse look")} checked={graphics.mouseLook} onChange={(v) => update((c) => void (c.graphics[tier].mouseLook = v))} />}
-            />
-            {graphics.mouseLook && (
-              <SettingRow
-                title={tr("Sensitivity")}
-                app={plan?.settings.find((s) => s.key === "mouseLook") ?? notPassed(tier)}
-                control={
-                  <div className="w-[230px]">
-                    <Slider label={tr("Mouse sensitivity")} min={0.1} max={2} step={0.1} value={graphics.mouseSensitivity} onChange={(v) => update((c) => void (c.graphics[tier].mouseSensitivity = Math.round(v * 10) / 10))} format={(v) => v.toFixed(1)} />
-                  </div>
-                }
-              />
-            )}
-          </Panel>
-
           <Panel>
             <PanelTitle icon={<ScrollText className="h-4 w-4" />} title={tr("Recent log lines")} hint={tr("ANSI colour codes removed")} />
             <pre className="selectable h-[clamp(224px,30vh,380px)] overflow-auto whitespace-pre-wrap break-all rounded-2xl bg-black/40 p-3.5 font-mono text-[11px] leading-relaxed text-soft ring-1 ring-inset ring-white/[0.06]">

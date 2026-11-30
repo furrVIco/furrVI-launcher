@@ -19,8 +19,14 @@ pub const HOST_ARGS_PARAM2: [&str; 6] = ["play", "$title", "\"--$Console\"", "--
 pub const VIPER_MARKERS: [&str; 3] = ["FurrVI", "Remove clothing", "Object spooner"];
 
 pub fn plan(input: &PlanInput) -> LaunchPlan {
+    plan_with(input, &input.layout.high_launcher())
+}
+
+/// The plan for a given launch script: the developer's (`plan`) or a downloaded build's (`tierbuild::plan`, which
+/// keeps only the arguments: each is passed only when that script declares the parameter).
+pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
     let layout = input.layout;
-    let script = layout.high_launcher();
+    let script = script.to_path_buf();
     let probe = ScriptProbe::read(&script).ok();
     let empty = ScriptProbe::default();
     let p = probe.as_ref().unwrap_or(&empty);
@@ -357,5 +363,90 @@ mod tests {
         cfg.graphics.high.ray_tracing = true;
         let p = plan(&PlanInput { layout: &layout, cfg: &cfg, hw: Some(&h), running: &[], launcher_busy: false });
         assert_eq!((after(&p, "-Trainer").as_deref(), after(&p, "-RayTracing").as_deref()), (Some("Off"), Some("On")));
+    }
+}
+
+/// What the launcher last passed HIGH for the choices its F1 menu can change too (`<config>\high-menu-sync.json`).
+/// The script writes them into victory-settings.txt at every start; a different value there afterwards means the
+/// player changed it in the F1 menu, and the launcher takes it over instead of resetting it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct MenuSync {
+    pub console: String,
+    pub dlss: String,
+    pub framegen: bool,
+}
+
+impl Default for MenuSync {
+    /// The 1.0.3 script's defaults, which every start wrote before the launcher passed its own.
+    fn default() -> Self {
+        Self { console: "series-s".into(), dlss: "quality".into(), framegen: false }
+    }
+}
+
+impl MenuSync {
+    pub fn of(g: &crate::config::GraphicsSettings) -> Self {
+        Self { console: g.console.cli().into(), dlss: g.upscaler.dlss_mode().unwrap_or("quality").into(), framegen: g.frame_generation }
+    }
+}
+
+/// Takes the F1 menu's saved choices (victory-settings.txt) that differ from what the launcher last passed into
+/// the HIGH graphics settings. Returns the names of what changed.
+pub fn adopt_menu_choices(g: &mut crate::config::GraphicsSettings, menu: &str, last: &MenuSync) -> Vec<&'static str> {
+    use crate::config::{ConsoleProfile, Upscaler};
+    let saved = |k: &str| {
+        menu.lines()
+            .filter_map(|l| l.split_once('='))
+            .filter(|(n, _)| n.trim() == k)
+            .map(|(_, v)| v.trim().to_string())
+            .last()
+    };
+    let mut changed = Vec::new();
+    if let Some(c) = saved("VICTORY_MENU_CONSOLE").filter(|c| *c != last.console) {
+        match c.as_str() {
+            "series-s" => g.console = ConsoleProfile::SeriesS,
+            "series-x" => g.console = ConsoleProfile::SeriesX,
+            _ => {}
+        }
+        if matches!(c.as_str(), "series-s" | "series-x") {
+            changed.push("console");
+        }
+    }
+    if let Some(d) = saved("VICTORY_MENU_DLSS").filter(|d| *d != last.dlss) {
+        let u = match d.as_str() {
+            "quality" => Some(Upscaler::DlssQuality),
+            "balanced" => Some(Upscaler::DlssBalanced),
+            "performance" => Some(Upscaler::DlssPerformance),
+            _ => None, // DLAA / off: the 1.0.3 script can't be told those
+        };
+        if let Some(u) = u {
+            g.upscaler = u;
+            changed.push("dlss");
+        }
+    }
+    if let Some(on) = saved("VICTORY_MENU_FRAMEGEN").map(|f| f.parse::<u32>().map(|n| n > 0).unwrap_or(false)).filter(|on| *on != last.framegen) {
+        g.frame_generation = on;
+        changed.push("frameGeneration");
+    }
+    changed
+}
+
+#[cfg(test)]
+mod menu_sync_tests {
+    use super::*;
+
+    #[test]
+    fn f1_changes_are_taken_over() {
+        let mut g = crate::config::GraphicsSettings::default();
+        let last = MenuSync::default();
+        // what the script wrote: nothing to take over
+        assert!(adopt_menu_choices(&mut g, "VICTORY_MENU_CONSOLE=series-s\nVICTORY_MENU_DLSS=quality\nVICTORY_MENU_FRAMEGEN=0\n", &last).is_empty());
+        // the player picked Series X, DLAA and 2x frame generation in F1
+        let menu = "VICTORY_X=1\nVICTORY_MENU_CONSOLE=series-s\nVICTORY_MENU_CONSOLE=series-x\nVICTORY_MENU_DLSS=dlaa\nVICTORY_MENU_FRAMEGEN=2\n";
+        assert_eq!(adopt_menu_choices(&mut g, menu, &last), vec!["console", "frameGeneration"]);
+        assert_eq!(g.console, crate::config::ConsoleProfile::SeriesX);
+        assert!(g.frame_generation);
+        // the next start passes those, so the same file changes nothing
+        let now = MenuSync::of(&g);
+        assert!(adopt_menu_choices(&mut g, menu, &now).is_empty());
     }
 }

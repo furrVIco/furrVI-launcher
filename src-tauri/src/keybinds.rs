@@ -60,10 +60,35 @@ pub struct KeybindsPrefs {
     pub high: BTreeMap<String, u8>,
 }
 
-/// Keys a bind can use: anything a keyboard sends, not the mouse buttons (1–6) or the
+/// The mouse buttons a bind can use, as virtual keys: left, right, middle, back (X1) and forward (X2).
+pub const MOUSE_BUTTONS: [u8; 5] = [0x01, 0x02, 0x04, 0x05, 0x06];
+
+/// Keys a bind can use: anything a keyboard sends and the mouse buttons, not Cancel (3), the Windows keys or the
 /// left/right-specific modifier codes (they are folded into Shift, Ctrl and Alt).
 pub fn usable(vk: u8) -> bool {
-    vk > 6 && vk != 0xFF && !(0xA0..=0xA5).contains(&vk) && vk != 0x5B && vk != 0x5C
+    MOUSE_BUTTONS.contains(&vk) || (vk > 6 && vk != 0xFF && !(0xA0..=0xA5).contains(&vk) && vk != 0x5B && vk != 0x5C)
+}
+
+/// A low-level mouse message as (virtual key of the button, released?). Moves and the wheel are no buttons.
+pub fn mouse_button(msg: u32, mouse_data: u32) -> Option<(u8, bool)> {
+    match msg {
+        0x0201 => Some((0x01, false)), // WM_LBUTTONDOWN
+        0x0202 => Some((0x01, true)),
+        0x0204 => Some((0x02, false)), // WM_RBUTTONDOWN
+        0x0205 => Some((0x02, true)),
+        0x0207 => Some((0x04, false)), // WM_MBUTTONDOWN
+        0x0208 => Some((0x04, true)),
+        0x020B | 0x020C => {
+            // WM_XBUTTONDOWN / UP: which one is in the high word
+            let vk = match (mouse_data >> 16) & 0xFFFF {
+                1 => 0x05,
+                2 => 0x06,
+                _ => return None,
+            };
+            Some((vk, msg == 0x020C))
+        }
+        _ => None,
+    }
 }
 
 impl KeybindsPrefs {
@@ -129,11 +154,14 @@ mod hook {
         MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, MAPVK_VK_TO_VSC, VIRTUAL_KEY,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, SetWindowsHookExW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYUP, WM_SYSKEYUP,
+        CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, SetWindowsHookExW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL,
+        WM_KEYUP, WM_SYSKEYUP,
     };
 
     static TABLES: once_cell::sync::Lazy<RwLock<(Table, Table)>> = once_cell::sync::Lazy::new(|| RwLock::new(Default::default()));
     static ANY: AtomicBool = AtomicBool::new(false);
+    /// a mouse button is bound (or blocked) for MID or HIGH: only then the mouse hook does anything
+    static MOUSE: AtomicBool = AtomicBool::new(false);
     /// game keys FurrVI is holding down, so a release is never lost when the window changes
     static HELD: Mutex<Vec<u8>> = Mutex::new(Vec::new());
     /// the last foreground window and whether it was MID (Some(false)) or HIGH (Some(true))
@@ -142,6 +170,8 @@ mod hook {
     pub fn update(prefs: &KeybindsPrefs) {
         let (mid, high) = (table(&prefs.mid, false), table(&prefs.high, true));
         ANY.store(!mid.is_empty() || !high.is_empty(), Relaxed);
+        let mouse = |t: &Table| t.map.keys().chain(t.block.iter()).any(|k| super::MOUSE_BUTTONS.contains(k));
+        MOUSE.store(mouse(&mid) || mouse(&high), Relaxed);
         *TABLES.write().unwrap_or_else(|e| e.into_inner()) = (mid, high);
     }
 
@@ -197,39 +227,61 @@ mod hook {
         }
     }
 
+    /// A key or mouse button pressed / released by the player: true when FurrVI handled it (the game gets its
+    /// own key instead, or nothing) and the original must be swallowed.
+    fn handle(vk: u8, up: bool) -> bool {
+        let tables = TABLES.read().unwrap_or_else(|e| e.into_inner());
+        match game_in_front() {
+            Some(high) => {
+                let t = if high { &tables.1 } else { &tables.0 };
+                if let Some(targets) = t.map.get(&vk) {
+                    for &target in targets {
+                        send(target, up);
+                    }
+                    return true;
+                }
+                t.block.contains(&vk)
+            }
+            None if up => {
+                // released after the game lost focus: let go of what FurrVI pressed for it
+                let held: Vec<u8> = HELD.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                for t in [&tables.0, &tables.1] {
+                    if let Some(targets) = t.map.get(&vk) {
+                        for &target in targets.iter().filter(|k| held.contains(k)) {
+                            send(target, true);
+                        }
+                    }
+                }
+                false
+            }
+            None => false,
+        }
+    }
+
     unsafe extern "system" fn proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code >= 0 && ANY.load(Relaxed) {
             let kb = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
             // our own (and every other) injected key goes through untouched
             if kb.flags.0 & LLKHF_INJECTED.0 == 0 {
                 let up = wparam.0 as u32 == WM_KEYUP || wparam.0 as u32 == WM_SYSKEYUP;
-                let vk = fold(kb.vkCode as u8);
-                let tables = TABLES.read().unwrap_or_else(|e| e.into_inner());
-                match game_in_front() {
-                    Some(high) => {
-                        let t = if high { &tables.1 } else { &tables.0 };
-                        if let Some(targets) = t.map.get(&vk) {
-                            for &target in targets {
-                                send(target, up);
-                            }
-                            return LRESULT(1);
-                        }
-                        if t.block.contains(&vk) {
-                            return LRESULT(1);
-                        }
+                if handle(fold(kb.vkCode as u8), up) {
+                    return LRESULT(1);
+                }
+            }
+        }
+        unsafe { CallNextHookEx(None, code, wparam, lparam) }
+    }
+
+    /// Mouse buttons bound to an action: only buttons someone bound are touched; moves and the wheel never.
+    unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if code >= 0 && MOUSE.load(Relaxed) {
+            let ms = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+            // LLMHF_INJECTED (1): injected clicks go through untouched
+            if ms.flags & 1 == 0 {
+                if let Some((vk, up)) = super::mouse_button(wparam.0 as u32, ms.mouseData) {
+                    if handle(vk, up) {
+                        return LRESULT(1);
                     }
-                    None if up => {
-                        // released after the game lost focus: let go of what FurrVI pressed for it
-                        let held: Vec<u8> = HELD.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                        for t in [&tables.0, &tables.1] {
-                            if let Some(targets) = t.map.get(&vk) {
-                                for &target in targets.iter().filter(|k| held.contains(k)) {
-                                    send(target, true);
-                                }
-                            }
-                        }
-                    }
-                    None => {}
                 }
             }
         }
@@ -246,6 +298,10 @@ mod hook {
                     eprintln!("keybinds: the keyboard hook could not be installed");
                     return;
                 };
+                // mouse buttons as keys; the hook passes everything on while no button is bound
+                if SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), module.map(Into::into), 0).is_err() {
+                    eprintln!("keybinds: the mouse hook could not be installed (mouse-button binds won't work)");
+                }
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
             })
@@ -288,12 +344,28 @@ mod tests {
 
     #[test]
     fn unknown_or_unchanged_binds_do_nothing() {
-        let mut p = KeybindsPrefs { mid: binds(&[("dpadUp", 0x20), ("nope", 0x41), ("y", b'Y'), ("x", 1)]), high: binds(&[("dpadUp", b'U')]) };
+        let mut p = KeybindsPrefs { mid: binds(&[("dpadUp", 0x20), ("nope", 0x41), ("y", b'Y'), ("x", 3)]), high: binds(&[("dpadUp", b'U')]) };
         p.sanitize();
-        // MID has no Arrow Up action, Y on Y is no change, mouse buttons are not keys
+        // MID has no Arrow Up action, Y on Y is no change, Cancel (3) is no key
         assert!(p.mid.is_empty());
         assert_eq!(p.high.get("dpadUp"), Some(&b'U'));
         assert!(table(&p.mid, false).is_empty());
+    }
+
+    #[test]
+    fn mouse_buttons_are_keys() {
+        // shoot on the left button, aim on the right
+        let mut p = KeybindsPrefs { mid: BTreeMap::new(), high: binds(&[("rt", 0x01), ("lt", 0x02), ("ls", 0x06)]) };
+        p.sanitize();
+        assert_eq!(p.high.len(), 3);
+        let t = table(&p.high, true);
+        assert_eq!(t.map.get(&0x01), Some(&vec![b'C']));
+        assert_eq!(t.map.get(&0x02), Some(&vec![b'Z']));
+        assert_eq!(mouse_button(0x0201, 0), Some((0x01, false)));
+        assert_eq!(mouse_button(0x0205, 0), Some((0x02, true)));
+        assert_eq!(mouse_button(0x020C, 2 << 16), Some((0x06, true)));
+        assert_eq!(mouse_button(0x0200, 0), None, "a move is no button");
+        assert_eq!(mouse_button(0x020A, 120 << 16), None, "nor the wheel");
     }
 
     #[test]

@@ -202,6 +202,8 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
       return r({ root: ROOT, package: pkg, midLauncher: true, highLauncher: true, furrviDir: true });
     case "check_dependencies":
       return r([{ id: "preview", label: "Preview mode (no file checks)", path: ROOT, ok: true, requiredFor: "—" }]);
+    case "config_get":
+      return r(config);
     case "save_config":
       config = structuredClone(args?.config as AppConfig);
       return r(config);
