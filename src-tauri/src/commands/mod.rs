@@ -1049,11 +1049,30 @@ fn high_data(layout: &InstallLayout) -> Option<PathBuf> {
     Some(PathBuf::from(p.var("run")?).join("data"))
 }
 
-fn save_target(state: &AppState, target: &str) -> Result<(PathBuf, String), String> {
+/// Where an installed MID / HIGH build (setup or Download) keeps the player's data: its
+/// `Launch-FurrVI.ps1` plays from `%LOCALAPPDATA%\FurrVI\<tier>\data` directly.
+fn player_data(tier: Tier) -> Option<PathBuf> {
+    let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+    Some(base.join("FurrVI").join(crate::tierbuild::tier_name(tier)).join("data"))
+}
+
+/// The save folder of a tier: the installed build's when there is one, else the developer scripts'.
+fn tier_save_data(state: &AppState, tier: Tier) -> Option<PathBuf> {
+    let cfg = state.cfg.lock().unwrap().clone();
+    if crate::tierbuild::downloaded(&cfg, tier).is_some() {
+        return player_data(tier);
+    }
     let layout = state.layout();
+    match tier {
+        Tier::Mid => mid_seed_data(&layout),
+        Tier::High => high_data(&layout),
+    }
+}
+
+fn save_target(state: &AppState, target: &str) -> Result<(PathBuf, String), String> {
     match target {
-        "mid" => mid_seed_data(&layout).map(|d| (d, "MID".into())).ok_or_else(|| "The MID launcher's seed run was not found.".into()),
-        "high" => high_data(&layout).map(|d| (d, "HIGH".into())).ok_or_else(|| "The HIGH launcher's run folder was not found.".into()),
+        "mid" => tier_save_data(state, Tier::Mid).map(|d| (d, "MID".into())).ok_or_else(|| "No MID build is installed.".into()),
+        "high" => tier_save_data(state, Tier::High).map(|d| (d, "HIGH".into())).ok_or_else(|| "No HIGH build is installed.".into()),
         t => {
             let id = t.strip_prefix("custom:").ok_or("Unknown save target.")?;
             let cfg = state.cfg.lock().unwrap();
@@ -1138,15 +1157,25 @@ pub fn saves_restore(state: State<AppState>, backup: String, target: String) -> 
 pub fn saves_list(state: State<AppState>) -> Vec<crate::saves::SaveLocation> {
     use crate::saves::location;
     let layout = state.layout();
+    let cfg = state.cfg.lock().unwrap().clone();
     let mut v = Vec::new();
-    if let Some(d) = mid_seed_data(&layout) {
-        v.push(location("mid", "MID", "MID copies this seed save into every new run, so it is the save MID starts from. Progress made in a MID session stays in that run's folder.", &d, true));
+    // an installed MID / HIGH build (setup or Download) plays from %LOCALAPPDATA%\FurrVI\<tier>\data
+    let installed = |t: Tier| crate::tierbuild::downloaded(&cfg, t).is_some();
+    if installed(Tier::Mid) {
+        if let Some(d) = player_data(Tier::Mid) {
+            v.push(location("mid", "MID", "MID plays from this folder directly, so its progress carries over between sessions.", &d, true));
+        }
+    } else {
+        if let Some(d) = mid_seed_data(&layout) {
+            v.push(location("mid", "MID", "MID copies this seed save into every new run, so it is the save MID starts from. Progress made in a MID session stays in that run's folder.", &d, true));
+        }
+        let prefix = launcher::probe::ScriptProbe::read(&layout.mid_launcher()).ok().and_then(|p| p.run_prefix).unwrap_or_else(|| "fox-strong3-impressed-3436-sm-".into());
+        if let Some(run) = monitoring::latest_run(&layout.runs_dir(), &prefix) {
+            v.push(location("mid-latest", "Last MID session", "Your progress from the latest MID session. Copy it to MID to continue from it next time.", &run.join("data"), false));
+        }
     }
-    let prefix = launcher::probe::ScriptProbe::read(&layout.mid_launcher()).ok().and_then(|p| p.run_prefix).unwrap_or_else(|| "fox-strong3-impressed-3436-sm-".into());
-    if let Some(run) = monitoring::latest_run(&layout.runs_dir(), &prefix) {
-        v.push(location("mid-latest", "Last MID session", "Your progress from the latest MID session. Copy it to MID to continue from it next time.", &run.join("data"), false));
-    }
-    if let Some(d) = high_data(&layout) {
+    let high = if installed(Tier::High) { player_data(Tier::High) } else { high_data(&layout) };
+    if let Some(d) = high {
         v.push(location("high", "HIGH", "HIGH plays from this folder directly, so its progress carries over between sessions.", &d, true));
     }
     for b in state.cfg.lock().unwrap().custom_builds.iter() {
