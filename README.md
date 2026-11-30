@@ -22,6 +22,9 @@ cd src-tauri; cargo test   # backend unit + dry-run launch tests
 npx tauri build        # release exe + NSIS installer (src-tauri\target\release\bundle\nsis)
 ```
 
+`rust-toolchain.toml` selects stable Rust for this folder, so `cargo` works even when rustup has no
+default toolchain configured.
+
 Settings live in `%APPDATA%\com.furrvi.launcher\config.json` (versioned, `version: 1`).
 FurrVI's own launch captures go to `%APPDATA%\com.furrvi.launcher\logs\<tier>-<stamp>.log`.
 
