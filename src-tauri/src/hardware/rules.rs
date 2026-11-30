@@ -86,6 +86,13 @@ pub fn requirements(hw: &HardwareReport) -> Vec<RequirementCheck> {
             .map(|s| format!("Highest supported: {s}"))
             .unwrap_or_else(|| "Could not be detected".into()),
     );
+    // the Windows 10 edition: HIGH-Win10's host brings Shader Model 6.6 itself (D3D12 Agility SDK), while this
+    // probe sees only Windows 10's own D3D12
+    let (s, d) = if cfg!(feature = "win10") && hw.os.build.is_some_and(|b| b < 22000) && s != CheckStatus::Pass {
+        (CheckStatus::Warn, format!("{d}. Windows 10: HIGH brings Shader Model 6.6 itself (D3D12 Agility SDK); MID needs Windows 11."))
+    } else {
+        (s, d)
+    };
     out.push(req("sm66", "Shader Model 6.6", s, d));
     let (s, d) = linux_soft(
         linux,

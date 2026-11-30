@@ -715,6 +715,8 @@ export interface LauncherUpdate {
   assetUrl: string;
   size: number;
   sha256: string | null;
+  /** "Windows 10" for the Windows 10 edition of the launcher, else "" */
+  edition?: string;
 }
 
 export interface TierRelease {

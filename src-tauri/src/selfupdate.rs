@@ -16,6 +16,11 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 pub const REPO: &str = "furrVIco/furrVI-launcher";
+/// Each edition updates only from its own setup: `FurrVI_<v>_x64-setup.exe`, or `FurrVI-Win10_<v>_x64-setup.exe`
+/// for the Windows 10 edition. The same release carries both.
+pub const SETUP_PREFIX: &str = if cfg!(feature = "win10") { "furrvi-win10_" } else { "furrvi_" };
+/// The edition's name, shown in Settings → Updates ("" for the normal launcher).
+pub const EDITION: &str = if cfg!(feature = "win10") { "Windows 10" } else { "" };
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -33,6 +38,8 @@ pub struct LauncherUpdate {
     pub size: u64,
     /// The setup's SHA-256 as GitHub reports it (lowercase hex), when it does.
     pub sha256: Option<String>,
+    /// "Windows 10" for the Windows 10 edition, else empty.
+    pub edition: String,
 }
 
 fn parts(v: &str) -> Vec<u64> {
@@ -60,7 +67,7 @@ pub fn from_release_json(v: &serde_json::Value, current: &str) -> Result<Launche
         .find(|a| {
             a.get("name").and_then(|n| n.as_str()).is_some_and(|n| {
                 let n = n.to_lowercase();
-                n.ends_with("-setup.exe") && n.starts_with("furrvi_")
+                n.ends_with("-setup.exe") && n.starts_with(SETUP_PREFIX)
             })
         })
         .ok_or("The latest launcher release has no setup to download.")?;
@@ -82,6 +89,7 @@ pub fn from_release_json(v: &serde_json::Value, current: &str) -> Result<Launche
         asset_url: setup.get("browser_download_url").and_then(|x| x.as_str()).unwrap_or_default().into(),
         size: setup.get("size").and_then(|x| x.as_u64()).unwrap_or(0),
         sha256,
+        edition: EDITION.into(),
     })
 }
 
@@ -194,6 +202,9 @@ mod tests {
             "html_url": "https://github.com/furrVIco/furrVI-launcher/releases/tag/v1.0.9",
             "assets": [
                 { "name": "low-end-pc.json", "browser_download_url": "https://github.com/x/low.json", "size": 10 },
+                { "name": "FurrVI-Win10_1.0.9_x64-setup.exe", "size": 17000001,
+                  "browser_download_url": "https://github.com/furrVIco/furrVI-launcher/releases/download/v1.0.9/FurrVI-Win10_1.0.9_x64-setup.exe",
+                  "digest": "sha256:ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789" },
                 { "name": "FurrVI_1.0.9_x64-setup.exe", "size": 17000000,
                   "browser_download_url": "https://github.com/furrVIco/furrVI-launcher/releases/download/v1.0.9/FurrVI_1.0.9_x64-setup.exe",
                   "digest": "sha256:ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789" }
@@ -201,7 +212,9 @@ mod tests {
         });
         let u = from_release_json(&v, "1.0.8").unwrap();
         assert!(u.newer);
-        assert_eq!(u.asset_name, "FurrVI_1.0.9_x64-setup.exe");
+        // each edition takes only its own setup from the shared release
+        let want = if cfg!(feature = "win10") { "FurrVI-Win10_1.0.9_x64-setup.exe" } else { "FurrVI_1.0.9_x64-setup.exe" };
+        assert_eq!(u.asset_name, want);
         assert_eq!(u.sha256.as_deref(), Some("abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789"));
         assert!(!from_release_json(&v, "1.0.9").unwrap().newer);
     }

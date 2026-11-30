@@ -505,6 +505,7 @@ export function LauncherUpdatePanel({ version }: { version?: string }) {
       <div className="mb-1 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-[clamp(14px,1.5vh,16px)] font-medium text-strong">
           {tr("FurrVI launcher")}
+          {rel?.edition && <Badge tone="cyan">{tr(rel.edition)}</Badge>}
           {rel && (rel.newer ? <Badge tone="brand">{tr("Update available")}</Badge> : <Badge tone="ok">{tr("Up to date")}</Badge>)}
         </div>
         <Button size="sm" variant="secondary" onClick={() => void check()} loading={checking}>

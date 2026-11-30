@@ -22,7 +22,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 pub const REPO_MID: &str = "furrVIco/furrVI-mid";
-pub const REPO_HIGH: &str = "furrVIco/furrVI-high";
+/// The Windows 10 edition takes HIGH's Agility SDK build (Shader Model 6.6 on Windows 10).
+pub const REPO_HIGH: &str = if cfg!(feature = "win10") { "furrVIco/furrVI-high-win10" } else { "furrVIco/furrVI-high" };
 /// The script every build ships at its top level.
 pub const LAUNCH_SCRIPT: &str = "Launch-FurrVI.ps1";
 /// What the launcher writes into a build it installed.
