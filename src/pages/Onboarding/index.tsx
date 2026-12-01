@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowRight, Cpu, FolderOpen, GitBranch, MonitorCog } fro
 import type { HardwareSummary, InstallCheck, Tier } from "@/types/api";
 import { api, pickFolder } from "@/services/api";
 import { useApp } from "@/stores/app";
+import { ShaderModelRow } from "@/components/ShaderModelRow";
 import { LogoMark, Wordmark } from "@/components/layout/brand";
 import { GlassWindowControls, LOGO_CORNER, WINDOW_CORNER } from "@/components/layout/TitleBar";
 import { Button } from "@/components/ui/button";
@@ -487,7 +488,7 @@ export function HardwareOverview({ hw, scanning, requirementsOnly }: { hw: Hardw
         <KV k="Name" v={g?.name ?? "Unknown"} />
         <KV k="Dedicated VRAM" v={gbFromMb(g?.dedicatedVramMb)} />
         <KV k="RTX" v={g ? (g.isRtx ? `Yes${g.rtxGeneration ? ` (${g.rtxGeneration} series)` : ""}` : "No") : "Unknown"} />
-        <KV k="Shader model" v={g?.highestShaderModel ?? "Unknown"} />
+        <ShaderModelRow hw={hw} />
         <KV k="Resizable BAR" v={g?.resizableBar === "enabled" ? "On" : g?.resizableBar === "not-reported" ? "Not reported" : "Unknown"} tone={g?.resizableBar === "enabled" ? "ok" : "muted"} />
       </Panel>
       <Panel>

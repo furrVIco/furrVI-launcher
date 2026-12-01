@@ -158,6 +158,7 @@ export interface GpuInfo {
   d3d12: boolean | null;
   highestShaderModel: string | null;
   shaderModel66: boolean | null;
+  shaderModelFromAgility?: boolean;
   meshShaders: boolean | null;
   resizableBar: RebarStatus;
   driverVersion: string | null;

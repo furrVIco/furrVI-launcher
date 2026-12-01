@@ -86,10 +86,11 @@ pub fn requirements(hw: &HardwareReport) -> Vec<RequirementCheck> {
             .map(|s| format!("Highest supported: {s}"))
             .unwrap_or_else(|| "Could not be detected".into()),
     );
-    // the Windows 10 edition: HIGH-Win10's host brings Shader Model 6.6 itself (D3D12 Agility SDK), while this
-    // probe sees only Windows 10's own D3D12
-    let (s, d) = if cfg!(feature = "win10") && hw.os.build.is_some_and(|b| b < 22000) && s != CheckStatus::Pass {
-        (CheckStatus::Warn, format!("{d}. Windows 10: HIGH brings Shader Model 6.6 itself (D3D12 Agility SDK); MID needs Windows 11."))
+    let (s, d) = if gpu.is_some_and(|g| g.shader_model_from_agility) {
+        (s, format!("{d} with the HIGH D3D12 Agility SDK. MID needs Windows 11."))
+    } else if hw.os.high_uses_agility() {
+        let status = if s == CheckStatus::Pass { s } else { CheckStatus::Warn };
+        (status, format!("{d} with Windows Direct3D 12. HIGH uses the D3D12 Agility SDK. MID needs Windows 11."))
     } else {
         (s, d)
     };
@@ -312,6 +313,29 @@ pub mod tests {
     use super::*;
     use crate::hardware::*;
 
+    #[cfg(feature = "win10")]
+    #[test]
+    fn windows_10_shader_check_prefers_the_agility_result() {
+        let mut hw = dev_pc();
+        hw.os.build = Some(19045);
+        let gpu = hw.gpu.as_mut().unwrap();
+        gpu.highest_shader_model = Some("6.5".into());
+        gpu.shader_model_6_6 = Some(false);
+
+        let check = |hw: &HardwareReport| requirements(hw).into_iter().find(|c| c.id == "sm66").unwrap();
+        let fallback = check(&hw);
+        assert_eq!(fallback.status, CheckStatus::Warn);
+        assert!(fallback.detail.starts_with("Highest supported: 6.5 with Windows Direct3D 12"));
+
+        let gpu = hw.gpu.as_mut().unwrap();
+        gpu.highest_shader_model = Some("6.9".into());
+        gpu.shader_model_6_6 = Some(true);
+        gpu.shader_model_from_agility = true;
+        let agility = check(&hw);
+        assert_eq!(agility.status, CheckStatus::Pass);
+        assert!(agility.detail.starts_with("Highest supported: 6.9 with the HIGH D3D12 Agility SDK"));
+    }
+
     /// The Linux player's screen (RTX 3070 Ti under Wine): Wine's D3D12 said no, which must not read as
     /// "not met" or block anything, and Smooth Motion (Windows driver profiles) is not offered.
     #[test]
@@ -353,6 +377,7 @@ pub mod tests {
                 d3d12: Some(true),
                 highest_shader_model: Some("6.8".into()),
                 shader_model_6_6: Some(true),
+                shader_model_from_agility: false,
                 mesh_shaders: Some(true),
                 resizable_bar: rebar,
                 driver_version: None,
