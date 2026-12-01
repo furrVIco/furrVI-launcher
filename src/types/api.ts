@@ -588,6 +588,8 @@ export interface ShaderJob {
   phase: "shaders" | "pipelines";
   pipelines: number;
   pipelinesTotal: number;
+  /** what the NVIDIA shader cache size check found and did */
+  driver: string | null;
   startedAt: string;
 }
 export interface ShaderMarker {

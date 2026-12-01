@@ -37,6 +37,52 @@ pub const SM_ENABLE: u32 = 0xB0D3_84C0;
 pub const SM_APIS_ALL: u32 = 7;
 pub const SM_APIS: u32 = 0xB0CC_0875;
 pub const SM_DEBUG_BARS: u32 = 2_954_595_074;
+/// "Shader disk cache maximum size" (NVIDIA Control Panel: Shader Cache Size), in MB; 0xFFFFFFFF is Unlimited.
+pub const SHADER_CACHE_SIZE: u32 = 0x00AC_8497;
+pub const SHADER_CACHE_UNLIMITED: u32 = 0xFFFF_FFFF;
+
+/// The driver's shader disk cache limit as the global settings have it.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShaderCacheSize {
+    /// MB, or 0xFFFFFFFF for Unlimited; None when the driver didn't say.
+    pub mb: Option<u32>,
+    /// The driver's own default (not a value set in the Control Panel or by FurrVI).
+    pub is_default: bool,
+}
+
+/// Below this the driver drops pipelines warmed earlier to make room (its default is a few GB).
+pub const SHADER_CACHE_ENOUGH_MB: u32 = 10 * 1024;
+
+/// Part of pre-compiling: an NVIDIA driver whose shader disk cache is limited to less than 10 GB (or off) is
+/// set to Unlimited, so the warmed pipelines stay. Says what it found and did, in one line.
+pub fn ensure_shader_cache() -> String {
+    let now = match shader_cache_size() {
+        Ok(s) => s,
+        Err(e) if e.contains("nvapi64.dll") || e.contains("NVAPI") => return "Driver shader cache: no NVIDIA driver, left as it is.".into(),
+        Err(e) => return format!("Driver shader cache: not checked ({e})."),
+    };
+    let fine = |mb: u32| mb == SHADER_CACHE_UNLIMITED || mb >= SHADER_CACHE_ENOUGH_MB;
+    match now.mb {
+        Some(mb) if fine(mb) => format!("Driver shader cache: {} already.", if mb == SHADER_CACHE_UNLIMITED { "Unlimited".to_string() } else { format!("{} GB", mb / 1024) }),
+        _ => match set_shader_cache_size(SHADER_CACHE_UNLIMITED) {
+            Ok(()) => format!(
+                "Driver shader cache: raised to Unlimited (was {}).",
+                match now.mb { Some(0) => "off".to_string(), Some(mb) => format!("{mb} MB"), None => "the driver default".to_string() }
+            ),
+            Err(e) => format!("Driver shader cache: could not raise it to Unlimited ({e}). Set NVIDIA Control Panel → Shader Cache Size → Unlimited."),
+        },
+    }
+}
+
+#[cfg(not(windows))]
+pub fn shader_cache_size() -> Result<ShaderCacheSize, String> {
+    Err("NVIDIA driver settings are available on Windows only.".into())
+}
+#[cfg(not(windows))]
+pub fn set_shader_cache_size(_mb: u32) -> Result<(), String> {
+    Err("NVIDIA driver settings are available on Windows only.".into())
+}
 
 #[cfg(windows)]
 mod windows_drs {
@@ -59,6 +105,9 @@ mod windows_drs {
     type EnumIds = unsafe extern "C" fn(*mut u32, *mut u32) -> NvStatus;
     type GetName = unsafe extern "C" fn(u32, *mut u16) -> NvStatus;
     type EnumSettings = unsafe extern "C" fn(Handle, Handle, u32, *mut u32, *mut SettingV1) -> NvStatus;
+    type GetBaseProfile = unsafe extern "C" fn(Handle, *mut Handle) -> NvStatus;
+    type SetSetting = unsafe extern "C" fn(Handle, Handle, *mut SettingV1) -> NvStatus;
+    type SaveSettings = unsafe extern "C" fn(Handle) -> NvStatus;
 
     #[repr(C)]
     struct ApplicationV4 {
@@ -288,6 +337,49 @@ mod windows_drs {
         }
     }
 
+    /// The shader disk cache limit in the base profile (where the Control Panel's global settings go).
+    pub fn shader_cache_size() -> Result<super::ShaderCacheSize, String> {
+        unsafe {
+            let (guard, query, _init, _create, _load, _find, _info, get) = start()?;
+            let base_fn: GetBaseProfile = function(query, 0xDA84_66A0)?;
+            let mut base = ptr::null_mut();
+            let st = base_fn(guard.session, &mut base);
+            if st != 0 { return Err(format!("Could not open the NVIDIA global profile ({st}).")); }
+            let mut value: SettingV1 = std::mem::zeroed();
+            value.version = version::<SettingV1>(1);
+            let st = get(guard.session, base, super::SHADER_CACHE_SIZE, &mut value);
+            // -160 (SETTING_NOT_FOUND): never set anywhere, the driver's default applies
+            if st == -160 { return Ok(super::ShaderCacheSize { mb: None, is_default: true }); }
+            if st != 0 { return Err(format!("Could not read the shader cache size ({st}).")); }
+            Ok(super::ShaderCacheSize { mb: Some(value.current.dword), is_default: value.is_current_predefined != 0 })
+        }
+    }
+
+    /// Sets the shader disk cache limit in the base profile and saves it (needs administrator rights).
+    pub fn set_shader_cache_size(mb: u32) -> Result<(), String> {
+        unsafe {
+            let (guard, query, ..) = start()?;
+            let base_fn: GetBaseProfile = function(query, 0xDA84_66A0)?;
+            let set: SetSetting = function(query, 0x577D_D202)?;
+            let save: SaveSettings = function(query, 0xFCBC_7E14)?;
+            let mut base = ptr::null_mut();
+            let st = base_fn(guard.session, &mut base);
+            if st != 0 { return Err(format!("Could not open the NVIDIA global profile ({st}).")); }
+            let mut value: SettingV1 = std::mem::zeroed();
+            value.version = version::<SettingV1>(1);
+            value.setting_id = super::SHADER_CACHE_SIZE;
+            value.setting_type = 0;
+            value.current.dword = mb;
+            let st = set(guard.session, base, &mut value);
+            if st != 0 { return Err(format!("The NVIDIA driver refused the shader cache size ({st}).")); }
+            let st = save(guard.session);
+            if st != 0 {
+                return Err(if st == -137 { "Saving NVIDIA settings needs administrator rights.".into() } else { format!("Could not save the NVIDIA settings ({st}).") });
+            }
+            Ok(())
+        }
+    }
+
     pub fn inspect_profiles() -> Vec<SmoothMotionProfile> {
         unsafe {
             match start() {
@@ -306,11 +398,17 @@ mod windows_drs {
 }
 
 #[cfg(windows)]
-pub use windows_drs::{available_settings, inspect_profiles};
+pub use windows_drs::{available_settings, inspect_profiles, set_shader_cache_size, shader_cache_size};
 
 #[cfg(all(test, windows))]
 mod tests {
     /// Lists the driver's settings: `cargo test --lib live_list_settings -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_shader_cache_size() {
+        eprintln!("{:?}", super::shader_cache_size());
+    }
+
     #[test]
     #[ignore]
     fn live_list_settings() {

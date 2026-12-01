@@ -101,7 +101,7 @@ export async function precompileOnly(key: string, label: string) {
       if (job) continue;
       return;
     }
-    toast({ kind: job.step === "done" ? "ok" : job.step === "stopped" ? "info" : "error", title: tr("{0}: shaders", label), body: tr(job.message) });
+    toast({ kind: job.step === "done" ? "ok" : job.step === "stopped" ? "info" : "error", title: tr("{0}: shaders", label), body: [tr(job.message), job.driver ? tr(job.driver) : ""].filter(Boolean).join("\n") });
     return;
   }
 }

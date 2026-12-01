@@ -69,7 +69,7 @@ export function ShaderPrecompile() {
       <PanelTitle
         icon={<Cpu className="h-4 w-4" />}
         title={tr("Pre-compile shaders")}
-        hint={tr("Translates every shader of the game ahead of time, then warms the GPU pipelines your earlier starts used, so starts and new areas don't stutter while they compile. Once per build version: a few minutes, about 1 GB of disk. Run it again after playing to warm the new pipelines.")}
+        hint={tr("One button for all three: translates every shader of the game, warms the GPU pipelines your earlier starts used, and makes sure the NVIDIA driver's shader cache is big enough (Unlimited) to keep them. Then starts and new areas don't stutter. Once per build version: a few minutes, about 1 GB of disk. Run it again after playing to warm the new pipelines.")}
       />
       {targets === null ? (
         <div className="flex items-center gap-2 text-sm text-muted">
@@ -101,6 +101,7 @@ export function ShaderPrecompile() {
                       {t.supported && !isRunning && t.current && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-ok" aria-label={tr("Up to date")} />}
                     </div>
                     <div className={cn("mt-0.5 text-xs", !t.supported ? "text-muted" : job?.step === "failed" ? "text-bad" : t.last && !t.current && !isRunning ? "text-warn" : "text-muted")}>{status}</div>
+                    {job?.driver && <div className="mt-0.5 text-xs text-muted">{tr(job.driver)}</div>}
                   </div>
                   {isRunning ? (
                     <Button size="sm" variant="ghost" onClick={() => void stop(t)}>

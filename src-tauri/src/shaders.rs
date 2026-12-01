@@ -41,6 +41,8 @@ pub struct JobState {
     /// Pipelines warmed so far, and how many this run makes.
     pub pipelines: u64,
     pub pipelines_total: u64,
+    /// What the driver shader cache check found and did (NVIDIA), one line.
+    pub driver: Option<String>,
     pub started_at: String,
     #[serde(skip)]
     pub pid: Option<u32>,
@@ -241,6 +243,7 @@ pub fn start(req: Request, key: &str, config_dir: &Path, log: PathBuf) -> Result
         phase: "shaders".into(),
         pipelines: 0,
         pipelines_total: 0,
+        driver: None,
         started_at: chrono::Local::now().to_rfc3339(),
         pid: Some(child.id()),
     }));

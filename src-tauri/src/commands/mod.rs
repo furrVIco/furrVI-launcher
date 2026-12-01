@@ -1529,7 +1529,10 @@ pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<
     let safe: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
     let log = state.logs_dir.join(format!("shaders-{safe}-{}.log", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     let job = crate::shaders::start(req, &key, &state.config_dir, log)?;
-    state.shader_jobs.lock().unwrap().insert(key, job);
+    state.shader_jobs.lock().unwrap().insert(key, job.clone());
+    // the third part of the one button: the driver keeps what is warmed (beside the run; a few ms)
+    let driver = tauri::async_runtime::spawn_blocking(crate::nvidia_drs::ensure_shader_cache).await.unwrap_or_else(|e| format!("Driver shader cache: not checked ({e})."));
+    job.lock().unwrap().driver = Some(driver);
     Ok(())
 }
 
