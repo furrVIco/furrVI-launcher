@@ -405,6 +405,14 @@ mod tests {
     /// Lists the driver's settings: `cargo test --lib live_list_settings -- --ignored --nocapture`.
     #[test]
     #[ignore]
+    fn live_smooth_motion_profiles() {
+        for p in super::inspect_profiles() {
+            eprintln!("{} {} state={} profile={:?} sm={:?} dx12={:?} bars_off={:?}", p.tier, p.executable, p.state, p.profile_name, p.smooth_motion_enabled, p.dx12_allowed, p.debug_bars_disabled);
+        }
+    }
+
+    #[test]
+    #[ignore]
     fn live_shader_cache_size() {
         eprintln!("{:?}", super::shader_cache_size());
     }
