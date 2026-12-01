@@ -190,7 +190,7 @@ function ToolsSection({ tier }: { tier: Tier }) {
         confirmLabel={tr("Reset")}
         onConfirm={() => {
           update((c) => {
-            c.graphics = structuredClone(DEFAULT_GRAPHICS);
+            c.graphics = { ...structuredClone(DEFAULT_GRAPHICS), custom: structuredClone(DEFAULT_GRAPHICS.mid) };
             c.hardwareOverrides = { mode: "auto", textureRoomPercentMid: null, textureRoomPercentHigh: null, ccd: null, laneCore: null, rebarWindows: null, cardStepsMb: null, assumeRtx: null };
             c.trainer = { fpsCounter: true, enabled: true, onStart: { enabled: false, delaySecs: 60, god: false, neverWanted: false, clearWeather: false, hour: null } };
           });

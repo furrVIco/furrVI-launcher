@@ -38,7 +38,9 @@ export function Graphics() {
   const go = useApp((s) => s.go);
   const detectedAt = useApp((s) => s.hardware?.report.detectedAt ?? null);
   const selected = useApp((s) => s.config!.selectedTier);
-  const [tier, setTier] = useState<Tier>(selected);
+  // Custom builds have their own graphics settings (keybinds stay per tier)
+  const [sel, setSel] = useState<Tier | "custom">(selected);
+  const tier: Tier = sel === "custom" ? "mid" : sel;
   const tab = screen === "hardware" || screen === "keybinds" ? screen : "graphics";
   const update = useApp((s) => s.update);
   const caps = useApp((s) => s.hardware?.capabilities ?? null);
@@ -57,6 +59,8 @@ export function Graphics() {
             ? detectedAt
               ? tr("Your PC, detected {0} from Windows.", timeAgo(detectedAt))
               : tr("Your PC, as Windows reports it.")
+            : sel === "custom"
+            ? tr("What every custom build takes: resolution, window, FSR, console, Smooth Motion and the game's own graphics options.")
             : tr("What the {0} launcher takes. Each tier keeps its own settings.", tierLabel(tier))
         }
         right={
@@ -66,30 +70,32 @@ export function Graphics() {
             {tab !== "hardware" && (
               <>
                 <span aria-hidden className="mx-1 h-8 w-px bg-white/15" />
-                <TierSwitch value={tier} onChange={setTier} highLocked={highLocked} />
-                {tab === "graphics" && <GraphicsPresets tier={tier} />}
-                <Button onClick={() => (tab === "keybinds" ? resetKeybinds(tier) : update((c) => void (c.graphics[tier] = structuredClone(DEFAULT_GRAPHICS[tier]))))}>
+                <TierSwitch<Tier | "custom"> value={tab === "keybinds" ? tier : sel} onChange={setSel} highLocked={highLocked} withCustom={tab === "graphics"} />
+                {tab === "graphics" && sel !== "custom" && <GraphicsPresets tier={tier} />}
+                <Button onClick={() => (tab === "keybinds" ? resetKeybinds(tier) : update((c) => void (c.graphics[sel] = structuredClone(DEFAULT_GRAPHICS[tier]))))}>
                   <RotateCcw className="h-4 w-4" />{" "}{tr("Defaults")}</Button>
               </>
             )}
           </>
         }
       />
-      {tab === "hardware" ? <HardwareSection /> : tab === "keybinds" ? <KeybindsSection tier={tier} /> : <GraphicsSection tier={tier} />}
+      {tab === "hardware" ? <HardwareSection /> : tab === "keybinds" ? <KeybindsSection tier={tier} /> : <GraphicsSection tier={sel} />}
     </div>
   );
 }
 
-function GraphicsSection({ tier }: { tier: Tier }) {
+function GraphicsSection({ tier: which }: { tier: Tier | "custom" }) {
+  const custom = which === "custom";
+  const tier: Tier = custom ? "mid" : which;
   const [nvpiPath, setNvpiPath] = useState<string | null>(null);
   const config = useApp((s) => s.config)!;
   const caps = useApp((s) => s.hardware?.capabilities ?? null);
   const update = useApp((s) => s.update);
   const toast = useApp((s) => s.toast);
   const { plan } = useLaunchPlan(tier);
-  const g = config.graphics[tier];
-  const set = <K extends keyof GraphicsSettings>(k: K, v: GraphicsSettings[K]) => update((c) => void (c.graphics[tier][k] = v));
-  const app = (key: string) => plan?.settings.find((s) => s.key === key);
+  const g = config.graphics[which] ?? DEFAULT_GRAPHICS.mid;
+  const set = <K extends keyof GraphicsSettings>(k: K, v: GraphicsSettings[K]) => update((c) => void ((c.graphics[which] ??= structuredClone(DEFAULT_GRAPHICS.mid))[k] = v));
+  const app = (key: string) => (custom ? undefined : plan?.settings.find((s) => s.key === key));
   const highLocked = !!caps && !caps.highAllowed;
   const sm = smoothMotionAvailable(caps);
   useEffect(() => {
@@ -121,7 +127,6 @@ function GraphicsSection({ tier }: { tier: Tier }) {
     <SettingRow
       icon={<MonitorCog />}
       title={tr("Window")}
-      tags={tier === "mid" ? <Badge tone="cyan" className="normal-case tracking-normal">{tr("Custom builds only")}</Badge> : undefined}
       tip={hint}
       app={app("windowMode")}
       control={
@@ -143,7 +148,6 @@ function GraphicsSection({ tier }: { tier: Tier }) {
     <SettingRow
       icon={<Monitor />}
       title={tr("Resolution")}
-      tags={tier === "mid" ? <Badge tone="cyan" className="normal-case tracking-normal">{tr("Custom builds too")}</Badge> : undefined}
       tip={hint}
       app={app("resolution")}
       control={
@@ -167,7 +171,6 @@ function GraphicsSection({ tier }: { tier: Tier }) {
       tags={
         <>
           {g.console === "series-x" && <Badge tone="brand" className="normal-case tracking-normal">{tr("Experimental")}</Badge>}
-          {tier === "mid" && <Badge tone="cyan" className="normal-case tracking-normal">{tr("Custom builds too")}</Badge>}
         </>
       }
       tip={SERIES_X_WARNING}
@@ -215,6 +218,48 @@ function GraphicsSection({ tier }: { tier: Tier }) {
     </SettingRow>
   );
 
+  const fsrRows = (
+    <>
+      <SettingRow
+        icon={<Zap />}
+        title={tr("FSR quality")}
+        tip="The game's own FSR upscaler level (fsrQuality 0–4), written into settings.xml. 2 is the value MID has always used."
+        app={app("fsrQuality")}
+        control={<Select label={tr("FSR quality")} value={String(g.fsrQuality)} onChange={(v) => set("fsrQuality", Number(v))} options={FSR_LEVELS} />}
+      />
+      <SettingRow
+        icon={<ScanSearch />}
+        title={tr("FSR sharpening")}
+        tip="The game's fsrSharpen value. Default 0.45."
+        app={app("fsrSharpen")}
+        control={
+          <div className="w-[230px]">
+            <Slider label={tr("FSR sharpening")} min={0} max={1} step={0.05} value={g.fsrSharpen} onChange={(v) => set("fsrSharpen", Math.round(v * 100) / 100)} format={(v) => v.toFixed(2)} />
+          </div>
+        }
+      />
+    </>
+  );
+
+  // Custom builds (VIctory forks built on this PC): what their launch script takes, Smooth Motion for
+  // furrvi-custom.exe, and the game's own graphics options.
+  if (custom) {
+    return (
+      <div className="@container">
+        <div className="grid items-start gap-[clamp(16px,1.8vh,24px)] @min-[1000px]:grid-cols-2">
+          <Panel>
+            {resolutionRow("Output resolution, written into each custom build's settings.xml for each run.")}
+            {windowRow("Windowed, Borderless (a frameless window over the whole screen) or Fullscreen (the screen switches to the game's resolution while it is in front). Needs a build FurrVI built (its window fix).")}
+            {fsrRows}
+            {consoleRow}
+          </Panel>
+          <Panel>{smoothMotionRow}</Panel>
+        </div>
+        <BuildSettings tier="custom" />
+      </div>
+    );
+  }
+
   return (
     <div className="@container">
       {tier === "high" && highLocked && <Callout tone="bad" className="mb-4">{tr("HIGH needs a supported NVIDIA RTX GPU. You can edit these settings, but HIGH will not launch on this PC.")}</Callout>}
@@ -225,11 +270,9 @@ function GraphicsSection({ tier }: { tier: Tier }) {
           {tier === "mid" ? (
             <Panel>
               {resolutionRow("Output resolution, written into the game's settings.xml for each run.")}
-              {windowRow("Custom builds: Windowed, Borderless (a frameless window over the whole screen) or Fullscreen (the screen switches to the game's resolution while it is in front). The MID build always opens in a window.")}
               <SettingRow
                 icon={<Zap />}
                 title={tr("FSR quality")}
-                tags={<Badge tone="cyan" className="normal-case tracking-normal">{tr("Custom builds too")}</Badge>}
                 tip="The game's own FSR upscaler level (fsrQuality 0–4), written into settings.xml. 2 is the value MID has always used."
                 app={app("fsrQuality")}
                 control={<Select label={tr("FSR quality")} value={String(g.fsrQuality)} onChange={(v) => set("fsrQuality", Number(v))} options={FSR_LEVELS} />}
@@ -237,7 +280,6 @@ function GraphicsSection({ tier }: { tier: Tier }) {
               <SettingRow
                 icon={<ScanSearch />}
                 title={tr("FSR sharpening")}
-                tags={<Badge tone="cyan" className="normal-case tracking-normal">{tr("Custom builds too")}</Badge>}
                 tip="The game's fsrSharpen value. Default 0.45."
                 app={app("fsrSharpen")}
                 control={

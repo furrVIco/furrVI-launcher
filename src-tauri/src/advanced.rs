@@ -46,6 +46,8 @@ pub struct AdvancedSettings {
 pub struct AdvancedConfigs {
     pub mid: AdvancedSettings,
     pub high: AdvancedSettings,
+    /// Custom builds: the game's settings.xml values only (their host switches are each build's own, in its gear).
+    pub custom: AdvancedSettings,
 }
 
 impl AdvancedConfigs {
@@ -59,6 +61,8 @@ impl AdvancedConfigs {
     pub fn sanitize(&mut self) {
         self.mid.sanitize();
         self.high.sanitize();
+        self.custom.sanitize();
+        self.custom.env.clear();
     }
 }
 

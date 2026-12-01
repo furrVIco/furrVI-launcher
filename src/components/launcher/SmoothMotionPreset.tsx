@@ -11,6 +11,7 @@ import { tr } from "@/lib/i18n";
 const TIERS: [string, string][] = [
   ["furrvi-mid.exe", "MID"],
   ["furrvi-high.exe", "HIGH"],
+  ["furrvi-custom.exe", "Custom builds"],
 ];
 
 const err = (e: unknown) => String(e instanceof Error ? e.message : e);

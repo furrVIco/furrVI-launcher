@@ -424,7 +424,7 @@ pub struct LaunchInput<'a> {
 
 /// The PowerShell arguments for `Launch-Custom.ps1`; graphics come from the MID settings.
 pub fn launch_args(i: &LaunchInput, exe: &Path, script: &Path) -> Vec<String> {
-    let g = &i.cfg.graphics.mid;
+    let g = &i.cfg.graphics.custom;
     let fps_overlay = i.layout.gta_root.join(r"cool_fox-release\strong3\displayed-fps-overlay\Start-DisplayedFpsOverlay.ps1");
     let mut a: Vec<String> = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"].map(String::from).to_vec();
     a.push(script.display().to_string());
@@ -454,7 +454,15 @@ pub fn launch_args(i: &LaunchInput, exe: &Path, script: &Path) -> Vec<String> {
     kv("FpsCounter", if i.cfg.trainer.fps_counter { "On" } else { "Off" }.into());
     kv("Trainer", if i.cfg.trainer.enabled { "On" } else { "Off" }.into());
     kv("EnvFile", env_file(i.build).display().to_string());
+    if !i.cfg.advanced.custom.game.is_empty() {
+        kv("SettingsFile", custom_settings_file(i.script_dir).display().to_string());
+    }
     a
+}
+
+/// The Graphics page's Custom game settings (settings.xml values), written by `prepare` for the script.
+pub fn custom_settings_file(script_dir: &Path) -> PathBuf {
+    script_dir.join("furrvi-settings-custom.json")
 }
 
 /// The build's gear settings as `VAR=value` lines, next to its data folder.
@@ -468,6 +476,10 @@ pub fn prepare(i: &LaunchInput) -> Result<(PathBuf, Vec<String>), String> {
     std::fs::create_dir_all(i.script_dir).map_err(|e| e.to_string())?;
     let script = i.script_dir.join("Launch-Custom.ps1");
     std::fs::write(&script, LAUNCH_SCRIPT).map_err(|e| e.to_string())?;
+    let mut game = i.cfg.advanced.custom.clone();
+    game.sanitize();
+    game.env.clear();
+    std::fs::write(custom_settings_file(i.script_dir), serde_json::to_vec_pretty(&game).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     let args = launch_args(i, &exe, &script);
     let env = env_file(i.build);
     if let Some(p) = env.parent() {
@@ -515,7 +527,7 @@ mod tests {
     fn launch_args_carry_mid_graphics() {
         let t = tempfile::tempdir().unwrap();
         let mut cfg = AppConfig::default();
-        cfg.graphics.mid.fsr_quality = 3;
+        cfg.graphics.custom.fsr_quality = 3;
         cfg.trainer.fps_counter = false;
         let layout = crate::paths::InstallLayout::from_root(t.path());
         let b = CustomBuild { id: "x".into(), name: "x".into(), url: "https://github.com/a/b".into(), dir: t.path().join("b").display().to_string(), added_at: String::new(), branch: None, settings: Default::default() };

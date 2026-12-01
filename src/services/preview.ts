@@ -30,6 +30,7 @@ export const PREVIEW_CONFIG: AppConfig = {
   graphics: {
     mid,
     high: { ...mid, upscaler: "dlss-quality", ambientMode: "Estimate", ambientFloor: 0.42 },
+    custom: mid,
   },
   hardwareOverrides: {
     mode: "auto",

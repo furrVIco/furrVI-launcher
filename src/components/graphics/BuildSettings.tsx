@@ -31,30 +31,34 @@ import { tr } from "@/lib/i18n";
  * Tickboxes for on / off, dropdowns for the known values, sliders with a number box for counts. Only what was
  * changed goes to the build at launch (-SettingsFile).
  */
-export function BuildSettings({ tier }: { tier: Tier }) {
+export function BuildSettings({ tier }: { tier: Tier | "custom" }) {
   const adv = useApp((s) => s.config!.advanced?.[tier]);
   const update = useApp((s) => s.update);
-  const { plan } = useLaunchPlan(tier);
+  const { plan } = useLaunchPlan(tier === "custom" ? "mid" : tier);
   const [open, setOpen] = useState<Record<string, boolean>>({ detail: true });
-  const items = itemsFor(tier);
+  // custom builds: the game's own settings.xml options (their host switches are in each build's gear)
+  const items = tier === "custom" ? itemsFor("mid").filter((i) => i.target === "game") : itemsFor(tier);
   const changed = items.filter((i) => isChanged(adv, i)).length;
-  const old = plan?.checks.find((c) => c.id === "advanced-settings" && !c.ok);
+  const old = tier === "custom" ? undefined : plan?.checks.find((c) => c.id === "advanced-settings" && !c.ok);
+  const label = tier === "custom" ? "custom builds" : tierLabel(tier);
 
   const edit = (fn: (a: AdvancedSettings) => void) =>
     update((c) => {
       c.advanced ??= { mid: emptyAdvanced(), high: emptyAdvanced() };
-      c.advanced[tier] ??= emptyAdvanced();
-      c.advanced[tier].game ??= {};
-      c.advanced[tier].env ??= {};
-      fn(c.advanced[tier]);
+      const a = (c.advanced[tier] ??= emptyAdvanced());
+      a.game ??= {};
+      a.env ??= {};
+      fn(a);
     });
 
   return (
     <Panel className="mt-[clamp(16px,1.8vh,24px)]">
       <PanelTitle
         icon={<Settings2 className="h-4 w-4" />}
-        title={tr("Game and host settings")}
-        hint={tr("Passed to {0} at each launch. Only what you change is sent; everything else keeps the build's default.", tierLabel(tier))}
+        title={tier === "custom" ? tr("Game settings") : tr("Game and host settings")}
+        hint={tier === "custom"
+          ? tr("The game's own graphics options, written into each custom build's settings.xml at launch. Only what you change is sent. Host switches are per build, in its gear.")
+          : tr("Passed to {0} at each launch. Only what you change is sent; everything else keeps the build's default.", label)}
         right={
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-2xs text-muted">{tr("Preset")}</span>
@@ -70,7 +74,7 @@ export function BuildSettings({ tier }: { tier: Tier }) {
           </div>
         }
       />
-      {old && <Callout className="mb-3">{tr("Your {0} build is older than these settings: they apply once it is updated (Settings → Updates).", tierLabel(tier))}</Callout>}
+      {old && <Callout className="mb-3">{tr("Your {0} build is older than these settings: they apply once it is updated (Settings → Updates).", label)}</Callout>}
       <div className="grid items-start gap-x-8 @min-[1000px]:grid-cols-2">
         {GROUPS.map((g) => {
           const list = items.filter((i) => i.group === g.id);

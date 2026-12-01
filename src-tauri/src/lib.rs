@@ -129,6 +129,7 @@ pub fn run() {
             commands::custom_rebuild,
             commands::custom_tools,
             commands::shader_targets,
+            commands::shader_jobs,
             commands::config_get,
             commands::shader_start,
             commands::shader_stop,

@@ -21,7 +21,7 @@ pub struct SmoothMotionProfile {
 
 #[cfg(not(windows))]
 pub fn inspect_profiles() -> Vec<SmoothMotionProfile> {
-    [("mid", "furrvi-mid.exe"), ("high", "furrvi-high.exe")]
+    [("mid", "furrvi-mid.exe"), ("high", "furrvi-high.exe"), ("custom", "furrvi-custom.exe")]
         .into_iter()
         .map(|(tier, executable)| SmoothMotionProfile {
             tier: tier.into(), executable: executable.into(), profile_name: None,
@@ -385,9 +385,9 @@ mod windows_drs {
             match start() {
                 Ok((guard, query, _init, _create, _load, find, info, get)) => {
                     let session = guard.session;
-                    [inspect_one(session, find, info, get, query, "mid", "furrvi-mid.exe"), inspect_one(session, find, info, get, query, "high", "furrvi-high.exe")].into_iter().collect()
+                    [inspect_one(session, find, info, get, query, "mid", "furrvi-mid.exe"), inspect_one(session, find, info, get, query, "high", "furrvi-high.exe"), inspect_one(session, find, info, get, query, "custom", "furrvi-custom.exe")].into_iter().collect()
                 }
-                Err(error) => ["mid", "high"].into_iter().map(|tier| SmoothMotionProfile {
+                Err(error) => ["mid", "high", "custom"].into_iter().map(|tier| SmoothMotionProfile {
                     tier: tier.into(), executable: format!("furrvi-{tier}.exe"), profile_name: None,
                     state: "unavailable".into(), smooth_motion_enabled: None, dx12_allowed: None,
                     debug_bars_disabled: None, note: error.clone(), diagnostics: vec![format!("NVAPI initialization/session error: {error}")],

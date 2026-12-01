@@ -298,11 +298,13 @@ impl GraphicsSettings {
 pub struct GraphicsConfigs {
     pub mid: GraphicsSettings,
     pub high: GraphicsSettings,
+    /// Custom builds (2026-12-01; before, they took MID's): resolution, window, FSR, console.
+    pub custom: GraphicsSettings,
 }
 
 impl Default for GraphicsConfigs {
     fn default() -> Self {
-        Self { mid: GraphicsSettings::mid_default(), high: GraphicsSettings::high_default() }
+        Self { mid: GraphicsSettings::mid_default(), high: GraphicsSettings::high_default(), custom: GraphicsSettings::mid_default() }
     }
 }
 

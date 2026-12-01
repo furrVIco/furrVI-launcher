@@ -5,6 +5,7 @@ import { useApp } from "@/stores/app";
 import { tierLabel } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { DEMO } from "@/lib/demo";
+import { ShaderActivity } from "@/components/layout/ShaderActivity";
 
 import { tr } from "@/lib/i18n";
 const noDrag = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
@@ -46,7 +47,8 @@ export function TitleBar() {
       {/* the status and the window buttons share one row pinned into the top-right corner, so their centres sit on
           one line (the status used to follow the taller bar's middle and sat lower) */}
       <div className={cn(WINDOW_CORNER, "flex items-center gap-[26px]")}>
-        <div style={noDrag}>
+        <div style={noDrag} className="flex items-center gap-3">
+          <ShaderActivity />
           <GameStatus />
         </div>
         <GlassWindowControls />

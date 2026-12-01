@@ -68,7 +68,7 @@ export interface AppConfig {
   onboardingComplete: boolean;
   paths: { gtaRoot: string | null; packageDir: string | null; furrviDir: string | null; buildsDir: string | null; midBuild?: string | null; highBuild?: string | null };
   selectedTier: Tier;
-  graphics: { mid: GraphicsSettings; high: GraphicsSettings };
+  graphics: { mid: GraphicsSettings; high: GraphicsSettings; custom: GraphicsSettings };
   hardwareOverrides: HardwareOverrides;
   trainer: { fpsCounter: boolean; enabled: boolean; onStart: StartCommands };
   app: {
@@ -87,7 +87,7 @@ export interface AppConfig {
   /** the player's keyboard binds per build: action id → virtual-key code */
   keybinds: { mid: Record<string, number>; high: Record<string, number> };
   /** the game's settings.xml values and the host's switches per build, beyond the basic settings (only what was changed) */
-  advanced?: { mid: AdvancedSettings; high: AdvancedSettings };
+  advanced?: { mid: AdvancedSettings; high: AdvancedSettings; custom?: AdvancedSettings };
   lastLaunch: {
     tier: Tier;
     at: string;

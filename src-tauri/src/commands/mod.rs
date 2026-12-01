@@ -419,7 +419,7 @@ fn record_custom_launch(state: &AppState, cfg: &crate::config::AppConfig, b: &cr
     }
     rec.add("Custom build", build);
     rec.add("Build settings (gear)", b.settings.iter().map(|(k, v)| (k.clone(), if v.is_empty() { "(off)".into() } else { v.clone() })).collect());
-    rec.add_value("Graphics (the MID settings custom builds use)", &cfg.graphics.mid);
+    rec.add_value("Graphics (Custom)", &cfg.graphics.custom);
     if let Some(s) = staged {
         rec.add("Trainer staging (launcher's own copy)", vec![("command".into(), s.command.clone()), ("ok".into(), s.ok.to_string())]);
     }
@@ -1534,6 +1534,15 @@ pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<
     let driver = tauri::async_runtime::spawn_blocking(crate::nvidia_drs::ensure_shader_cache).await.unwrap_or_else(|e| format!("Driver shader cache: not checked ({e})."));
     job.lock().unwrap().driver = Some(driver);
     Ok(())
+}
+
+/// The pre-compile jobs of this session (running or finished), by build key: cheap, for the title bar.
+#[tauri::command]
+pub fn shader_jobs(state: State<AppState>) -> Vec<(String, crate::shaders::JobState)> {
+    let mut v: Vec<(String, crate::shaders::JobState)> =
+        state.shader_jobs.lock().unwrap().iter().map(|(k, j)| (k.clone(), j.lock().unwrap().clone())).collect();
+    v.sort_by(|a, b| b.1.started_at.cmp(&a.1.started_at));
+    v
 }
 
 #[tauri::command]

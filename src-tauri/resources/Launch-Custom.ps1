@@ -22,6 +22,9 @@ param(
     [ValidateSet('On','Off')][string]$Trainer = 'On',
     # VAR=value lines from the build's gear settings, applied after the defaults below.
     [string]$EnvFile = '',
+    # The launcher's Graphics → Custom game settings: JSON {"game": {"lodScale": "1.200000", ...}}, written into
+    # this build's settings.xml (each name must already be there; values checked again here).
+    [string]$SettingsFile = '',
     # sets the start's environment and returns without copying, patching or starting anything (shader pre-compile)
     [switch]$DryRun
 )
@@ -57,6 +60,19 @@ if (-not $DryRun -and (Test-Path -LiteralPath $settings)) {
     $x = $x -replace '<fsrQuality value="\d+" />', "<fsrQuality value=`"$FsrQuality`" />"
     $x = $x -replace '<fsrSharpen value="[0-9.]+" />', ('<fsrSharpen value="{0}" />' -f $FsrSharpen.ToString('F6', [Globalization.CultureInfo]::InvariantCulture))
     $x = $x -replace '<vSync value="\d+" />', '<vSync value="0" />'
+    if ($SettingsFile -and (Test-Path -LiteralPath $SettingsFile)) {
+        $j = Get-Content -LiteralPath $SettingsFile -Raw | ConvertFrom-Json
+        $n = 0
+        if ($j.game) {
+            foreach ($p in $j.game.PSObject.Properties) {
+                $v = "$($p.Value)"
+                if ($p.Name -notmatch '^[A-Za-z][A-Za-z0-9]{1,63}$' -or $v -notmatch '^[A-Za-z0-9 ._,x:-]{1,80}$') { continue }
+                $y = [regex]::Replace($x, "<$([regex]::Escape($p.Name)) value=`"[^`"]*`" />", "<$($p.Name) value=`"$v`" />")
+                if ($y -ne $x) { $n++; $x = $y }
+            }
+        }
+        Write-Host "Game settings from the launcher: $n written"
+    }
     [IO.File]::WriteAllText($settings, $x)
 }
 
