@@ -79,6 +79,8 @@ pub struct LaunchPlan {
     pub blockers: Vec<String>,
     pub run_prefix: Option<String>,
     pub runs_dir: String,
+    /// The host executable this start runs (shader pre-compiling uses it), when known.
+    pub host_exe: Option<String>,
 }
 
 pub struct PlanInput<'a> {

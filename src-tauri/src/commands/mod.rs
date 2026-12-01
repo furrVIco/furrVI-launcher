@@ -280,7 +280,7 @@ fn plan_for(state: &AppState, tier: Tier) -> LaunchPlan {
         Some(dir) => crate::tierbuild::plan(tier, &input, &dir),
         None => launcher::build_plan(tier, &input),
     };
-    with_advanced(&mut plan, cfg.advanced.for_tier(tier), &state.config_dir, tier);
+    with_advanced(&mut plan, &effective_advanced(&cfg, tier), &state.config_dir, tier);
     with_linux(&mut plan);
     plan
 }
@@ -309,6 +309,17 @@ fn with_linux(plan: &mut LaunchPlan) {
 
 /// The advanced settings (Graphics page): `-SettingsFile <config>\furrvi-settings-<tier>.json` when the
 /// build's script takes it. An older build starts without them, with a note.
+/// The settings file a start passes: the Build settings, plus for HIGH the Graphics page's Window
+/// (`VICTORY_WINDOW_MODE`; HIGH's `play` clears every other variable it inherits, so it goes in the file the
+/// script writes into victory-settings.txt). A Window value set by hand in Build settings wins.
+fn effective_advanced(cfg: &crate::config::AppConfig, tier: Tier) -> crate::advanced::AdvancedSettings {
+    let mut adv = cfg.advanced.for_tier(tier).clone();
+    if tier == Tier::High {
+        adv.env.entry("VICTORY_WINDOW_MODE".into()).or_insert_with(|| cfg.graphics.high.window_mode.cli().into());
+    }
+    adv
+}
+
 fn with_advanced(plan: &mut LaunchPlan, adv: &crate::advanced::AdvancedSettings, config_dir: &std::path::Path, tier: Tier) {
     if adv.is_empty() {
         return;
@@ -456,7 +467,7 @@ fn start(state: &AppState, tier: Tier) -> Result<runner::LaunchSnapshot, String>
         }
     }
     if plan.args.iter().any(|a| a == "-SettingsFile") {
-        let adv = state.cfg.lock().unwrap().advanced.for_tier(tier).clone();
+        let adv = effective_advanced(&state.cfg.lock().unwrap(), tier);
         crate::advanced::write(&state.config_dir, tier, &adv).map_err(|e| format!("advanced settings not written: {e}"))?;
     }
     let running = runner::spawn(&plan, &state.logs_dir)?;
@@ -1395,9 +1406,30 @@ fn high_play_home() -> Option<PathBuf> {
 
 fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>, Option<String>), String> {
     let cfg = state.cfg.lock().unwrap().clone();
+    // MID / HIGH: the host the Play button starts: a downloaded build's, else the tier's own launch script's
+    // (a developer's or modified build); its script must take -DryRun (the start's settings without starting)
+    let tier_host = |tier: Tier| -> (Option<PathBuf>, Option<String>) {
+        if let Some(r) = tier_runtime(&cfg, tier) {
+            return (Some(r), None);
+        }
+        let plan = plan_for(state, tier);
+        let host = plan.host_exe.map(PathBuf::from);
+        let dry = std::fs::read_to_string(&plan.script).map(|t| t.contains("$DryRun")).unwrap_or(false);
+        let why = (host.is_some() && !dry).then(|| "This build's launch script has no -DryRun switch, which pre-compiling needs (the start's settings without starting).".to_string());
+        (host, why)
+    };
+    let mut script_reason = None;
     let (label, runtime) = match key {
-        "mid" => ("FurrVI MID".to_string(), tier_runtime(&cfg, Tier::Mid)),
-        "high" => ("FurrVI HIGH".to_string(), tier_runtime(&cfg, Tier::High)),
+        "mid" => {
+            let (r, why) = tier_host(Tier::Mid);
+            script_reason = why;
+            ("FurrVI MID".to_string(), r)
+        }
+        "high" => {
+            let (r, why) = tier_host(Tier::High);
+            script_reason = why;
+            ("FurrVI HIGH".to_string(), r)
+        }
         k => {
             let id = k.strip_prefix("custom:").ok_or("Unknown build.")?;
             let b = cfg.custom_builds.iter().find(|b| b.id == id).ok_or("Unknown custom build.")?;
@@ -1408,6 +1440,7 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
         None if key.starts_with("custom:") => Some("Not built yet.".to_string()),
         None => Some("Not installed. Download it from the Launch page first.".to_string()),
         Some(r) if !r.is_file() => Some(format!("{} is missing.", r.display())),
+        Some(_) if script_reason.is_some() => script_reason,
         Some(r) if !crate::shaders::supports(r) => Some("This build has no shader pre-compiler (its host lacks the `shaders` command).".to_string()),
         Some(_) => None,
     };
@@ -1465,7 +1498,14 @@ pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<
                 script,
                 script_args,
                 runtime,
-                play_home: if tier == Tier::High { high_play_home() } else { None },
+                // a developer's HIGH script points LOCALAPPDATA at its own run profile: the wrapper reads it there
+                play_home: if tier != Tier::High {
+                    None
+                } else if crate::tierbuild::downloaded(&state.cfg.lock().unwrap(), tier).is_some() {
+                    high_play_home()
+                } else {
+                    Some(PathBuf::from("auto"))
+                },
                 env: plan.env.iter().map(|e| (e.name.clone(), e.value.clone())).collect(),
                 jobs,
             }

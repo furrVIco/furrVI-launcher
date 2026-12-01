@@ -181,6 +181,7 @@ mod tests {
             blockers: vec!["No game running: pid 1".into()],
             run_prefix: None,
             runs_dir: String::new(),
+            host_exe: None,
         };
         let t = tempfile::tempdir().unwrap();
         let e = spawn(&plan, t.path()).err().unwrap();

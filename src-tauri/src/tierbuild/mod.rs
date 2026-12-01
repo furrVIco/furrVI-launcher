@@ -680,6 +680,7 @@ pub fn plan(t: Tier, input: &PlanInput, dir: &Path) -> LaunchPlan {
         checks,
         run_prefix: None,
         runs_dir: dir.join("runs").display().to_string(),
+        host_exe: Some(dir.join("bin").join(format!("furrvi-{}.exe", tier_name(t))).display().to_string()),
     }
 }
 

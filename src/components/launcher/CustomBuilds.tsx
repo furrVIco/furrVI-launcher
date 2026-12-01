@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, FolderOpen, GitBranch, Hammer, Loader2, Pencil, Play, Plus, Settings, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, Cpu, FolderOpen, GitBranch, Hammer, Loader2, Pencil, Play, Plus, Settings, Trash2 } from "lucide-react";
+import { precompileOnly, precompileThenPlay, shouldNudge } from "@/components/launcher/GameControls";
 import { CustomBuildSettings } from "@/components/launcher/CustomBuildSettings";
 import type { CustomStatus, CustomTools } from "@/types/api";
 import { api, isTauri, pickFolder } from "@/services/api";
@@ -68,13 +69,21 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
     return () => clearInterval(t);
   }, [installing, refresh]);
 
-  const play = async (b: CustomStatus) => {
+  // never pre-compiled (or the build changed): offer that before the start, as MID and HIGH do
+  const [nudge, setNudge] = useState<CustomStatus | null>(null);
+  const [noAsk, setNoAsk] = useState(false);
+  const play = async (b: CustomStatus, skipNudge = false) => {
+    if (!skipNudge && (await shouldNudge(`custom:${b.build.id}`))) {
+      setNoAsk(false);
+      setNudge(b);
+      return;
+    }
     // the popup closes as the game starts; a failed launch shows its toast over the Launch page
     setListOpen(false);
     setDetail(null);
     // the same launching screen as MID and HIGH, followed through the launch call and the game process
     const since = Date.now();
-    useApp.getState().setLaunching({ tier: "mid", since, custom: b.build.name });
+    useApp.getState().setLaunching({ tier: "mid", since, custom: b.build.name, shaders: useApp.getState().launching?.shaders });
     try {
       await api.customLaunch(b.build.id);
       const cur = useApp.getState().launching;
@@ -205,6 +214,11 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
                 <Button variant="ghost" size="icon" className="shrink-0" title={tr("Build settings")} onClick={() => setGear(b)}>
                   <Settings className="h-4 w-4" />
                 </Button>
+                {b.state === "ready" && (
+                  <Button variant="ghost" size="icon" className="shrink-0" title={tr("Pre-compile shaders")} disabled={running} onClick={() => void precompileOnly(`custom:${b.build.id}`, b.build.name)}>
+                    <Cpu className="h-4 w-4" />
+                  </Button>
+                )}
                 {b.state === "installing" && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-brand-hi" aria-label={tr("Installing")} />}
                 {b.state === "ready" && (
                   <Button variant="primary" size="sm" className="shrink-0" disabled={running} onClick={() => void play(b)}>
@@ -275,6 +289,50 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
       </Dialog>
 
       {gear && <CustomBuildSettings id={gear.build.id} name={gear.build.name} open={!!gear} onOpenChange={(o) => !o && setGear(null)} />}
+
+      <Dialog
+        open={!!nudge}
+        onOpenChange={(o) => !o && setNudge(null)}
+        title={tr("Pre-compile {0}'s shaders first?", nudge?.build.name ?? "")}
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                const b = nudge;
+                if (b && noAsk) localStorage.setItem(`furrvi.shaderNudge.custom:${b.build.id}`, "skip");
+                setNudge(null);
+                if (b) void play(b, true);
+              }}
+            >
+              {tr("Play anyway")}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const b = nudge;
+                if (b && noAsk) localStorage.setItem(`furrvi.shaderNudge.custom:${b.build.id}`, "skip");
+                setNudge(null);
+                if (!b) return;
+                setListOpen(false);
+                setDetail(null);
+                void precompileThenPlay("mid", { id: b.build.id, name: b.build.name, launch: () => play(b, true) });
+              }}
+            >
+              {tr("Pre-compile and play")}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm text-soft">
+          <p>{tr("Without it, the first start translates thousands of shaders while you play: the world can stay black or glitchy and run at a few FPS for several minutes, even though the FPS counter shows a high number.")}</p>
+          <p>{tr("Pre-compiling takes a few minutes (about 1 GB of disk) and is needed once per build version. The game starts by itself when it's done.")}</p>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted">
+            <input type="checkbox" checked={noAsk} onChange={(e) => setNoAsk(e.target.checked)} />
+            {tr("Don't ask again for {0}", nudge?.build.name ?? "")}
+          </label>
+        </div>
+      </Dialog>
 
       <ConfirmDialog
         open={!!toolsAsk}

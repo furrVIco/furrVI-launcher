@@ -207,6 +207,8 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
         blockers: vec![],
         run_prefix: p.run_prefix.clone(),
         runs_dir,
+        // the script copies its frozen exe to furrvi-mid.exe beside itself and runs that
+        host_exe: script.parent().map(|d| d.join(&exe).display().to_string()),
     })
 }
 

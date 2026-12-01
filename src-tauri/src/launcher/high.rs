@@ -88,8 +88,26 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
     } else {
         envset("resolution", "Resolution", "VICTORY_DISPLAY_MODE", Some(mode.into()), mode.into());
     }
-    // Window: windowed / borderless / fullscreen (the host's VICTORY_WINDOW_MODE).
-    envset("windowMode", "Window", "VICTORY_WINDOW_MODE", Some(g.window_mode.cli().into()), g.window_mode.label().into());
+    // Window: windowed / borderless / fullscreen, the host's VICTORY_WINDOW_MODE. Not an environment variable:
+    // `play` clears those; it goes in the -SettingsFile the script writes into victory-settings.txt.
+    {
+        let label = g.window_mode.label();
+        let takes = crate::advanced::script_takes_settings(&script);
+        settings_pre.push(match (takes, host_reads("VICTORY_WINDOW_MODE")) {
+            (false, _) => unsupported("windowMode", "Window", label.into(), "Windowed", "This build's launch script takes no settings file; update the build."),
+            (true, Some(false)) => unsupported("windowMode", "Window", label.into(), "Windowed", "This HIGH build is older than the Window setting; update it."),
+            (true, _) => SettingApplication {
+                key: "windowMode".into(),
+                label: "Window".into(),
+                requested: label.into(),
+                effective: label.into(),
+                status: ApplyStatus::Applied,
+                via: Some("-SettingsFile VICTORY_WINDOW_MODE".into()),
+                matches: true,
+                note: format!("VICTORY_WINDOW_MODE={} in the settings file.", g.window_mode.cli()),
+            },
+        });
+    }
 
     let auto = input.hw.map(rules::auto_tuning);
     if let Some(a) = &auto {
@@ -258,6 +276,7 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
         blockers: vec![],
         run_prefix: None,
         runs_dir: layout.runs_dir().display().to_string(),
+        host_exe: Some(host.display().to_string()),
     })
 }
 

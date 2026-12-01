@@ -44,7 +44,8 @@ export async function launchNow(tier: Tier) {
 
 /** "Pre-compile and play": the launch screen shows the shaders as its first step, then the game starts by itself.
  *  Stopping it (or a failure) still starts the game; the shaders done so far stay in the cache. */
-export async function precompileThenPlay(tier: Tier) {
+export async function precompileThenPlay(tier: Tier, custom?: { id: string; name: string; launch: () => Promise<void> }) {
+  const key = custom ? `custom:${custom.id}` : tier;
   const since = Date.now();
   let shaders: NonNullable<Launching["shaders"]> = { state: "running", count: 0, pct: null };
   const show = (s: Partial<NonNullable<Launching["shaders"]>>) => {
@@ -53,16 +54,17 @@ export async function precompileThenPlay(tier: Tier) {
     const l = useApp.getState().launching;
     if (l && l.tier === tier && l.since === since) useApp.getState().setLaunching({ ...l, shaders });
   };
-  useApp.getState().setLaunching({ tier, since, shaders });
+  useApp.getState().setLaunching({ tier, since, shaders, custom: custom?.name });
+  const go = () => (custom ? custom.launch() : launchNow(tier));
   try {
-    await api.shaderStart(tier);
+    await api.shaderStart(key);
   } catch (e) {
     show({ state: "failed", note: errMsg(e) });
-    return launchNow(tier);
+    return go();
   }
   for (;;) {
     await new Promise((r) => setTimeout(r, 1500));
-    const t = (await api.shaderTargets().catch(() => null))?.find((x) => x.key === tier);
+    const t = (await api.shaderTargets().catch(() => null))?.find((x) => x.key === key);
     const job = t?.job;
     if (!job) break;
     if (job.step === "running") {
@@ -74,8 +76,38 @@ export async function precompileThenPlay(tier: Tier) {
     break;
   }
   // the launch screen again if it was hidden meanwhile
-  if (!useApp.getState().launching) useApp.getState().setLaunching({ tier, since, shaders });
-  await launchNow(tier);
+  if (!useApp.getState().launching) useApp.getState().setLaunching({ tier, since, shaders, custom: custom?.name });
+  await go();
+}
+
+/** A build's shaders pre-compiled in the background, from its menu (no game start): a toast now and when done. */
+export async function precompileOnly(key: string, label: string) {
+  const toast = useApp.getState().toast;
+  try {
+    await api.shaderStart(key);
+  } catch (e) {
+    toast({ kind: "error", title: tr("Could not pre-compile shaders"), body: errMsg(e) });
+    return;
+  }
+  toast({ kind: "info", title: tr("{0}: pre-compiling shaders", label), body: tr("A few minutes in the background. Progress: Tools → Pre-compile shaders.") });
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 3000));
+    const job = (await api.shaderTargets().catch(() => null))?.find((x) => x.key === key)?.job;
+    if (!job || job.step === "running") {
+      if (job) continue;
+      return;
+    }
+    toast({ kind: job.step === "done" ? "ok" : job.step === "stopped" ? "info" : "error", title: tr("{0}: shaders", label), body: tr(job.message) });
+    return;
+  }
+}
+
+/** Whether a build should be offered a pre-compile before it starts: it can, it never did (or the build changed),
+ *  none runs, and the player didn't say "don't ask again" for it. */
+export async function shouldNudge(key: string): Promise<boolean> {
+  if (localStorage.getItem(`furrvi.shaderNudge.${key}`) === "skip") return false;
+  const t = (await api.shaderTargets().catch(() => null))?.find((x) => x.key === key);
+  return !!t && t.supported && !t.current && t.job?.step !== "running";
 }
 
 /** One empty list, so the store selector below returns the same value while nothing runs (a new [] each read loops React). */
@@ -221,12 +253,9 @@ export function PlayButton({ tier, className }: { tier: Tier; className?: string
       }
       // A start without pre-compiled shaders translates thousands of them while the game runs: the world stays black
       // or broken at a few FPS for minutes (issues: HIGH on an RTX 4060, MID on an RX 7800 XT, 2026-11-30).
-      if (!skipNudge && localStorage.getItem(nudgeKey) !== "skip") {
-        const t = (await api.shaderTargets().catch(() => null))?.find((x) => x.key === tier);
-        if (t && t.supported && !t.current && t.job?.step !== "running") {
-          setNudge(true);
-          return;
-        }
+      if (!skipNudge && (await shouldNudge(tier))) {
+        setNudge(true);
+        return;
       }
       await api.launch(tier);
       // HIGH: a start can take over console / DLSS / frame generation chosen in the game's F1 menu

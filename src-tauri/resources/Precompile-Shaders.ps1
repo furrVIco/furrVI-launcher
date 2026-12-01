@@ -25,6 +25,8 @@ foreach ($s in @($a.switches)) { if ($s) { $p[[string]$s] = $true } }
 $p['DryRun'] = $true
 Write-Host "== FurrVI: the build's start settings ($(Split-Path -Leaf $Script) -DryRun)"
 & $Script @p | Out-Host
+# 'auto': the play folder of the profile the script pointed LOCALAPPDATA at (a developer's HIGH script)
+if ($PlayHome -eq 'auto') { $PlayHome = Join-Path $env:LOCALAPPDATA 'victory' }
 
 if ($PlayHome) {
     # what `play` keeps of the environment; everything else it sets itself

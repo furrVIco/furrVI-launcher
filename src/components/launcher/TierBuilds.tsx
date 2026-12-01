@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { Download, ExternalLink, FolderOpen, FolderSearch, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import { Cpu, Download, ExternalLink, FolderOpen, FolderSearch, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import { precompileOnly } from "@/components/launcher/GameControls";
 import type { LauncherUpdate, Tier, TierBuildStatus, TierRelease } from "@/types/api";
 import { api, openExternalUrl, pickFolder } from "@/services/api";
 import { useApp } from "@/stores/app";
@@ -243,6 +244,21 @@ export function TierCardMenu({ tier, className }: { tier: Tier; className?: stri
           >
             <FolderOpen className="size-4 text-white/60" />
             {tr("Open in Explorer")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            disabled={jobActive(b)}
+            title={tr("Translates every shader of the game ahead of time, so the first start doesn't stutter")}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+              void precompileOnly(tier, tier === "mid" ? "FurrVI MID" : "FurrVI HIGH");
+            }}
+          >
+            <Cpu className="size-4 text-white/60" />
+            {tr("Pre-compile shaders")}
           </button>
           <button
             role="menuitem"
