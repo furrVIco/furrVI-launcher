@@ -196,6 +196,13 @@ pub fn find_exe(dir: &Path) -> Option<PathBuf> {
     if main.is_file() {
         return Some(main);
     }
+    // a fork that renames its program (`[[bin]] name = "whiplash-nvidia"` in apps\victory\Cargo.toml)
+    for name in bin_names(&dir.join(r"apps\victory\Cargo.toml")) {
+        let exe = rel.join(format!("{name}.exe"));
+        if exe.is_file() {
+            return Some(exe);
+        }
+    }
     let mut c: Vec<PathBuf> = std::fs::read_dir(&rel)
         .ok()?
         .flatten()
@@ -350,6 +357,33 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
         set(Step::Done, "Built and ready to play.");
     });
     job
+}
+
+/// The `[[bin]]` names a Cargo manifest gives its programs.
+fn bin_names(manifest: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(manifest) else { return Vec::new() };
+    let mut names = Vec::new();
+    let mut in_bin = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_bin = line == "[[bin]]";
+        } else if in_bin {
+            if let Some(v) = line.strip_prefix("name").map(str::trim_start).and_then(|r| r.strip_prefix('=')) {
+                let v = v.trim().trim_matches('"');
+                if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                    names.push(v.to_string());
+                }
+            }
+        }
+    }
+    names
+}
+
+/// A folder on this PC that holds a VIctory fork's source (its workspace Cargo.toml and apps\victory), used where
+/// it is instead of cloning. FurrVI marks it as source (SOURCE_MARKER) so building never tries to clone into it.
+pub fn local_source(path: &str) -> Option<PathBuf> {
+    let p = PathBuf::from(path.trim().trim_matches('"'));
+    (p.is_absolute() && p.join("Cargo.toml").is_file() && p.join(r"apps\victory\Cargo.toml").is_file()).then_some(p)
 }
 
 /// Whether `dir` is a build folder FurrVI may delete: a checkout or FurrVI's zip download, or a folder with
@@ -572,6 +606,24 @@ mod tests {
         assert!(s.exe.unwrap().ends_with(r"target\release\victory.exe"));
         assert_eq!(s.trainer_loader, Some(true));
         assert!(s.log_tail.iter().any(|l| l.contains("cargo build --release")));
+    }
+
+    #[test]
+    fn a_renamed_program_and_a_local_source_are_found() {
+        let t = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(t.path().join(r"apps\victory")).unwrap();
+        std::fs::create_dir_all(t.path().join(r"target\release")).unwrap();
+        std::fs::write(t.path().join("Cargo.toml"), "[workspace]\n").unwrap();
+        std::fs::write(
+            t.path().join(r"apps\victory\Cargo.toml"),
+            "[package]\nname = \"victory\"\n\n[[bin]]\nname = \"whiplash-nvidia\"\npath = \"src/main.rs\"\n\n[dependencies]\nname = \"x\"\n",
+        )
+        .unwrap();
+        assert_eq!(find_exe(t.path()), None);
+        std::fs::write(t.path().join(r"target\release\whiplash-nvidia.exe"), b"MZ").unwrap();
+        assert!(find_exe(t.path()).unwrap().ends_with("whiplash-nvidia.exe"));
+        assert_eq!(local_source(&t.path().display().to_string()).as_deref(), Some(t.path()));
+        assert_eq!(local_source("https://github.com/a/b"), None);
     }
 
     #[test]

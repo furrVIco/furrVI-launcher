@@ -395,8 +395,10 @@ function AddDialog({
   const target = parent || (buildsDir ? `${buildsDir}\\custom` : "");
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
-  const repo = url.trim().replace(/\/+$/, "").replace(/\.git$/, "").split("/").at(-1) ?? "";
-  const valid = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(\.git)?(\/tree\/[\w./-]+)?\/?$/.test(url.trim()) && !!target;
+  // a folder on this PC (C:\...) is built where it is; a GitHub link is cloned into the target folder
+  const local = /^[A-Za-z]:\\/.test(url.trim().replace(/^"|"$/g, ""));
+  const repo = url.trim().replace(/[\\/]+$/, "").replace(/\.git$/, "").split(/[\\/]/).at(-1) ?? "";
+  const valid = local || (/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(\.git)?(\/tree\/[\w./-]+)?\/?$/.test(url.trim()) && !!target);
 
   const add = async () => {
     setBusy(true);
@@ -435,7 +437,7 @@ function AddDialog({
     >
       <div className="space-y-4">
         <label className="block">
-          <span className="mb-1 block text-xs font-medium text-soft">{tr("GitHub URL")}</span>
+          <span className="mb-1 block text-xs font-medium text-soft">{tr("GitHub URL, or a folder with a fork's source on this PC")}</span>
           <input
             value={url}
             onChange={(e) => setUrl(e.target.value)}
@@ -447,7 +449,7 @@ function AddDialog({
           <span className="mb-1 block text-xs font-medium text-soft">{tr("Clones into")}{" "}{parent ? tr("this folder") : tr("your builds folder")}</span>
           <div className="flex gap-2">
             <div className="flex h-10 min-w-0 flex-1 items-center truncate rounded-xl bg-white/[0.04] px-3 font-mono text-xs text-soft ring-1 ring-white/10">
-              {target ? `${target}\\${repo || "<repo>"}` : tr("No builds folder set (Settings → Paths)")}
+              {local ? tr("Built where it is: {0}", url.trim()) : target ? `${target}\\${repo || "<repo>"}` : tr("No builds folder set (Settings → Paths)")}
             </div>
             <Button
               onClick={async () => {

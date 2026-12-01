@@ -1609,6 +1609,32 @@ pub fn custom_save_settings(state: State<AppState>, id: String, values: std::col
 
 #[tauri::command]
 pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, name: Option<String>, install_tools: Option<bool>) -> Result<crate::custom::CustomStatus, String> {
+    // A fork's source already on this PC (a folder instead of a GitHub link): built where it is.
+    if let Some(dir) = crate::custom::local_source(&url) {
+        if !crate::custom::has_source(&dir) {
+            std::fs::write(dir.join(crate::custom::SOURCE_MARKER), "local folder added in FurrVI\n").map_err(|e| format!("Could not mark {}: {e}", dir.display()))?;
+        }
+        let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "build".into());
+        let b = crate::config::CustomBuild {
+            id: format!("{}-{}", folder.to_lowercase(), chrono::Local::now().format("%Y%m%d%H%M%S")),
+            name: name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| folder.clone()),
+            url: dir.display().to_string(),
+            dir: dir.display().to_string(),
+            added_at: chrono::Local::now().to_rfc3339(),
+            branch: None,
+            settings: Default::default(),
+        };
+        {
+            let mut cfg = state.cfg.lock().unwrap();
+            if cfg.custom_builds.iter().any(|x| Path::new(&x.dir) == dir) {
+                return Err("That build is already in the list.".into());
+            }
+            cfg.custom_builds.push(b.clone());
+            state.store.save(&cfg)?;
+        }
+        start_custom_job(&state, &b, install_tools.unwrap_or(false));
+        return Ok(crate::custom::status(&b, state.custom_jobs.lock().unwrap().get(&b.id)));
+    }
     let (owner, repo, branch) = crate::custom::parse_github_ref(&url)?;
     // Default: `<builds folder>\custom`, created on first use.
     let parent = match parent.filter(|p| !p.trim().is_empty()) {
