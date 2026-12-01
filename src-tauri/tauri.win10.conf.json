@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "resources": {
+      "D3D12/D3D12Core.dll": "D3D12/D3D12Core.dll",
+      "D3D12/LICENSE.txt": "D3D12/LICENSE.txt"
+    }
+  }
+}

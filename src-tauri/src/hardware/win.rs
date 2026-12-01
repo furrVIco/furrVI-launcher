@@ -4,16 +4,18 @@
 use super::*;
 use std::ffi::c_void;
 use std::mem::size_of;
-use windows::core::{Interface, PCWSTR};
+use windows::core::{s, w, Interface, GUID, HRESULT, PCWSTR};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::*;
+use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 use windows::Win32::System::SystemInformation::*;
 
 pub fn detect() -> HardwareReport {
+    let os = os();
     let mut errors = Vec::new();
-    let gpus = match gpus() {
+    let gpus = match gpus(os.high_uses_agility()) {
         Ok(g) => g,
         Err(e) => {
             errors.push(format!("GPU detection failed: {e}"));
@@ -30,7 +32,7 @@ pub fn detect() -> HardwareReport {
         gpus,
         cpu: cpu(&mut errors),
         memory: memory(),
-        os: os(),
+        os,
         detected_at: chrono::Local::now().to_rfc3339(),
         errors,
     }
@@ -41,10 +43,11 @@ fn wide_to_string(w: &[u16]) -> String {
     String::from_utf16_lossy(&w[..end]).trim().to_string()
 }
 
-fn gpus() -> windows::core::Result<Vec<GpuInfo>> {
+fn gpus(use_agility: bool) -> windows::core::Result<Vec<GpuInfo>> {
     let mut out = Vec::new();
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
+        let agility = if use_agility { agility_factory() } else { None };
         let mut i = 0;
         while let Ok(adapter) = factory.EnumAdapters1(i) {
             i += 1;
@@ -75,15 +78,50 @@ fn gpus() -> windows::core::Result<Vec<GpuInfo>> {
                 d3d12: None,
                 highest_shader_model: None,
                 shader_model_6_6: None,
+                shader_model_from_agility: false,
                 mesh_shaders: None,
                 resizable_bar: RebarStatus::Unknown,
                 driver_version,
             };
             d3d12_features(&adapter, &mut info);
+            let agility_model = agility.as_ref().and_then(|factory| {
+                let mut device: Option<ID3D12Device> = None;
+                factory.CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).ok()?;
+                shader_model(&device?)
+            });
+            if let Some(model) = agility_model {
+                record_shader_model(&mut info, model);
+                info.shader_model_from_agility = true;
+            }
             out.push(info);
         }
     }
     Ok(out)
+}
+
+unsafe fn agility_factory() -> Option<ID3D12DeviceFactory> {
+    // The Win10 installer places this Microsoft redistributable beside the launcher.
+    // Skip the probe on development builds that don't package it.
+    let exe = std::env::current_exe().ok()?;
+    if !exe.parent()?.join(r"D3D12\D3D12Core.dll").is_file() {
+        return None;
+    }
+
+    // Resolve this at runtime so older Windows releases can still start the launcher.
+    let d3d12 = GetModuleHandleW(w!("d3d12.dll")).ok()?;
+    let entry = GetProcAddress(d3d12, s!("D3D12GetInterface"))?;
+    let get_interface: unsafe extern "system" fn(*const GUID, *const GUID, *mut *mut c_void) -> HRESULT =
+        std::mem::transmute(entry);
+    let mut config = None::<ID3D12SDKConfiguration1>;
+    get_interface(
+        &CLSID_D3D12SDKConfiguration,
+        &ID3D12SDKConfiguration1::IID,
+        (&mut config as *mut Option<ID3D12SDKConfiguration1>).cast(),
+    )
+    .ok()
+    .ok()?;
+    // 620 is the SDK version packaged by scripts/prepare-win10-agility.ps1.
+    config?.CreateDeviceFactory(620, s!(".\\D3D12\\")).ok()
 }
 
 unsafe fn d3d12_features(adapter: &IDXGIAdapter1, info: &mut GpuInfo) {
@@ -97,22 +135,8 @@ unsafe fn d3d12_features(adapter: &IDXGIAdapter1, info: &mut GpuInfo) {
     let Some(device) = device else { return };
     info.d3d12 = Some(true);
 
-    // Ask for the newest model first; older runtimes reject unknown values with E_INVALIDARG.
-    for raw in [0x69, 0x68, 0x67, 0x66, 0x65, 0x64, 0x63, 0x62, 0x61, 0x60, 0x51] {
-        let mut sm = D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel: D3D_SHADER_MODEL(raw) };
-        let ok = device
-            .CheckFeatureSupport(
-                D3D12_FEATURE_SHADER_MODEL,
-                &mut sm as *mut _ as *mut c_void,
-                size_of::<D3D12_FEATURE_DATA_SHADER_MODEL>() as u32,
-            )
-            .is_ok();
-        if ok {
-            let v = sm.HighestShaderModel.0;
-            info.highest_shader_model = Some(format!("{}.{}", v >> 4, v & 0xf));
-            info.shader_model_6_6 = Some(v >= 0x66);
-            break;
-        }
+    if let Some(model) = shader_model(&device) {
+        record_shader_model(info, model);
     }
 
     let mut o7 = D3D12_FEATURE_DATA_D3D12_OPTIONS7::default();
@@ -139,6 +163,26 @@ unsafe fn d3d12_features(adapter: &IDXGIAdapter1, info: &mut GpuInfo) {
         info.resizable_bar =
             if o16.GPUUploadHeapSupported.as_bool() { RebarStatus::Enabled } else { RebarStatus::NotReported };
     }
+}
+
+unsafe fn shader_model(device: &ID3D12Device) -> Option<D3D_SHADER_MODEL> {
+    // Older runtimes reject shader model enum values that they don't recognize.
+    for raw in [0x69, 0x68, 0x67, 0x66, 0x65, 0x64, 0x63, 0x62, 0x61, 0x60, 0x51] {
+        let mut sm = D3D12_FEATURE_DATA_SHADER_MODEL { HighestShaderModel: D3D_SHADER_MODEL(raw) };
+        if device.CheckFeatureSupport(
+            D3D12_FEATURE_SHADER_MODEL,
+            (&mut sm as *mut D3D12_FEATURE_DATA_SHADER_MODEL).cast(),
+            size_of::<D3D12_FEATURE_DATA_SHADER_MODEL>() as u32,
+        ).is_ok() {
+            return Some(sm.HighestShaderModel);
+        }
+    }
+    None
+}
+
+fn record_shader_model(info: &mut GpuInfo, model: D3D_SHADER_MODEL) {
+    info.highest_shader_model = Some(format!("{}.{}", model.0 >> 4, model.0 & 0xf));
+    info.shader_model_6_6 = Some(model.0 >= 0x66);
 }
 
 fn cpu_brand() -> (String, String) {

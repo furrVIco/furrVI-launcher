@@ -22,6 +22,15 @@ cd src-tauri; cargo test   # backend unit + dry-run launch tests
 npx tauri build        # release exe + NSIS installer (src-tauri\target\release\bundle\nsis)
 ```
 
+Build the Windows 10 installer with the same Microsoft Agility SDK version as HIGH for Windows 10.
+
+```powershell
+./scripts/prepare-win10-agility.ps1
+npx tauri build --features win10 --config src-tauri/tauri.win10.conf.json
+```
+
+Name the installer `FurrVI-Win10_<version>_x64-setup.exe`. The installer puts the x64 runtime and license beside the launcher. Hardware and Setup use that runtime to check Shader Model for HIGH. Development builds without the DLL report the Windows runtime.
+
 Settings live in `%APPDATA%\com.furrvi.launcher\config.json` (versioned, `version: 1`).
 FurrVI's own launch captures go to `%APPDATA%\com.furrvi.launcher\logs\<tier>-<stamp>.log`.
 

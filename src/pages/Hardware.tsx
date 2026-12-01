@@ -3,6 +3,7 @@ import { Cpu, MemoryStick, MonitorCog, RefreshCw } from "lucide-react";
 import type { HardwareOverrides } from "@/types/api";
 import { api } from "@/services/api";
 import { useApp } from "@/stores/app";
+import { ShaderModelRow } from "@/components/ShaderModelRow";
 import { KV, Panel, SectionLabel, Spinner, StatusIcon } from "@/components/ui/primitives";
 import { Switch } from "@/components/ui/controls";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,7 @@ export function HardwareSection() {
           <KV k="Dedicated VRAM" v={gbFromMb(g?.dedicatedVramMb, 1)} />
           <KV k="RTX" v={g ? (g.isRtx ? `Yes${g.rtxGeneration ? ` · ${g.rtxGeneration} series` : ""}` : "No") : "Unknown"} tone={g?.isRtx ? "ok" : undefined} />
           <KV k="Direct3D 12" v={yesNo(g?.d3d12)} />
-          <KV k="Shader model" v={g?.highestShaderModel ?? "Unknown"} tone={g?.shaderModel66 ? "ok" : g?.shaderModel66 === false ? "bad" : "muted"} />
+          <ShaderModelRow hw={hw} />
           <KV k="Mesh shaders" v={yesNo(g?.meshShaders)} tone={g?.meshShaders ? "ok" : g?.meshShaders === false ? "bad" : "muted"} />
           <KV k="Resizable BAR" v={g?.resizableBar === "enabled" ? "On" : g?.resizableBar === "not-reported" ? "Not reported" : "Unknown"} tone={g?.resizableBar === "enabled" ? "ok" : "muted"} />
           {hw.report.gpus.length > 1 && <div className="mt-2 text-[clamp(11px,1.15vh,12.5px)] text-muted">{tr("Also present: {0}", hw.report.gpus.filter((x) => x.name !== g?.name).map((x) => x.name).join(", "))}</div>}

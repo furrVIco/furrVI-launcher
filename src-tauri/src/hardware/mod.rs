@@ -52,6 +52,8 @@ pub struct GpuInfo {
     pub d3d12: Option<bool>,
     pub highest_shader_model: Option<String>,
     pub shader_model_6_6: Option<bool>,
+    /// The shader model was queried with the same Agility SDK version as Windows 10 HIGH.
+    pub shader_model_from_agility: bool,
     pub mesh_shaders: Option<bool>,
     pub resizable_bar: RebarStatus,
     pub driver_version: Option<String>,
@@ -90,6 +92,14 @@ pub struct OsInfo {
     /// The Wine version when the launcher runs on Linux (Wine or Proton).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wine: Option<String>,
+}
+
+impl OsInfo {
+    fn high_uses_agility(&self) -> bool {
+        cfg!(feature = "win10")
+            && self.wine.is_none()
+            && self.build.is_some_and(|build| (10240..22000).contains(&build))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
