@@ -150,5 +150,7 @@ if ($FpsCounter -eq 'On' -and (Test-Path -LiteralPath $fpsOverlay)) {
 Set-Location -LiteralPath $repo
 # $null is dropped from a native command line, so frame generation On omits the flag.
 $frameGenFlag = if ($FrameGen -eq 'On') { $null } else { '--no-framegen-ready' }
-& $hostExe play $title "--$Console" --dlss $Dlss $frameGenFlag
+# The host knows only --series-s; Series X is its default (no flag). $null is dropped from the command line.
+$consoleFlag = if ($Console -eq 'series-s') { '--series-s' } else { $null }
+& $hostExe play $title $consoleFlag --dlss $Dlss $frameGenFlag
 exit $LASTEXITCODE

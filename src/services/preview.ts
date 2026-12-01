@@ -5,6 +5,7 @@ import type { AppConfig, GraphicsSettings, HardwareSummary, LaunchPlan, Tier } f
 
 const mid: GraphicsSettings = {
   resolution: "1080p",
+  windowMode: "windowed",
   console: "series-s",
   upscaler: "fsr-quality",
   frameGeneration: false,

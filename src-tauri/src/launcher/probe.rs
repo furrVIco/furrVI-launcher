@@ -468,7 +468,11 @@ pub mod tests {
             assert_eq!(h.param(name).and_then(|p| p.default.as_deref()), Some(default), "{name}");
             assert_eq!(h.param_effect(name), ParamEffect::Effective, "{name}");
         }
-        assert_eq!(h.host_args, crate::launcher::high::HOST_ARGS_PARAM2);
+        assert_eq!(h.host_args, crate::launcher::high::HOST_ARGS_PARAM3);
+        // A HIGH script from before the Series X fix (already downloaded builds) still reads as the older form.
+        let old = HIGH_V1.replace("& $hostExe play $title $consoleFlag --dlss", "& $hostExe play $title \"--$Console\" --dlss");
+        let o = ScriptProbe::parse(Path::new(r"C:\G\victory-dev-v2\x.ps1"), &old);
+        assert_eq!(o.host_args, crate::launcher::high::HOST_ARGS_PARAM2);
     }
 
     pub fn mid() -> ScriptProbe {
@@ -589,7 +593,7 @@ pub mod tests {
         }
         let h = ScriptProbe::read(&high_path).unwrap();
         assert!(h.var("hostExe").unwrap().ends_with("furrvi-high.exe"));
-        assert_eq!(h.host_args, crate::launcher::high::HOST_ARGS_PARAM2);
+        assert_eq!(h.host_args, crate::launcher::high::HOST_ARGS_PARAM3);
         for name in ["DisplayMode", "Dlss", "TextureRoomPercent", "MouseLook", "MouseSensitivity", "FpsCounter", "Console", "FrameGen"] {
             assert_eq!(h.param_effect(name), ParamEffect::Effective, "HIGH -{name}");
         }

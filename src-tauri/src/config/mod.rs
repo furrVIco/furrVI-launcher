@@ -42,6 +42,35 @@ impl Resolution {
     }
 }
 
+/// The game's window (2026-12-01): `VICTORY_WINDOW_MODE` for HIGH, `-WindowMode` for custom builds (the frozen
+/// MID executable has only its window). Borderless: a frameless window over the whole screen; Fullscreen: that,
+/// with the screen switched to the game's resolution while the game is in front.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "kebab-case")]
+pub enum WindowMode {
+    #[default]
+    Windowed,
+    Borderless,
+    Fullscreen,
+}
+
+impl WindowMode {
+    pub fn cli(self) -> &'static str {
+        match self {
+            WindowMode::Windowed => "windowed",
+            WindowMode::Borderless => "borderless",
+            WindowMode::Fullscreen => "fullscreen",
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            WindowMode::Windowed => "Windowed",
+            WindowMode::Borderless => "Borderless",
+            WindowMode::Fullscreen => "Fullscreen",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConsoleProfile {
@@ -146,6 +175,9 @@ impl BakeSources {
 #[serde(rename_all = "camelCase", default)]
 pub struct GraphicsSettings {
     pub resolution: Resolution,
+    /// HIGH and custom builds (see [`WindowMode`]).
+    #[serde(default)]
+    pub window_mode: WindowMode,
     pub console: ConsoleProfile,
     pub upscaler: Upscaler,
     pub frame_generation: bool,
@@ -195,6 +227,7 @@ impl GraphicsSettings {
     pub fn mid_default() -> Self {
         Self {
             resolution: Resolution::R1080,
+            window_mode: WindowMode::Windowed,
             console: ConsoleProfile::SeriesS,
             upscaler: Upscaler::FsrQuality,
             frame_generation: false,
@@ -214,6 +247,7 @@ impl GraphicsSettings {
     pub fn high_default() -> Self {
         Self {
             resolution: Resolution::R1080,
+            window_mode: WindowMode::Windowed,
             console: ConsoleProfile::SeriesS,
             upscaler: Upscaler::DlssQuality,
             frame_generation: false,

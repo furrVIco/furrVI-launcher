@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Cpu, ExternalLink, FolderOpen, Gauge, Keyboard, Lamp, Layers, Monitor, MonitorCog, RotateCcw, ScanSearch, Sparkles, Sun, SunDim, Timer, Zap } from "lucide-react";
-import type { AmbientMode, ConsoleProfile, GraphicsSettings, Resolution, Tier, Upscaler } from "@/types/api";
+import type { AmbientMode, ConsoleProfile, GraphicsSettings, Resolution, Tier, Upscaler, WindowMode } from "@/types/api";
 import { useApp } from "@/stores/app";
 import { useLaunchPlan } from "@/hooks";
 import { Badge, Callout, PageHeader, PageTabs, Panel } from "@/components/ui/primitives";
@@ -117,6 +117,28 @@ function GraphicsSection({ tier }: { tier: Tier }) {
     }
   };
 
+  const windowRow = (hint: string) => (
+    <SettingRow
+      icon={<MonitorCog />}
+      title={tr("Window")}
+      tags={tier === "mid" ? <Badge tone="cyan" className="normal-case tracking-normal">{tr("Custom builds only")}</Badge> : undefined}
+      tip={hint}
+      app={app("windowMode")}
+      control={
+        <Select
+          label={tr("Window")}
+          value={g.windowMode ?? "windowed"}
+          onChange={(v) => set("windowMode", v as WindowMode)}
+          options={[
+            { value: "windowed", label: tr("Windowed") },
+            { value: "borderless", label: tr("Borderless (whole screen)") },
+            { value: "fullscreen", label: tr("Fullscreen") },
+          ]}
+        />
+      }
+    />
+  );
+
   const resolutionRow = (hint: string) => (
     <SettingRow
       icon={<Monitor />}
@@ -203,6 +225,7 @@ function GraphicsSection({ tier }: { tier: Tier }) {
           {tier === "mid" ? (
             <Panel>
               {resolutionRow("Output resolution, written into the game's settings.xml for each run.")}
+              {windowRow("Custom builds: Windowed, Borderless (a frameless window over the whole screen) or Fullscreen (the screen switches to the game's resolution while it is in front). The MID build always opens in a window.")}
               <SettingRow
                 icon={<Zap />}
                 title={tr("FSR quality")}
@@ -238,6 +261,7 @@ function GraphicsSection({ tier }: { tier: Tier }) {
           ) : (
             <Panel>
               {resolutionRow("Higher resolution costs GPU time; the CPU is usually the limit.")}
+              {windowRow("Windowed, Borderless (a frameless window over the whole screen) or Fullscreen (the screen switches to the game's resolution while it is in front; Alt+Tab puts the desktop back).")}
               <SettingRow
                 icon={<Zap />}
                 title={tr("DLSS mode")}

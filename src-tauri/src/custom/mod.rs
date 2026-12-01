@@ -59,6 +59,43 @@ pub fn apply_trainer_loader(repo: &Path) -> Result<&'static str, String> {
 }
 
 /// `https://github.com/<owner>/<repo>` with an optional `.git` / trailing slash.
+/// FurrVI's window fix (`resources/window_fix.rs`): the mouse is the game's only after a click in its picture (Alt
+/// or another window in front lets it go, so the window can be resized), and the Window "Fullscreen" screen mode.
+pub const WINDOW_FIX_FN: &str = include_str!("../../resources/window_fix.rs");
+const WINDOW_FIX_FILE: &str = r"crates\victory-hle\src\modules\lifecycle.rs";
+/// (anchor, replacement) pairs in the forks' `lifecycle.rs` (VIctory's window procedure and mouse code).
+const WINDOW_FIX_EDITS: &[(&str, &str)] = &[
+    ("fn keep_cursor(hwnd: HWND, active: bool) {", "fn keep_cursor(hwnd: HWND, active: bool) {\n    let active = active && !furrvi_mouse_free();"),
+    ("wm::WM_INPUT => raw_mouse(lparam),", "wm::WM_INPUT if !furrvi_mouse_free() => raw_mouse(lparam),"),
+    ("&& crate::modules::gameinput::controls().mouse => {", "&& crate::modules::gameinput::controls().mouse && !furrvi_mouse_free() => {"),
+    ("    if (message == wm::WM_KEYDOWN || message == wm::WM_SYSKEYDOWN) && tell_launcher(wparam, lparam) {",
+     "    furrvi_window_fix(hwnd, message, wparam);\n    if (message == wm::WM_KEYDOWN || message == wm::WM_SYSKEYDOWN) && tell_launcher(wparam, lparam) {"),
+];
+
+/// Adds the window fix to a fork. Idempotent; a fork whose window code differs is left as it is (Err says why).
+pub fn apply_window_fix(repo: &Path) -> Result<&'static str, String> {
+    let file = repo.join(WINDOW_FIX_FILE);
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    if text.contains("fn furrvi_window_fix") {
+        return Ok("already present");
+    }
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out = text.replace("\r\n", "\n");
+    for (anchor, with) in WINDOW_FIX_EDITS {
+        if out.matches(anchor).count() != 1 {
+            return Err(format!("{} has no single `{anchor}`: this fork's window code differs, left as it is.", file.display()));
+        }
+        out = out.replacen(anchor, with, 1);
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out.push('\n');
+    out.push_str(&WINDOW_FIX_FN.replace("\r\n", "\n"));
+    std::fs::write(&file, out.replace('\n', nl)).map_err(|e| e.to_string())?;
+    Ok("added")
+}
+
 pub fn parse_github_url(url: &str) -> Result<(String, String), String> {
     parse_github_ref(url).map(|(o, r, _)| (o, r))
 }
@@ -286,6 +323,10 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
             Ok(r) => note(&format!("trainer loader (VICTORY_LOAD_DLLS): {r}")),
             Err(e) => note(&format!("trainer loader not added: {e}")),
         }
+        match apply_window_fix(&dir) {
+            Ok(r) => note(&format!("window fix (mouse let go for resizing, Window modes): {r}")),
+            Err(e) => note(&format!("window fix not added: {e}")),
+        }
         set(Step::Building, "Building with cargo (this takes several minutes)…");
         note("cargo build --release");
         // A global CARGO_TARGET_DIR would put the exe outside the clone, where find_exe looks. A repo's pinned
@@ -406,6 +447,7 @@ pub fn launch_args(i: &LaunchInput, exe: &Path, script: &Path) -> Vec<String> {
     kv("ShviCore", i.layout.shvi_core().display().to_string());
     kv("FpsOverlay", fps_overlay.display().to_string());
     kv("DisplayMode", g.resolution.display_mode().into());
+    kv("WindowMode", g.window_mode.cli().into());
     kv("FsrQuality", g.fsr_quality.min(4).to_string());
     kv("FsrSharpen", format!("{:.2}", g.fsr_sharpen));
     kv("Console", g.console.cli().into());
@@ -521,6 +563,31 @@ mod tests {
     }
 
     #[test]
+    fn window_fix_hooks_the_window_procedure_once() {
+        let t = tempfile::tempdir().unwrap();
+        let f = t.path().join(WINDOW_FIX_FILE);
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        let src = "fn keep_cursor(hwnd: HWND, active: bool) {\r\n}\r\nfn p() {\r\n    if (message == wm::WM_KEYDOWN || message == wm::WM_SYSKEYDOWN) && tell_launcher(wparam, lparam) {\r\n    }\r\n    match message {\r\n        wm::WM_INPUT => raw_mouse(lparam),\r\n        wm::WM_SETCURSOR if x && crate::modules::gameinput::controls().mouse => {\r\n        }\r\n    }\r\n}\r\n";
+        std::fs::write(&f, src).unwrap();
+        assert_eq!(apply_window_fix(t.path()), Ok("added"));
+        let s = std::fs::read_to_string(&f).unwrap();
+        assert!(s.contains("    furrvi_window_fix(hwnd, message, wparam);\r\n    if (message") && s.contains("fn furrvi_exclusive"));
+        assert!(s.contains("WM_INPUT if !furrvi_mouse_free()") && !s.replace("\r\n", "").contains('\n'));
+        assert_eq!(apply_window_fix(t.path()), Ok("already present"));
+        std::fs::write(&f, "fn other() {}\n").unwrap();
+        assert!(apply_window_fix(t.path()).is_err());
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "fn other() {}\n");
+    }
+
+    /// The fix on the custom build checked out on this PC (FURRVI_LIVE_FORK=<clone>), then `cargo build` there.
+    #[test]
+    #[ignore]
+    fn live_window_fix_applies() {
+        let Some(dir) = std::env::var_os("FURRVI_LIVE_FORK") else { return };
+        println!("{:?}", apply_window_fix(Path::new(&dir)));
+    }
+
+    #[test]
     fn loader_is_hooked_before_the_title_runs() {
         let t = tempfile::tempdir().unwrap();
         let f = t.path().join(r"apps\victory\src\run.rs");
@@ -589,7 +656,7 @@ mod tests {
     #[test]
     fn launch_script_parses_its_own_params() {
         let p = crate::launcher::probe::ScriptProbe::parse(Path::new("C:/x.ps1"), LAUNCH_SCRIPT);
-        for n in ["Exe", "GameDir", "DataDir", "SyncTrainer", "DisplayMode", "FsrQuality", "FsrSharpen", "Console", "FpsCounter"] {
+        for n in ["Exe", "GameDir", "DataDir", "SyncTrainer", "DisplayMode", "WindowMode", "FsrQuality", "FsrSharpen", "Console", "FpsCounter"] {
             assert!(p.param(n).is_some(), "{n}");
         }
     }

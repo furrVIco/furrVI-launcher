@@ -4,6 +4,7 @@
 export type Tier = "mid" | "high";
 export type Resolution = "720p" | "1080p" | "1440p";
 export type ConsoleProfile = "series-s" | "series-x";
+export type WindowMode = "windowed" | "borderless" | "fullscreen";
 export type Upscaler =
   | "fsr-off"
   | "fsr-quality"
@@ -17,6 +18,7 @@ export type BakeSources = "Off" | "Count" | "Upload";
 
 export interface GraphicsSettings {
   resolution: Resolution;
+  windowMode: WindowMode;
   console: ConsoleProfile;
   upscaler: Upscaler;
   frameGeneration: boolean;

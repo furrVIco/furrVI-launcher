@@ -16,6 +16,9 @@ pub const HOST_ARGS: [&str; 6] = ["play", "$title", "--series-s", "--dlss", "qua
 pub const HOST_ARGS_PARAM: [&str; 6] = ["play", "$title", "--series-s", "--dlss", "$Dlss", "--no-framegen-ready"];
 /// Console and frame generation from the script's -Console / -FrameGen parameters too.
 pub const HOST_ARGS_PARAM2: [&str; 6] = ["play", "$title", "\"--$Console\"", "--dlss", "$Dlss", "$frameGenFlag"];
+/// The same with the console flag only for Series S: the host knows `--series-s` alone, Series X is its default
+/// (`--series-x` made it refuse to start).
+pub const HOST_ARGS_PARAM3: [&str; 6] = ["play", "$title", "$consoleFlag", "--dlss", "$Dlss", "$frameGenFlag"];
 pub const VIPER_MARKERS: [&str; 3] = ["FurrVI", "Remove clothing", "Object spooner"];
 
 pub fn plan(input: &PlanInput) -> LaunchPlan {
@@ -85,6 +88,8 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
     } else {
         envset("resolution", "Resolution", "VICTORY_DISPLAY_MODE", Some(mode.into()), mode.into());
     }
+    // Window: windowed / borderless / fullscreen (the host's VICTORY_WINDOW_MODE).
+    envset("windowMode", "Window", "VICTORY_WINDOW_MODE", Some(g.window_mode.cli().into()), g.window_mode.label().into());
 
     let auto = input.hw.map(rules::auto_tuning);
     if let Some(a) = &auto {
@@ -184,7 +189,7 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
         },
     ));
     checks.push(file_check("host-exe", "HIGH host executable", &host, true));
-    let args_ok = p.host_args == HOST_ARGS || p.host_args == HOST_ARGS_PARAM || p.host_args == HOST_ARGS_PARAM2;
+    let args_ok = p.host_args == HOST_ARGS || p.host_args == HOST_ARGS_PARAM || p.host_args == HOST_ARGS_PARAM2 || p.host_args == HOST_ARGS_PARAM3;
     checks.push(check(
         "host-args",
         "Launch arguments unchanged",
@@ -230,6 +235,7 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
                 "$title" => Some(title.clone()),
                 "$Dlss" => Some(dlss.clone()),
                 "\"--$Console\"" => Some(format!("--{}", g.console.cli())),
+                "$consoleFlag" => (g.console == crate::config::ConsoleProfile::SeriesS).then(|| "--series-s".to_string()),
                 "$frameGenFlag" => (!g.frame_generation).then(|| "--no-framegen-ready".to_string()),
                 _ => Some(a.clone()),
             })
@@ -319,7 +325,8 @@ mod tests {
         assert_eq!(after("-Console"), Some("series-x"));
         assert_eq!(after("-FrameGen"), Some("On"));
         let gc = p.game_command.clone().unwrap();
-        assert!(gc.ends_with("--series-x --dlss balanced"), "{gc}");
+        // Series X is the host's default: no console flag (it knows only --series-s).
+        assert!(gc.contains("viper") && gc.ends_with(" --dlss balanced") && !gc.contains("--series-"), "{gc}");
         for k in ["resolution", "upscaler", "textureRoom", "mouseLook", "fpsCounter", "console", "frameGeneration"] {
             assert_eq!(p.settings.iter().find(|s| s.key == k).unwrap().status, ApplyStatus::Applied, "{k}");
         }

@@ -11,6 +11,9 @@ param(
     [string]$ShviCore = '',
     [string]$FpsOverlay = '',
     [ValidateSet('1280x720','1920x1080','2560x1440')][string]$DisplayMode = '1920x1080',
+    # The game's window: windowed, borderless (frameless over the whole screen) or fullscreen (that, with the screen
+    # in the game's resolution while it is in front; FurrVI's window fix, added to the build when it is built).
+    [ValidateSet('windowed','borderless','fullscreen')][string]$WindowMode = 'windowed',
     [ValidateRange(0, 4)][int]$FsrQuality = 2,
     [ValidateRange(0.0, 1.0)][double]$FsrSharpen = 0.45,
     [ValidateSet('series-s','series-x')][string]$Console = 'series-s',
@@ -88,6 +91,11 @@ if ($EnvFile -and (Test-Path -LiteralPath $EnvFile)) {
         }
     }
 }
+# The Window choice wins over the gear settings: VICTORY_DISPLAY=fullscreen is VIctory's frameless window over the
+# screen; VICTORY_WINDOW_MODE=fullscreen also switches the screen's resolution (FurrVI's window fix).
+$env:VICTORY_WINDOW_SIZE = $DisplayMode
+if ($WindowMode -eq 'windowed') { Remove-Item Env:VICTORY_DISPLAY, Env:VICTORY_WINDOW_MODE -ErrorAction SilentlyContinue }
+else { $env:VICTORY_DISPLAY = 'fullscreen'; $env:VICTORY_WINDOW_MODE = $WindowMode }
 # Forks such as VIctory-NVIDIA show the title a keyboard only with MOUSE AND KEYBOARD on; the
 # FurrVI menu reads F4 from the title's keyboard, so turn it on unless the player chose controls.
 if ($Trainer -eq 'On' -and -not $env:VICTORY_MNK -and -not $env:VICTORY_CONTROLS) { $env:VICTORY_MNK = '1' }
@@ -98,7 +106,7 @@ $logDir = Join-Path (Split-Path -Parent $DataDir) 'logs'
 $null = New-Item -ItemType Directory -Path $logDir -Force
 $log = Join-Path $logDir ('runtime-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
 Write-Host "Custom launch -> $logDir"
-Write-Host "Display $DisplayMode  FSR $FsrQuality/$FsrSharpen  console $Console  FPS counter $FpsCounter"
+Write-Host "Display $DisplayMode ($WindowMode)  FSR $FsrQuality/$FsrSharpen  console $Console  FPS counter $FpsCounter"
 
 if ($FpsCounter -eq 'On' -and $FpsOverlay -and (Test-Path -LiteralPath $FpsOverlay)) {
     Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$FpsOverlay`"",'-WatchProcessName','furrvi-custom','-FpsLog',"`"$log`"")

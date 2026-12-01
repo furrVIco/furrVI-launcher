@@ -102,7 +102,7 @@ fn catalog() -> Vec<(&'static str, &'static str, Vec<SettingOption>, &'static st
 fn reserved(var: &str) -> bool {
     const EXACT: &[&str] = &[
         "VICTORY_GAME_DIR", "VICTORY_DATA_DIR", "VICTORY_LOAD_DLLS", "VICTORY_SHVI_CORE", "VICTORY_LOG", "VICTORY_CACHE_DIR", "VICTORY_HOME",
-        "VICTORY_MENU_FILE", "VICTORY_MENU_PLAY", "VICTORY_MENU_ARGS", "VICTORY_STREAMLINE_DIR", "VICTORY_FIDELITYFX_DIR", "VICTORY_CONFIG",
+        "VICTORY_MENU_FILE", "VICTORY_MENU_PLAY", "VICTORY_MENU_ARGS", "VICTORY_WINDOW_MODE", "VICTORY_WINDOW_SIZE", "VICTORY_DISPLAY", "VICTORY_STREAMLINE_DIR", "VICTORY_FIDELITYFX_DIR", "VICTORY_CONFIG",
     ];
     // Debugging, dumps and tests: read by every fork, useless (or harmful) to play with.
     const NOISE: &[&str] = &[

@@ -177,7 +177,7 @@ $env:VICTORY_STREAMLINE_DIR = $streamline
 $env:VICTORY_LOG = 'warn,victory_hle::mouse_look=info,victory_gpu::host=info,victory_gpu::streamline=info,victory_gpu::dxgi=info,victory_gpu::ambient=info,victory_gpu::pipeline=info'
 
 $frameGenFlag = if ($FrameGen -eq 'On') { $null } else { '--no-framegen-ready' }
-Write-Host "FurrVI HIGH: $hostExe play $title --$Console --dlss $Dlss $frameGenFlag"
+Write-Host "FurrVI HIGH: $hostExe play $title $(if ($Console -eq 'series-s') { '--series-s' }) --dlss $Dlss $frameGenFlag"
 Write-Host "Game folder: $GameDir   Player data: $user   Menu: $Trainer   Ray tracing: $RayTracing"
 if ($DryRun) { Write-Host 'Dry run: nothing patched or started.'; exit 0 }
 
@@ -185,5 +185,7 @@ if (-not $linux -and $FpsCounter -eq 'On' -and (Test-Path -LiteralPath $fpsOverl
     Start-Process $psHost -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File',"`"$fpsOverlay`"",'-WatchProcessName','furrvi-high','-FpsLogDir',"`"$(Join-Path $runProfile 'victory\logs')`"")
 }
 Set-Location -LiteralPath (Split-Path -Parent $hostExe)
-& $hostExe play $title "--$Console" --dlss $Dlss $frameGenFlag
+# The host knows only --series-s; Series X is its default (no flag). $null is dropped from the command line.
+$consoleFlag = if ($Console -eq 'series-s') { '--series-s' } else { $null }
+& $hostExe play $title $consoleFlag --dlss $Dlss $frameGenFlag
 exit $LASTEXITCODE
