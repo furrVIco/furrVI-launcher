@@ -35,7 +35,8 @@ export function SmoothMotionPreset({ nvpiFound }: { nvpiFound: boolean }) {
   const apply = async () => {
     setBusy(true);
     try {
-      setProfiles(await api.nvpiApplyPreset(true));
+      // without NVIDIA Profile Inspector the launcher writes the profiles into the driver itself
+      setProfiles(nvpiFound ? await api.nvpiApplyPreset(true) : await api.smoothMotionSetUpDirect());
       toast({ kind: "ok", title: tr("Smooth Motion preset applied") });
     } catch (e) {
       toast({ kind: "error", title: tr("Preset not applied"), body: err(e) });
@@ -114,7 +115,7 @@ export function SmoothMotionPreset({ nvpiFound }: { nvpiFound: boolean }) {
           >
             <FileUp className="h-3.5 w-3.5" />{" "}{tr("Import profile")}</Button>
           {profiles != null && !allReady && (
-            <Button size="sm" variant="primary" disabled={!nvpiFound || busy} loading={busy} onClick={() => void apply()} title={nvpiFound ? tr("Runs NVIDIA Profile Inspector (asks for administrator rights)") : tr("Locate NVIDIA Profile Inspector first")}>
+            <Button size="sm" variant="primary" disabled={busy || !isTauri} loading={busy} onClick={() => void apply()} title={nvpiFound ? tr("Runs NVIDIA Profile Inspector (asks for administrator rights)") : tr("Writes FurrVI's profiles into the NVIDIA driver (needs the launcher running as administrator)")}>
               <ShieldCheck className="h-3.5 w-3.5" />{" "}{tr("Set up")}</Button>
           )}
         </div>

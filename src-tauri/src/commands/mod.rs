@@ -1090,6 +1090,20 @@ pub async fn nvpi_apply_preset(state: State<'_, AppState>, on: bool) -> Result<V
     Ok(crate::nvidia_drs::inspect_profiles())
 }
 
+/// Smooth Motion set up without NVIDIA Profile Inspector: FurrVI's profile for MID, HIGH and custom builds
+/// written straight into the driver (every API allowed, edge bars off; Smooth Motion itself left as it is).
+#[tauri::command]
+pub async fn smooth_motion_set_up_direct() -> Result<Vec<crate::nvidia_drs::SmoothMotionProfile>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        for (tier, exe) in [("mid", "furrvi-mid.exe"), ("high", "furrvi-high.exe"), ("custom", "furrvi-custom.exe")] {
+            crate::nvidia_drs::set_up_smooth_motion(tier, exe, None)?;
+        }
+        Ok::<_, String>(crate::nvidia_drs::inspect_profiles())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Merges a .nip into the driver through NVPI, silently, and waits for it (30 s at most).
 async fn run_nvpi_import(nvpi: PathBuf, nip: PathBuf) -> Result<(), String> {
     let args = format!("-silentImport -mergeImport \"{}\"", nip.display());

@@ -80,6 +80,10 @@ pub fn shader_cache_size() -> Result<ShaderCacheSize, String> {
     Err("NVIDIA driver settings are available on Windows only.".into())
 }
 #[cfg(not(windows))]
+pub fn set_up_smooth_motion(_tier: &str, _exe: &str, _enable: Option<bool>) -> Result<(), String> {
+    Err("NVIDIA driver settings are available on Windows only.".into())
+}
+#[cfg(not(windows))]
 pub fn set_shader_cache_size(_mb: u32) -> Result<(), String> {
     Err("NVIDIA driver settings are available on Windows only.".into())
 }
@@ -108,6 +112,9 @@ mod windows_drs {
     type GetBaseProfile = unsafe extern "C" fn(Handle, *mut Handle) -> NvStatus;
     type SetSetting = unsafe extern "C" fn(Handle, Handle, *mut SettingV1) -> NvStatus;
     type SaveSettings = unsafe extern "C" fn(Handle) -> NvStatus;
+    type FindProfileByName = unsafe extern "C" fn(Handle, *const u16, *mut Handle) -> NvStatus;
+    type CreateProfile = unsafe extern "C" fn(Handle, *mut ProfileV1, *mut Handle) -> NvStatus;
+    type CreateApplication = unsafe extern "C" fn(Handle, Handle, *mut ApplicationV4) -> NvStatus;
 
     #[repr(C)]
     struct ApplicationV4 {
@@ -355,6 +362,59 @@ mod windows_drs {
         }
     }
 
+    /// FurrVI's Smooth Motion profile for one build's executable, written straight into the driver (no NVIDIA
+    /// Profile Inspector needed): "FurrVI <TIER> - Smooth Motion No Edge Bars" with every API allowed and the debug
+    /// bars off; `enable` also sets Smooth Motion itself on or off (None leaves it as it is). Creates the profile
+    /// and attaches the executable when missing. Saving needs administrator rights.
+    pub fn set_up_smooth_motion(tier: &str, exe: &str, enable: Option<bool>) -> Result<(), String> {
+        unsafe {
+            let (guard, query, _init, _create, _load, find_app, ..) = start()?;
+            let by_name: FindProfileByName = function(query, 0x7E4A_9A0B)?;
+            let create_profile: CreateProfile = function(query, 0xCC17_6068)?;
+            let create_app: CreateApplication = function(query, 0x4347_A9DE)?;
+            let set: SetSetting = function(query, 0x577D_D202)?;
+            let save: SaveSettings = function(query, 0xFCBC_7E14)?;
+            let session = guard.session;
+            let mut profile = ptr::null_mut();
+            // the executable already in a profile: that one (the driver allows an executable in one profile only)
+            let mut app: ApplicationV4 = std::mem::zeroed();
+            app.version = version::<ApplicationV4>(4);
+            let exe_w = wide(exe);
+            if find_app(session, exe_w.as_ptr(), &mut profile, &mut app) != 0 {
+                profile = ptr::null_mut();
+                let name = wide(&format!("FurrVI {} - Smooth Motion No Edge Bars", tier.to_uppercase()));
+                if by_name(session, name.as_ptr(), &mut profile) != 0 {
+                    let mut p: ProfileV1 = std::mem::zeroed();
+                    p.version = version::<ProfileV1>(1);
+                    p.profile_name = name;
+                    let st = create_profile(session, &mut p, &mut profile);
+                    if st != 0 { return Err(format!("Could not create the NVIDIA profile ({st}).")); }
+                }
+                let mut a: ApplicationV4 = std::mem::zeroed();
+                a.version = version::<ApplicationV4>(4);
+                a.app_name = exe_w;
+                let st = create_app(session, profile, &mut a);
+                if st != 0 { return Err(format!("Could not add {exe} to the NVIDIA profile ({st}).")); }
+            }
+            let mut values = vec![(super::SM_APIS, super::SM_APIS_ALL), (super::SM_DEBUG_BARS, 0)];
+            if let Some(on) = enable { values.push((super::SM_ENABLE, on as u32)); }
+            for (id, v) in values {
+                let mut value: SettingV1 = std::mem::zeroed();
+                value.version = version::<SettingV1>(1);
+                value.setting_id = id;
+                value.setting_type = 0;
+                value.current.dword = v;
+                let st = set(session, profile, &mut value);
+                if st != 0 { return Err(format!("The NVIDIA driver refused setting 0x{id:08X} ({st}).")); }
+            }
+            let st = save(session);
+            if st != 0 {
+                return Err(if st == -137 { "Saving NVIDIA settings needs administrator rights.".into() } else { format!("Could not save the NVIDIA settings ({st}).") });
+            }
+            Ok(())
+        }
+    }
+
     /// Sets the shader disk cache limit in the base profile and saves it (needs administrator rights).
     pub fn set_shader_cache_size(mb: u32) -> Result<(), String> {
         unsafe {
@@ -398,11 +458,18 @@ mod windows_drs {
 }
 
 #[cfg(windows)]
-pub use windows_drs::{available_settings, inspect_profiles, set_shader_cache_size, shader_cache_size};
+pub use windows_drs::{available_settings, inspect_profiles, set_shader_cache_size, set_up_smooth_motion, shader_cache_size};
 
 #[cfg(all(test, windows))]
 mod tests {
     /// Lists the driver's settings: `cargo test --lib live_list_settings -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_set_up_custom_smooth_motion() {
+        eprintln!("{:?}", super::set_up_smooth_motion("custom", "furrvi-custom.exe", None));
+        live_smooth_motion_profiles();
+    }
+
     #[test]
     #[ignore]
     fn live_smooth_motion_profiles() {
