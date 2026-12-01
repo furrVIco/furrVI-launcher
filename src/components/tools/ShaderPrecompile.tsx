@@ -69,7 +69,7 @@ export function ShaderPrecompile() {
       <PanelTitle
         icon={<Cpu className="h-4 w-4" />}
         title={tr("Pre-compile shaders")}
-        hint={tr("Translates every shader of the game ahead of time, so starts and new areas don't stutter while they compile. Once per build version: a few minutes, about 1 GB of disk.")}
+        hint={tr("Translates every shader of the game ahead of time, then warms the GPU pipelines your earlier starts used, so starts and new areas don't stutter while they compile. Once per build version: a few minutes, about 1 GB of disk. Run it again after playing to warm the new pipelines.")}
       />
       {targets === null ? (
         <div className="flex items-center gap-2 text-sm text-muted">
@@ -84,10 +84,11 @@ export function ShaderPrecompile() {
             const total = t.last?.shaders ?? 0;
             const pct = !isRunning ? null : job?.percent != null ? job.percent : total > 0 ? Math.min(99, Math.round(((job?.shaders ?? 0) / total) * 100)) : null;
             let status: string;
-            if (isRunning) status = job!.shaders > 0 ? tr("{0} shaders so far…", job!.shaders.toLocaleString()) + (pct !== null ? ` ${pct} %` : "") : tr("Starting…");
+            if (isRunning && job!.phase === "pipelines") status = job!.pipelinesTotal > 0 ? tr("Warming pipelines… {0} of {1}", job!.pipelines.toLocaleString(), job!.pipelinesTotal.toLocaleString()) : tr("Warming pipelines…");
+            else if (isRunning) status = job!.shaders > 0 ? tr("{0} shaders so far…", job!.shaders.toLocaleString()) + (pct !== null ? ` ${pct} %` : "") : tr("Starting…");
             else if (!t.supported) status = tr(t.reason ?? "Not available.");
             else if (job && job.step !== "done") status = tr(job.message);
-            else if (t.last && t.current) status = tr("Up to date · {0} shaders · {1}", t.last.shaders.toLocaleString(), when(t.last.at));
+            else if (t.last && t.current) status = t.last.pipelines ? tr("Up to date · {0} shaders, {1} pipelines · {2}", t.last.shaders.toLocaleString(), t.last.pipelines.toLocaleString(), when(t.last.at)) : tr("Up to date · {0} shaders · {1}", t.last.shaders.toLocaleString(), when(t.last.at));
             else if (t.last) status = tr("The build changed since the last pre-compile ({0}). Pre-compile again.", when(t.last.at));
             else status = tr("Not pre-compiled yet.");
             return (

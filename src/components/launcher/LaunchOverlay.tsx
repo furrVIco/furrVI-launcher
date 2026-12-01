@@ -44,7 +44,11 @@ export function LaunchOverlay() {
     ...(sh
       ? [
           {
-            label: compiling
+            label: compiling && sh.pipelines
+              ? sh.pct != null
+                ? tr("Warming pipelines… {0}%", sh.pct)
+                : tr("Warming pipelines…")
+              : compiling
               ? sh.pct != null
                 ? tr("Pre-compiling shaders… {0}%", sh.pct)
                 : sh.count > 0

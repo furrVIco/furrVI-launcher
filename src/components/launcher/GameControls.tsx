@@ -68,6 +68,10 @@ export async function precompileThenPlay(tier: Tier, custom?: { id: string; name
     const job = t?.job;
     if (!job) break;
     if (job.step === "running") {
+      if (job.phase === "pipelines") {
+        show({ count: job.shaders, pct: job.percent, pipelines: true });
+        continue;
+      }
       const pct = job.percent ?? (t?.last?.shaders ? Math.min(99, Math.round((job.shaders / t.last.shaders) * 100)) : null);
       show({ count: job.shaders, pct });
       continue;

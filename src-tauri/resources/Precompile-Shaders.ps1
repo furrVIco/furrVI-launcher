@@ -64,4 +64,17 @@ Write-Host "== FurrVI: $Runtime shaders $($env:VICTORY_GAME_DIR)"
 $jobsArg = @()
 if ($Jobs -gt 0) { $jobsArg = @('--jobs', "$Jobs") }
 & $Runtime shaders $env:VICTORY_GAME_DIR @jobsArg
-exit $LASTEXITCODE
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# Then the host pipelines of every pipeline earlier starts of this build wrote down (`<host> warm`), into the GPU
+# driver's cache on disk, so a start doesn't stutter while the driver builds them. It goes on where it stopped and
+# does nothing more once all are made (a fresh install has none until its first start). Not fatal: the shaders stand.
+$help = (& $Runtime help 2>$null) -join "`n"
+if ($help -match '(?m)^\s+warm\s') {
+    Write-Host '== FurrVI: warming pipelines'
+    & $Runtime warm @jobsArg
+    if ($LASTEXITCODE -ne 0) { Write-Host "== FurrVI: pipelines not warmed (exit $LASTEXITCODE)" }
+} else {
+    Write-Host '== FurrVI: this host has no warm command; pipelines are left to the start'
+}
+exit 0

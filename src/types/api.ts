@@ -584,6 +584,10 @@ export interface ShaderJob {
   failed: number;
   /** how far through the game's files, when the host reports it */
   percent: number | null;
+  /** "shaders", then "pipelines" while the host warms the pipelines earlier starts wrote down */
+  phase: "shaders" | "pipelines";
+  pipelines: number;
+  pipelinesTotal: number;
   startedAt: string;
 }
 export interface ShaderMarker {
@@ -592,6 +596,8 @@ export interface ShaderMarker {
   shaders: number;
   failed: number;
   seconds: number;
+  /** pipelines warmed by that run */
+  pipelines?: number;
 }
 export interface ShaderTarget {
   /** "mid", "high" or "custom:<id>" */

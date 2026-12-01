@@ -23,7 +23,7 @@ export interface Launching {
   custom?: string;
   started?: boolean;
   /** Shaders pre-compiled as the launch's first step ("Pre-compile and play"). */
-  shaders?: { state: "running" | "done" | "failed" | "skipped"; count: number; pct: number | null; note?: string };
+  shaders?: { state: "running" | "done" | "failed" | "skipped"; count: number; pct: number | null; note?: string; pipelines?: boolean };
 }
 
 export type Screen = "home" | "graphics" | "hardware" | "keybinds" | "modmenu" | "saves" | "tools" | "runs" | "settings";

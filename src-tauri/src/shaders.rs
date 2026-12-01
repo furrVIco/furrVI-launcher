@@ -36,6 +36,11 @@ pub struct JobState {
     pub failed: u64,
     /// How far through the game's files (by size), when the host says ("… 85 % of bytes"); newer forks do.
     pub percent: Option<u8>,
+    /// "shaders", then "pipelines" while the host warms the pipelines earlier starts wrote down.
+    pub phase: String,
+    /// Pipelines warmed so far, and how many this run makes.
+    pub pipelines: u64,
+    pub pipelines_total: u64,
     pub started_at: String,
     #[serde(skip)]
     pub pid: Option<u32>,
@@ -68,6 +73,9 @@ pub struct Marker {
     pub shaders: u64,
     pub failed: u64,
     pub seconds: f64,
+    /// Pipelines warmed by that run (0: none written down yet, or a host without `warm`).
+    #[serde(default)]
+    pub pipelines: u64,
 }
 
 fn stamp(p: &Path) -> Option<(u64, u64)> {
@@ -166,6 +174,25 @@ pub fn parse_progress(text: &str) -> (u64, u64, Option<f64>) {
     (shaders, failed, seconds)
 }
 
+/// The warm phase of the log (after "== FurrVI: warming pipelines"): whether it began, pipelines made so far,
+/// how many it makes ("… 1234 to make, 8 processes"), and the total of the final "1234 made in 56 s (…)".
+pub fn parse_warm(text: &str) -> (bool, u64, u64) {
+    let Some(at) = text.find("== FurrVI: warming pipelines") else { return (false, 0, 0) };
+    let (mut done, mut total) = (0, 0);
+    for line in text[at..].lines().map(str::trim) {
+        if let Some((head, _)) = line.split_once(" to make, ") {
+            total = head.rsplit(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+        } else if let Some((n, rest)) = line.split_once(" of ") {
+            if rest.ends_with(" s") {
+                done = n.parse().unwrap_or(done);
+            }
+        } else if let Some((n, _)) = line.split_once(" made in ") {
+            done = n.parse().unwrap_or(done);
+        }
+    }
+    (true, done, total)
+}
+
 fn read_log(path: &Path) -> String {
     let mut s = Vec::new();
     let _ = std::fs::File::open(path).and_then(|mut f| f.read_to_end(&mut s));
@@ -211,6 +238,9 @@ pub fn start(req: Request, key: &str, config_dir: &Path, log: PathBuf) -> Result
         shaders: 0,
         failed: 0,
         percent: None,
+        phase: "shaders".into(),
+        pipelines: 0,
+        pipelines_total: 0,
         started_at: chrono::Local::now().to_rfc3339(),
         pid: Some(child.id()),
     }));
@@ -228,18 +258,27 @@ fn watch(mut child: Child, job: Job, log: &Path, marker: &Path, runtime: &Path) 
         }
         let text = read_log(log);
         let (n, f, _) = parse_progress(&text);
-        let percent = parse_percent(&text);
+        let (warming, made, total) = parse_warm(&text);
+        let percent = if warming { (total > 0).then(|| ((made * 100 / total).min(99)) as u8) } else { parse_percent(&text) };
         {
             let mut s = job.lock().unwrap();
             s.shaders = n;
             s.failed = f;
             s.percent = percent;
+            if warming {
+                s.phase = "pipelines".into();
+                s.message = "Warming pipelines…".into();
+                s.pipelines = made;
+                s.pipelines_total = total;
+            }
         }
         std::thread::sleep(std::time::Duration::from_millis(1000));
     };
     let text = read_log(log);
     let (n, f, secs) = parse_progress(&text);
+    let (_, made, _) = parse_warm(&text);
     let mut s = job.lock().unwrap();
+    s.pipelines = made;
     s.shaders = n;
     s.failed = f;
     s.percent = None;
@@ -251,7 +290,14 @@ fn watch(mut child: Child, job: Job, log: &Path, marker: &Path, runtime: &Path) 
     match (status.map(|x| x.success()), secs) {
         (Some(true), Some(secs)) => {
             s.step = Step::Done;
-            s.message = format!("{n} shaders pre-compiled in {}.", human(secs));
+            let took = chrono::DateTime::parse_from_rfc3339(&s.started_at)
+                .map(|t| (chrono::Local::now().fixed_offset() - t).num_milliseconds() as f64 / 1e3)
+                .unwrap_or(secs);
+            s.message = if made > 0 {
+                format!("{n} shaders pre-compiled and {made} pipelines warmed in {}.", human(took))
+            } else {
+                format!("{n} shaders pre-compiled in {}.", human(took))
+            };
             if let Some((len, modified)) = stamp(runtime) {
                 let m = Marker {
                     runtime: runtime.display().to_string(),
@@ -261,6 +307,7 @@ fn watch(mut child: Child, job: Job, log: &Path, marker: &Path, runtime: &Path) 
                     shaders: n,
                     failed: f,
                     seconds: secs,
+                    pipelines: made,
                 };
                 if let Some(p) = marker.parent() {
                     let _ = std::fs::create_dir_all(p);
@@ -309,6 +356,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn warm_lines() {
+        assert_eq!(parse_warm("41234 shaders in the cache, 3 do not translate, 95 s
+"), (false, 0, 0));
+        let log = "41234 shaders in the cache, 3 do not translate, 95 s
+== FurrVI: warming pipelines
+5400 pipelines known, 400 made before (ab12), 2 bad; 4998 to make, 8 processes
+1000 of 4998, 12 s
+2000 of 4998, 25 s
+";
+        assert_eq!(parse_warm(log), (true, 2000, 4998));
+        let end = format!("{log}4998 made in 61 s (3 have no host pipeline, 0 ended their process); ms each: median 9.1, p90 30.2, p99 210.0, most 1800, sum 300 s
+");
+        assert_eq!(parse_warm(&end), (true, 4998, 4998));
+    }
+
+    #[test]
     fn progress_lines() {
         let log = "== FurrVI: x\n1000 shaders in the cache, 4 s\n2000 shaders in the cache, 9 s\n";
         assert_eq!(parse_progress(log), (2000, 0, None));
@@ -347,7 +410,7 @@ mod tests {
         let exe = t.path().join("host.exe");
         std::fs::write(&exe, b"MZ1").unwrap();
         let (len, modified) = stamp(&exe).unwrap();
-        let m = Marker { runtime: exe.display().to_string(), runtime_len: len, runtime_modified: modified, at: String::new(), shaders: 1, failed: 0, seconds: 1.0 };
+        let m = Marker { runtime: exe.display().to_string(), runtime_len: len, runtime_modified: modified, at: String::new(), shaders: 1, failed: 0, seconds: 1.0, pipelines: 0 };
         assert!(is_current(&m, &exe));
         std::fs::write(&exe, b"MZ22").unwrap();
         assert!(!is_current(&m, &exe), "an updated build pre-compiles again");
