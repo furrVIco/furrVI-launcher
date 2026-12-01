@@ -86,10 +86,11 @@ pub fn requirements(hw: &HardwareReport) -> Vec<RequirementCheck> {
             .map(|s| format!("Highest supported: {s}"))
             .unwrap_or_else(|| "Could not be detected".into()),
     );
-    // the Windows 10 edition: HIGH-Win10's host brings Shader Model 6.6 itself (D3D12 Agility SDK), while this
-    // probe sees only Windows 10's own D3D12
-    let (s, d) = if cfg!(feature = "win10") && hw.os.build.is_some_and(|b| b < 22000) && s != CheckStatus::Pass {
-        (CheckStatus::Warn, format!("{d}. Windows 10: HIGH brings Shader Model 6.6 itself (D3D12 Agility SDK); MID needs Windows 11."))
+    // On Windows 10 the probe sees only the OS's own D3D12. The HIGH build the launcher selects there
+    // carries the D3D12 Agility SDK, so a missing Shader Model 6.6 is a warning, not a blocker.
+    let windows_10 = hw.os.wine.is_none() && hw.os.build.is_some_and(|b| (10240..22000).contains(&b));
+    let (s, d) = if windows_10 && s != CheckStatus::Pass {
+        (CheckStatus::Warn, format!("{d}. Windows 10: HIGH downloads a build whose host carries Shader Model 6.6 (D3D12 Agility SDK); MID needs Windows 11."))
     } else {
         (s, d)
     };
@@ -336,6 +337,19 @@ pub mod tests {
         // the same answers on Windows are real failures
         h.os.wine = None;
         assert_eq!(requirements(&h).iter().find(|c| c.id == "d3d12").unwrap().status, CheckStatus::Fail);
+    }
+
+    #[test]
+    fn windows_10_sm66_warns_because_high_brings_the_agility_sdk() {
+        let mut h = hw("NVIDIA GeForce RTX 3070", 0x10DE, 8, RebarStatus::Unknown, "13th Gen Intel(R) Core(TM) i7-13700K", 8, 1);
+        h.os.name = "Windows 10 Pro".into();
+        h.os.build = Some(19045);
+        let g = h.gpu.as_mut().unwrap();
+        g.shader_model_6_6 = Some(false);
+        g.highest_shader_model = Some("6.5".into());
+        let c = requirements(&h).into_iter().find(|c| c.id == "sm66").unwrap();
+        assert_eq!(c.status, CheckStatus::Warn);
+        assert!(c.detail.contains("Agility SDK"));
     }
 
     pub fn hw(gpu_name: &str, vendor: u32, vram_gb: u64, rebar: RebarStatus, cpu: &str, cores: u32, l3: u32) -> HardwareReport {

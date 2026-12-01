@@ -281,7 +281,7 @@ fn reg_string(name: &str) -> Option<String> {
     Some(wide_to_string(&buf))
 }
 
-fn os() -> OsInfo {
+pub(super) fn os() -> OsInfo {
     let build = reg_string("CurrentBuildNumber").and_then(|b| b.parse::<u32>().ok());
     let display = reg_string("DisplayVersion");
     let family = match build {

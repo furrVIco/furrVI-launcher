@@ -52,6 +52,8 @@ tempfile = "3"
 [features]
 # "FurrVI for Windows 10" (2026-11-30): HIGH comes from furrVIco/furrVI-high-win10 (its host carries the D3D12
 # Agility SDK, for Shader Model 6.6 on Windows 10), and the launcher updates itself from the FurrVI-Win10 setup.
+# The normal launcher also picks that HIGH build on Windows 10; this feature fixes the choice for a
+# dedicated Windows 10 setup, where the OS probe may be unavailable.
 # Build: `npx tauri build --features win10`, then name the setup FurrVI-Win10_<version>_x64-setup.exe.
 win10 = []
 

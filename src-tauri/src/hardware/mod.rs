@@ -104,6 +104,18 @@ pub struct HardwareReport {
     pub errors: Vec<String>,
 }
 
+/// OS facts only, without the GPU / D3D12 probe. Used by tier rules that need the Windows build number.
+pub fn os_info() -> OsInfo {
+    #[cfg(windows)]
+    {
+        win::os()
+    }
+    #[cfg(not(windows))]
+    {
+        OsInfo { name: std::env::consts::OS.into(), build: None, x64: None, wine: None }
+    }
+}
+
 pub fn parse_rtx(name: &str) -> (bool, Option<u32>) {
     let upper = name.to_uppercase();
     let Some(pos) = upper.find("RTX") else { return (false, None) };
@@ -152,7 +164,7 @@ pub fn detect() -> HardwareReport {
                 dual_ccd_ryzen: false,
             },
             memory: MemoryInfo { installed_mb: None, visible_mb: None, available_mb: None },
-            os: OsInfo { name: std::env::consts::OS.into(), build: None, x64: None, wine: None },
+            os: os_info(),
             detected_at: chrono::Local::now().to_rfc3339(),
             errors: vec!["Hardware detection is only implemented for Windows.".into()],
         }

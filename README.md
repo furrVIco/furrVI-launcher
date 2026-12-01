@@ -78,6 +78,7 @@ The MID frozen build is verified against the full SHA-256 the script pins in `$e
 ## Downloads, updates and admin (2026-11-29)
 
 - MID and HIGH download from the latest GitHub release of `furrVIco/furrVI-mid` / `furrVIco/furrVI-high` into `<builds folder>\mid|high`. PLAY shows **Download** until a tier has a build, Settings → Updates checks and installs newer releases, and each card's ⋯ menu opens the build folder or deletes a downloaded build. The release format and the `Launch-FurrVI.ps1` contract are in `docs/BUILD-RELEASES.md`. A PC with the original MID/HIGH scripts keeps playing them ("local").
+- On Windows 10 (build below 22000) the launcher downloads HIGH from `furrVIco/furrVI-high-win10`; that build's host carries the D3D12 Agility SDK, so Shader Model 6.6 works. The `win10` edition fixes that choice for a dedicated Windows 10 setup; Wine uses the normal HIGH build (Proton supplies D3D12).
 - The launcher carries the FurrVI menu and emote pack (bundled from `FurrVI\dist`, resources `furrvi\...`) and stages both into the game folder before a downloaded build starts.
 - Release builds run as administrator (`src-tauri/app.manifest`, applied in `build.rs` for the release profile only, so `tauri dev` and `cargo test` still run unelevated).
 
