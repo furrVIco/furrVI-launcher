@@ -1063,6 +1063,6 @@ A VIctory build from GitHub, compiled on your PC (FurrVI installs what it needs)
 After setup, FurrVI opens "Add a custom build" on the Launch page.
 The checks are advice, not a lock: you can still continue with any choice.
 Arctic Frost
-Frosted silver and pale ice.
+White frosted glass, light mode.
 Midnight Black
-Pure black with deep midnight blue.
+Pure black and white.

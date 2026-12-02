@@ -1063,6 +1063,6 @@ Un build VIctory depuis GitHub, compilé sur votre PC (FurrVI installe ce qu'il 
 Après la configuration, FurrVI ouvre « Ajouter un build personnalisé » sur la page Lancer.
 Les vérifications sont des conseils, pas un blocage : vous pouvez continuer avec n'importe quel choix.
 Givre arctique
-Argent givré et glace pâle.
+Verre givré blanc, mode clair.
 Noir minuit
-Noir pur et bleu nuit profond.
+Noir pur et blanc.

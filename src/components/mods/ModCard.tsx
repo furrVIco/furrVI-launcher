@@ -66,7 +66,7 @@ function ModArt({ mod, img, setImg }: { mod: ModInfo; img: ArtState; setImg: (s:
 
   return (
     <>
-      <span className={cn("absolute inset-0", zoom)} style={{ background: gradient(mod) }} />
+      <span className={cn("mod-tone absolute inset-0", zoom)} style={{ background: gradient(mod) }} />
       {img !== "failed" && (
         <img
           src={modArt(mod.id)}
@@ -74,7 +74,7 @@ function ModArt({ mod, img, setImg }: { mod: ModInfo; img: ArtState; setImg: (s:
           draggable={false}
           onLoad={() => setImg("ok")}
           onError={() => setImg("failed")}
-          className={cn("absolute inset-0 h-full w-full object-cover", zoom, img === "ok" ? "opacity-100" : "opacity-0")}
+          className={cn("mod-art absolute inset-0 h-full w-full object-cover", zoom, img === "ok" ? "opacity-100" : "opacity-0")}
         />
       )}
     </>
@@ -87,10 +87,10 @@ export function ModThumb({ mod }: { mod: ModInfo }) {
   return (
     <span
       aria-hidden
-      className="flex size-[var(--mc-thumb)] shrink-0 items-center justify-center rounded-[30%] text-white ring-1 ring-inset ring-white/15"
-      style={{ background: gradient(mod) }}
+      className="relative flex size-[var(--mc-thumb)] shrink-0 items-center justify-center overflow-hidden rounded-[30%] text-white ring-1 ring-inset ring-white/15"
     >
-      <Icon className="size-[46%]" strokeWidth={1.75} />
+      <span className="mod-tone absolute inset-0" style={{ background: gradient(mod) }} />
+      <Icon className="relative size-[46%]" strokeWidth={1.75} />
     </span>
   );
 }

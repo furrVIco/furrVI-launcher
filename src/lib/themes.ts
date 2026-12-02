@@ -19,8 +19,8 @@ export const THEMES: ThemeInfo[] = [
   { id: "midnight", name: "Midnight Blue", blurb: "Indigo and cyan.", swatch: ["#050816", "#10173a", "#6366f1", "#22d3ee"] },
   { id: "emerald", name: "Emerald", blurb: "Deep green and mint.", swatch: ["#04100b", "#0e241a", "#10b981", "#a7f3d0"] },
   { id: "crimson", name: "Crimson", blurb: "Blood red and rose.", swatch: ["#120507", "#280d12", "#dc2626", "#fb7185"] },
-  { id: "frost", name: "Arctic Frost", blurb: "Frosted silver and pale ice.", swatch: ["#0d1822", "#1a2a3a", "#a5f3fc", "#f8fafc"] },
-  { id: "black", name: "Midnight Black", blurb: "Pure black with deep midnight blue.", swatch: ["#000000", "#0d0e16", "#0b0f24", "#3b5bdb"] },
+  { id: "frost", name: "Arctic Frost", blurb: "White frosted glass, light mode.", swatch: ["#f6f7f8", "#e5e7ea", "#ffffff", "#d4d6da"] },
+  { id: "black", name: "Midnight Black", blurb: "Pure black and white.", swatch: ["#000000", "#0d0d0d", "#000000", "#2a2a2a"] },
   { id: "luxembourg", name: "Luxembourg", blurb: "Sky blue with a red line.", swatch: ["#06101a", "#112131", "#00a1de", "#ed2939"] },
 ];
 
