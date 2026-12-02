@@ -299,6 +299,14 @@ mod windows_drs {
         else if let Some((enabled, location)) = enumerated_smooth { result.smooth_motion_enabled = Some(enabled); inherited_setting |= location != 0; result.diagnostics.push("Smooth Motion read from profile enumeration".into()); }
         if let Ok((allowed, location)) = apis { result.dx12_allowed = Some(allowed); inherited_setting |= location != 0; }
         if let Ok((raw_enabled, location)) = bars { result.debug_bars_disabled = Some(!raw_enabled); inherited_setting |= location != 0; }
+        // Newer drivers (616 seen 2026-12-01) have no separate enable: they drop 0xB0D384C0, and the API mask
+        // (0xB0CC0875, nonzero) is what switches Smooth Motion on for the program.
+        if result.smooth_motion_enabled.is_none() {
+            if let Some(allowed) = result.dx12_allowed {
+                result.smooth_motion_enabled = Some(allowed);
+                result.diagnostics.push("No separate Smooth Motion enable on this driver: the API mask decides".into());
+            }
+        }
         let ready = result.smooth_motion_enabled == Some(true)
             && result.dx12_allowed == Some(true)
             && result.debug_bars_disabled == Some(true);
@@ -415,6 +423,59 @@ mod windows_drs {
         }
     }
 
+    /// Every profile's settings in an ID range (read only): (setting id, value, profile name) for diagnosing which
+    /// settings a driver uses (e.g. Smooth Motion's, whose ID moved between drivers).
+    pub fn settings_in_range(lo: u32, hi: u32) -> Result<Vec<(u32, u32, String)>, String> {
+        type NumProfiles = unsafe extern "C" fn(Handle, *mut u32) -> NvStatus;
+        type EnumProfiles = unsafe extern "C" fn(Handle, u32, *mut Handle) -> NvStatus;
+        unsafe {
+            let (guard, query, _init, _create, _load, _find, info, _get) = start()?;
+            let num: NumProfiles = function(query, 0x1DAE_4FBC)?;
+            let enum_p: EnumProfiles = function(query, 0xBC37_1EE0)?;
+            let enum_s: EnumSettings = function(query, 0xAE3039DA)?;
+            let mut n = 0u32;
+            if num(guard.session, &mut n) != 0 { return Err("NumProfiles".into()); }
+            let mut out = Vec::new();
+            for i in 0..n {
+                let mut prof = ptr::null_mut();
+                if enum_p(guard.session, i, &mut prof) != 0 { continue; }
+                let mut pi: ProfileV1 = std::mem::zeroed();
+                pi.version = version::<ProfileV1>(1);
+                let name = if info(guard.session, prof, &mut pi) == 0 { from_wide(&pi.profile_name) } else { String::new() };
+                let mut start = 0u32;
+                loop {
+                    let mut items: Vec<SettingV1> = (0..32).map(|_| { let mut v: SettingV1 = std::mem::zeroed(); v.version = version::<SettingV1>(1); v }).collect();
+                    let mut count = 32u32;
+                    let st = enum_s(guard.session, prof, start, &mut count, items.as_mut_ptr());
+                    if st != 0 || count == 0 { break; }
+                    for it in &items[..count as usize] {
+                        if (lo..=hi).contains(&it.setting_id) { out.push((it.setting_id, it.current.dword, name.clone())); }
+                    }
+                    start += count;
+                    if count < 32 { break; }
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    /// A DWORD setting of the base (global) profile: Some((value, is_driver_default)), None when not set anywhere.
+    pub fn base_setting(id: u32) -> Result<Option<(u32, bool)>, String> {
+        unsafe {
+            let (guard, query, _init, _create, _load, _find, _info, get) = start()?;
+            let base_fn: GetBaseProfile = function(query, 0xDA84_66A0)?;
+            let mut base = ptr::null_mut();
+            let st = base_fn(guard.session, &mut base);
+            if st != 0 { return Err(format!("base profile {st}")); }
+            let mut value: SettingV1 = std::mem::zeroed();
+            value.version = version::<SettingV1>(1);
+            let st = get(guard.session, base, id, &mut value);
+            if st == -160 { return Ok(None); }
+            if st != 0 { return Err(format!("GetSetting {st}")); }
+            Ok(Some((value.current.dword, value.is_current_predefined != 0)))
+        }
+    }
+
     /// Sets the shader disk cache limit in the base profile and saves it (needs administrator rights).
     pub fn set_shader_cache_size(mb: u32) -> Result<(), String> {
         unsafe {
@@ -458,7 +519,7 @@ mod windows_drs {
 }
 
 #[cfg(windows)]
-pub use windows_drs::{available_settings, inspect_profiles, set_shader_cache_size, set_up_smooth_motion, shader_cache_size};
+pub use windows_drs::{available_settings, base_setting, settings_in_range, inspect_profiles, set_shader_cache_size, set_up_smooth_motion, shader_cache_size};
 
 #[cfg(all(test, windows))]
 mod tests {
@@ -472,9 +533,43 @@ mod tests {
 
     #[test]
     #[ignore]
+    fn live_victory_profiles() {
+        let all = super::settings_in_range(0, u32::MAX).unwrap();
+        for (id, v, p) in all.iter().filter(|(_, _, p)| { let p = p.to_lowercase(); p.contains("victory") || p.contains("furrvi") || p.contains("red dead") }) {
+            eprintln!("{p}: 0x{id:08X} = {v} (0x{v:08X})");
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn live_b0_settings() {
+        let all = super::settings_in_range(0xB000_0000, 0xB0FF_FFFF).unwrap();
+        let mut by: std::collections::BTreeMap<u32, (usize, std::collections::BTreeSet<u32>, Vec<String>)> = Default::default();
+        for (id, v, p) in all {
+            let e = by.entry(id).or_default();
+            e.0 += 1;
+            e.1.insert(v);
+            if e.2.len() < 4 { e.2.push(p); }
+        }
+        for (id, (n, vals, ps)) in by { eprintln!("0x{id:08X} in {n} profiles, values {vals:?}, e.g. {ps:?}"); }
+    }
+
+    #[test]
+    #[ignore]
+    fn live_base_smooth_motion() {
+        for (n, id) in [("SM enable", super::SM_ENABLE), ("SM APIs", super::SM_APIS), ("SM debug bars", super::SM_DEBUG_BARS)] {
+            eprintln!("base {n} 0x{id:08X}: {:?}", super::base_setting(id));
+        }
+    }
+
+    #[test]
+    #[ignore]
     fn live_smooth_motion_profiles() {
         for p in super::inspect_profiles() {
             eprintln!("{} {} state={} profile={:?} sm={:?} dx12={:?} bars_off={:?}", p.tier, p.executable, p.state, p.profile_name, p.smooth_motion_enabled, p.dx12_allowed, p.debug_bars_disabled);
+            if std::env::var_os("FURRVI_DRS_DIAG").is_some() {
+                for d in &p.diagnostics { eprintln!("    {d}"); }
+            }
         }
     }
 

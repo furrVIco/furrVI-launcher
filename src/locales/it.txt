@@ -1062,3 +1062,7 @@ Build personalizzata
 Una build di VIctory da GitHub, compilata sul tuo PC (FurrVI installa ciò che serve). Per i PC a cui MID e HIGH non vanno bene.
 Dopo la configurazione, FurrVI apre "Aggiungi una build personalizzata" nella pagina Avvia.
 I controlli sono consigli, non un blocco: puoi continuare con qualsiasi scelta.
+Brina artica
+Argento brinato e ghiaccio pallido.
+Nero mezzanotte
+Nero puro con blu notte intenso.

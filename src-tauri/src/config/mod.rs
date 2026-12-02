@@ -99,11 +99,13 @@ pub enum Upscaler {
     DlssQuality,
     DlssBalanced,
     DlssPerformance,
+    /// HIGH with DLSS switched off (the host's `--dlss off`: the title's own picture, no DLSS).
+    DlssOff,
 }
 
 impl Upscaler {
     pub fn is_dlss(self) -> bool {
-        matches!(self, Upscaler::DlssQuality | Upscaler::DlssBalanced | Upscaler::DlssPerformance)
+        matches!(self, Upscaler::DlssQuality | Upscaler::DlssBalanced | Upscaler::DlssPerformance | Upscaler::DlssOff)
     }
     pub fn label(self) -> &'static str {
         match self {
@@ -114,6 +116,7 @@ impl Upscaler {
             Upscaler::DlssQuality => "DLSS Quality",
             Upscaler::DlssBalanced => "DLSS Balanced",
             Upscaler::DlssPerformance => "DLSS Performance",
+            Upscaler::DlssOff => "DLSS off",
         }
     }
     /// The quality word the HIGH host takes (`--dlss quality`, `VICTORY_MENU_DLSS`).
@@ -122,6 +125,7 @@ impl Upscaler {
             Upscaler::DlssQuality => Some("quality"),
             Upscaler::DlssBalanced => Some("balanced"),
             Upscaler::DlssPerformance => Some("performance"),
+            Upscaler::DlssOff => Some("off"),
             _ => None,
         }
     }
@@ -440,6 +444,10 @@ pub enum Theme {
     Emerald,
     Crimson,
     Luxembourg,
+    /// Arctic Frost.
+    Frost,
+    /// Midnight Black.
+    Black,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

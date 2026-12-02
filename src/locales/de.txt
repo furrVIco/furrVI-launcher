@@ -1062,3 +1062,7 @@ Eigener Build
 Ein VIctory-Build von GitHub, auf deinem PC kompiliert (FurrVI installiert, was er braucht). Für PCs, zu denen MID und HIGH nicht passen.
 Nach der Einrichtung öffnet FurrVI „Eigenen Build hinzufügen“ auf der Startseite.
 Die Prüfungen sind Ratschläge, keine Sperre: Du kannst mit jeder Wahl fortfahren.
+Arktischer Frost
+Frostiges Silber und blasses Eis.
+Mitternachtsschwarz
+Reines Schwarz mit tiefem Mitternachtsblau.

@@ -1091,12 +1091,12 @@ pub async fn nvpi_apply_preset(state: State<'_, AppState>, on: bool) -> Result<V
 }
 
 /// Smooth Motion set up without NVIDIA Profile Inspector: FurrVI's profile for MID, HIGH and custom builds
-/// written straight into the driver (every API allowed, edge bars off; Smooth Motion itself left as it is).
+/// written straight into the driver: Smooth Motion on, every API allowed, edge bars off.
 #[tauri::command]
 pub async fn smooth_motion_set_up_direct() -> Result<Vec<crate::nvidia_drs::SmoothMotionProfile>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         for (tier, exe) in [("mid", "furrvi-mid.exe"), ("high", "furrvi-high.exe"), ("custom", "furrvi-custom.exe")] {
-            crate::nvidia_drs::set_up_smooth_motion(tier, exe, None)?;
+            crate::nvidia_drs::set_up_smooth_motion(tier, exe, Some(true))?;
         }
         Ok::<_, String>(crate::nvidia_drs::inspect_profiles())
     })
@@ -1852,7 +1852,7 @@ mod tests {
         assert!(save_report_html(d.path().join("r.txt").display().to_string(), "x".into()).is_err());
         assert!(!d.path().join("r.txt").exists());
         // every theme name the settings offer loads
-        for t in ["night", "midnight", "obsidian", "arctic", "gold", "vice", "emerald", "crimson", "luxembourg"] {
+        for t in ["night", "midnight", "obsidian", "arctic", "gold", "vice", "emerald", "crimson", "luxembourg", "frost", "black"] {
             assert!(serde_json::from_str::<crate::config::Theme>(&format!("\"{t}\"")).is_ok(), "{t}");
         }
     }

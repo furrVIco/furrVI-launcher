@@ -17,7 +17,7 @@ const TIERS: [string, string][] = [
 const err = (e: unknown) => String(e instanceof Error ? e.message : e);
 const shortName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-/** Ready when the build's driver profile allows all APIs and has the debug bars off. */
+/** Ready when the build's driver profile has Smooth Motion on, allows all APIs and has the debug bars off. */
 export function SmoothMotionPreset({ nvpiFound }: { nvpiFound: boolean }) {
   const toast = useApp((s) => s.toast);
   const [profiles, setProfiles] = useState<SmoothMotionProfile[] | null>(null);
@@ -28,7 +28,7 @@ export function SmoothMotionPreset({ nvpiFound }: { nvpiFound: boolean }) {
 
   const ready = (exe: string) => {
     const p = profiles?.find((x) => x.executable.toLowerCase() === exe);
-    return !!p?.dx12Allowed && !!p?.debugBarsDisabled;
+    return p?.smoothMotionEnabled === true && !!p?.dx12Allowed && !!p?.debugBarsDisabled;
   };
   const allReady = TIERS.every(([exe]) => ready(exe));
 

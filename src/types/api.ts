@@ -12,7 +12,8 @@ export type Upscaler =
   | "fsr-performance"
   | "dlss-quality"
   | "dlss-balanced"
-  | "dlss-performance";
+  | "dlss-performance"
+  | "dlss-off";
 export type AmbientMode = "Constant" | "Estimate" | "Off";
 export type BakeSources = "Off" | "Count" | "Upload";
 
@@ -53,7 +54,7 @@ export interface HardwareOverrides {
   assumeRtx: boolean | null;
 }
 
-export type Theme = "night" | "midnight" | "obsidian" | "arctic" | "gold" | "vice" | "emerald" | "crimson" | "luxembourg";
+export type Theme = "night" | "midnight" | "obsidian" | "arctic" | "gold" | "vice" | "emerald" | "crimson" | "luxembourg" | "frost" | "black";
 export type StartupBehavior = "home" | "last-screen";
 export type MinimizeBehavior = "stay-open" | "minimize-on-launch";
 

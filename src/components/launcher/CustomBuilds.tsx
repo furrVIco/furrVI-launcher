@@ -201,7 +201,7 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
                       {tr(STATE_LABEL[b.state])}
                     </span>
                     {b.state === "installing" && b.step && <span className="truncate text-muted">· {tr(b.step === "tools" ? "installing build tools" : b.step)}</span>}
-                    {b.state === "ready" && b.trainerLoader === false && <span className="truncate text-warn">{tr("· no trainer loader")}</span>}
+                    {b.state === "ready" && b.trainerLoader === false && <span className="truncate text-warn"><span title={tr("The F4 menu works, but FurrVI's ScriptHook plugin (trainer.asi) can't load in this build, so menu features that call the game's script functions are off. Build again adds the loader.")}>{tr("· ScriptHook off: Build again")}</span></span>}
                   </div>
                 </button>
                 )}

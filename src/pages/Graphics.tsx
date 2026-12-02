@@ -305,11 +305,34 @@ function GraphicsSection({ tier: which }: { tier: Tier | "custom" }) {
               {resolutionRow("Higher resolution costs GPU time; the CPU is usually the limit.")}
               {windowRow("Windowed, Borderless (a frameless window over the whole screen) or Fullscreen (the screen switches to the game's resolution while it is in front; Alt+Tab puts the desktop back).")}
               <SettingRow
+                icon={<Sparkles />}
+                title={tr("DLSS")}
+                tip="Off renders without DLSS (the game's own picture at the chosen resolution): sharper motion, lower frame rate. Useful to tell a DLSS artifact from a game one."
+                control={
+                  <Switch
+                    label={tr("DLSS")}
+                    checked={g.upscaler !== "dlss-off"}
+                    onChange={(on) => set("upscaler", on ? ((localStorage.getItem("furrvi.lastDlssMode") as Upscaler | null) ?? "dlss-quality") : "dlss-off")}
+                  />
+                }
+              />
+              <SettingRow
                 icon={<Zap />}
                 title={tr("DLSS mode")}
                 tip="HIGH upscales with DLSS through Streamline. Quality looks best; Performance is fastest."
                 app={app("upscaler")}
-                control={<Select label={tr("DLSS mode")} value={g.upscaler} onChange={(v) => set("upscaler", v as Upscaler)} options={dlssOptions(caps)} />}
+                control={
+                  <Select
+                    label={tr("DLSS mode")}
+                    value={g.upscaler === "dlss-off" ? (localStorage.getItem("furrvi.lastDlssMode") ?? "dlss-quality") : g.upscaler}
+                    disabled={g.upscaler === "dlss-off"}
+                    onChange={(v) => {
+                      localStorage.setItem("furrvi.lastDlssMode", v);
+                      set("upscaler", v as Upscaler);
+                    }}
+                    options={dlssOptions(caps)}
+                  />
+                }
               />
               <SettingRow
                 icon={<Sparkles />}

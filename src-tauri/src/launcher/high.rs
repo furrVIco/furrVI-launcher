@@ -37,7 +37,8 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
     let program = powershell_exe();
     let mut args = base_args(&script);
     let mut settings = Vec::new();
-    let mut env: Vec<EnvVar> = Vec::new();
+    // HIGH passes nothing through the environment (`play` clears it); kept for the plan's shape
+    let env: Vec<EnvVar> = Vec::new();
     let mut checks = common_checks(input, &script, probe.as_ref());
 
     let host = p.var("hostExe").map(PathBuf::from).unwrap_or_else(|| layout.high_exe());
@@ -46,7 +47,9 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
     // Command-line flags the script passes to the host.
     let arg_after = |flag: &str| p.host_args.iter().position(|a| a == flag).and_then(|i| p.host_args.get(i + 1)).cloned();
     let up_req = g.upscaler.dlss_mode().map(|m| m.to_string()).unwrap_or_else(|| g.upscaler.label().to_string());
-    match g.upscaler.dlss_mode() {
+    // DLSS off needs a script whose -Dlss takes 'off' (FurrVI 2026-12-01); an older one keeps its own value.
+    let takes_off = std::fs::read_to_string(&script).map(|t| t.contains("'performance','off'")).unwrap_or(false);
+    match g.upscaler.dlss_mode().filter(|m| *m != "off" || takes_off) {
         Some(mode) if p.param_effect("Dlss") == ParamEffect::Effective => {
             args.push("-Dlss".into());
             args.push(mode.into());
@@ -75,11 +78,14 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
     let mut pending: Vec<(&str, String)> = Vec::new();
     let mut settings_pre: Vec<SettingApplication> = Vec::new();
     let mut envset = |key: &str, label: &str, var: &str, desired: Option<String>, requested: String| {
-        let (s, e) = resolve_env(p, host_reads(var), EnvRequest { key, label, var, desired, requested });
-        settings.push(s);
-        if let Some(e) = e {
-            env.push(e);
-        }
+        // HIGH's `play` clears every VICTORY_* variable it inherits (but its folders and log), so a value passed that
+        // way never reaches the game: report what the script fixes, and never claim an environment value applied.
+        let (s, e) = resolve_env(p, host_reads(var), EnvRequest { key, label, var, desired, requested: requested.clone() });
+        settings.push(if e.is_some() {
+            unsupported(key, label, requested, "the build's own", &format!("This HIGH build's script doesn't take this setting ({var} as a variable would be cleared by `play`); update the build."))
+        } else {
+            s
+        });
     };
     let mode = g.resolution.display_mode();
     if p.param_effect("DisplayMode") == ParamEffect::Effective {
@@ -442,6 +448,7 @@ pub fn adopt_menu_choices(g: &mut crate::config::GraphicsSettings, menu: &str, l
             "quality" => Some(Upscaler::DlssQuality),
             "balanced" => Some(Upscaler::DlssBalanced),
             "performance" => Some(Upscaler::DlssPerformance),
+            "off" => Some(Upscaler::DlssOff),
             _ => None, // DLAA / off: the 1.0.3 script can't be told those
         };
         if let Some(u) = u {

@@ -1062,3 +1062,7 @@ Build personalizado
 Um build do VIctory do GitHub, compilado no seu PC (o FurrVI instala o que precisa). Para PCs que não combinam com MID nem HIGH.
 Depois da configuração, o FurrVI abre "Adicionar um build personalizado" na página Iniciar.
 As verificações são conselhos, não um bloqueio: você pode continuar com qualquer opção.
+Geada ártica
+Prata gelada e gelo claro.
+Preto meia-noite
+Preto puro com azul meia-noite profundo.
