@@ -25,6 +25,9 @@ import {
   Wrench,
 } from "lucide-react";
 import { launchNow } from "@/components/launcher/GameControls";
+import { useDarner, useDarnerInfo } from "@/components/launcher/Darner";
+import { invoke } from "@tauri-apps/api/core";
+import type { CustomStatus } from "@/types/api";
 import {
   api,
   isTauri,
@@ -169,6 +172,24 @@ export function Multiplayer() {
   const [favs, setFavs] = useStoredList("favorites");
   const [hist, setHist] = useStoredList("history");
   const [busy, setBusy] = useState(false);
+  // the build "Play & connect" starts: "mid", "high", "max" or "custom:<id>"; empty: what Home has selected
+  const [buildPick, setBuildPick] = useStored("build", "");
+  const darner = useDarnerInfo();
+  const caps = useApp((s) => s.hardware?.capabilities ?? null);
+  const homeTier = useApp((s) => s.config?.selectedTier ?? "mid");
+  const [customs, setCustoms] = useState<CustomStatus[]>([]);
+  useEffect(() => {
+    if (isTauri) void api.customList().then(setCustoms).catch(() => setCustoms([]));
+  }, []);
+  const buildOptions = useMemo(() => {
+    const o: { value: string; label: string }[] = [{ value: "mid", label: "MID" }];
+    if (!caps || caps.highAllowed) o.push({ value: "high", label: "HIGH" });
+    if (darner?.exeOk) o.push({ value: "max", label: "MAX" });
+    for (const c of customs) if (c.state === "ready") o.push({ value: `custom:${c.build.id}`, label: c.build.name });
+    return o;
+  }, [caps, darner?.exeOk, customs]);
+  const homePick = darner?.prefs.selected ? "max" : homeTier;
+  const build = buildOptions.some((o) => o.value === buildPick) ? buildPick : buildOptions.some((o) => o.value === homePick) ? homePick : "mid";
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -236,11 +257,39 @@ export function Multiplayer() {
       if (gameRunning) {
         toast({ kind: "ok", title: tr("Connecting to {0}", e.name), body: tr("The game joins in a few seconds.") });
       } else {
-        const tier = useApp.getState().config?.selectedTier ?? "mid";
-        useApp.getState().setLaunching({ tier, since: Date.now() });
-        await launchNow(tier);
-        if (!useApp.getState().launching) await api.mpAutoconnect(false);
-        else toast({ kind: "ok", title: tr("Joining {0}", e.name), body: tr("You join by yourself once you're in the world (take a step).") });
+        const joining = () => toast({ kind: "ok", title: tr("Joining {0}", e.name), body: tr("You join by yourself once you're in the world (take a step).") });
+        // the server's address and the join request go into the game folder the build plays (MAX: its own, darner_launch copies them)
+        const failed = async (err: unknown) => {
+          await api.mpAutoconnect(false);
+          throw err;
+        };
+        if (build === "max") {
+          if (!useApp.getState().config?.trainer.enabled) {
+            await api.mpAutoconnect(false);
+            throw new Error(tr("Multiplayer under MAX needs the Mod menu on (Mods page): the multiplayer plugin loads with it."));
+          }
+          await invoke("darner_launch").catch(failed);
+          void useDarner.getState().refresh();
+          joining();
+        } else if (build.startsWith("custom:")) {
+          const c = customs.find((x) => `custom:${x.build.id}` === build);
+          const since = Date.now();
+          useApp.getState().setLaunching({ tier: "mid", since, custom: c?.build.name });
+          await api.customLaunch(build.slice("custom:".length)).catch((err) => {
+            if (useApp.getState().launching?.since === since) useApp.getState().setLaunching(null);
+            return failed(err);
+          });
+          const cur = useApp.getState().launching;
+          if (cur?.since === since) useApp.getState().setLaunching({ ...cur, started: true });
+          joining();
+        } else {
+          const tier = build as "mid" | "high";
+          useApp.getState().setLaunching({ tier, since: Date.now() });
+          await launchNow(tier);
+          if (!useApp.getState().launching) await api.mpAutoconnect(false);
+          else joining();
+        }
+        setTimeout(() => void useApp.getState().refreshRuntime(), 3000);
       }
     } catch (err) {
       toast({ kind: "error", title: tr("Couldn't connect"), body: String(err instanceof Error ? err.message : err) });
@@ -272,6 +321,10 @@ export function Multiplayer() {
         right={
           <div className="flex flex-wrap items-center gap-3">
             <PageTabs label="Multiplayer sections" tabs={tabs} value={shownTab} onChange={setTab} />
+            <label className="flex items-center gap-2" title={tr("The build Play & connect starts")}>
+              <span className="text-xs font-medium text-soft">{tr("Play with")}</span>
+              <Select label="Build to play multiplayer with" value={build} onChange={setBuildPick} options={buildOptions} disabled={gameRunning} className="min-w-[clamp(140px,11vw,180px)]" />
+            </label>
             <button
               type="button"
               onClick={() => setTab("profile")}

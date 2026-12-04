@@ -464,6 +464,14 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
             let _ = std::fs::write(&lock, [0u8]);
         }
     }
+    // Multiplayer writes the server's address and the join request into the launcher's game folder; MAX may play
+    // another one (its Options' game exe): those files and the multiplayer plugin go there too
+    if load_dlls.is_some() {
+        let package = crate::commands::layout_from(&cfg).package_dir;
+        if !same_dir(&package, &game_dir) {
+            mirror_mp_files(&package, &game_dir);
+        }
+    }
     let mut cmd = std::process::Command::new(&exe);
     cmd.arg("play").arg(&title);
     // Darner shows the game a pad only unless MOUSE AND KEYBOARD is on (and CONTROLS is AUTO or KEYBOARD), and the
@@ -537,6 +545,29 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| format!("Could not start Darner: {e}"))?;
     crate::commands::queue_start_commands(&state);
     Ok(())
+}
+
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a.to_string_lossy().trim_end_matches('\\').eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches('\\')),
+    }
+}
+
+/// Multiplayer's files from the launcher's game folder into `game`: the server (`mp_server.txt`), the join request
+/// (`mp_autoconnect.txt`, taken out there when there is none, so an old one does not join by itself) and the plugin.
+fn mirror_mp_files(package: &Path, game: &Path) {
+    for rel in [r"mods\viper-trainer\mp_server.txt", r"mods\viper-trainer\mp_autoconnect.txt", r"shvi\plugins\furrvi_mp.asi"] {
+        let (src, dst) = (package.join(rel), game.join(rel));
+        if src.is_file() {
+            if let Some(d) = dst.parent() {
+                let _ = std::fs::create_dir_all(d);
+            }
+            let _ = std::fs::copy(&src, &dst);
+        } else if rel.ends_with("mp_autoconnect.txt") {
+            let _ = std::fs::remove_file(&dst);
+        }
+    }
 }
 
 /// The settings file without its 4K Series S picture size, when that is on (CONSOLE SERIES S and PICTURE SIZE 4K,
@@ -616,6 +647,24 @@ mod tests {
         assert!(super::pads_only_controls("DARNER_CONTROLS=dualsense\n", &p));
         assert!(!super::pads_only_controls("DARNER_CONTROLS=dualsense\nDARNER_CONTROLS=keyboard\n", &p));
         assert!(!super::pads_only_controls("DARNER_CONTROLS=\n", &p));
+    }
+
+    #[test]
+    fn multiplayer_files_follow_max() {
+        let t = tempfile::tempdir().unwrap();
+        let (pkg, game) = (t.path().join("pkg"), t.path().join("game"));
+        std::fs::create_dir_all(pkg.join(r"mods\viper-trainer")).unwrap();
+        std::fs::create_dir_all(pkg.join(r"shvi\plugins")).unwrap();
+        std::fs::write(pkg.join(r"mods\viper-trainer\mp_server.txt"), "100.1.2.3 7777").unwrap();
+        std::fs::write(pkg.join(r"shvi\plugins\furrvi_mp.asi"), "x").unwrap();
+        std::fs::create_dir_all(game.join(r"mods\viper-trainer")).unwrap();
+        std::fs::write(game.join(r"mods\viper-trainer\mp_autoconnect.txt"), "connect 1").unwrap();
+        super::mirror_mp_files(&pkg, &game);
+        assert_eq!(std::fs::read_to_string(game.join(r"mods\viper-trainer\mp_server.txt")).unwrap(), "100.1.2.3 7777");
+        assert!(game.join(r"shvi\plugins\furrvi_mp.asi").is_file());
+        assert!(!game.join(r"mods\viper-trainer\mp_autoconnect.txt").exists(), "an old join request is taken out");
+        assert!(super::same_dir(&pkg, &t.path().join("pkg")));
+        assert!(!super::same_dir(&pkg, &game));
     }
 
     #[test]
