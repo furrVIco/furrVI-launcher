@@ -24,6 +24,8 @@ export interface DarnerPrefs {
   selected: boolean;
   overrideSettings: boolean;
   settings: Record<string, string>;
+  /** frames a second shown with frame generation (0: off) */
+  fgCap: number;
 }
 
 export interface DarnerInfo {
@@ -41,7 +43,7 @@ export interface DarnerInfo {
 }
 
 const EMPTY: DarnerInfo = {
-  prefs: { exe: "", gameExe: "", cacheDir: "", selected: false, overrideSettings: false, settings: {} },
+  prefs: { exe: "", gameExe: "", cacheDir: "", selected: false, overrideSettings: false, settings: {}, fgCap: 0 },
   exe: "",
   gameExe: "",
   cacheDir: "",
@@ -355,6 +357,11 @@ function DarnerOptions({ info, onClose }: { info: DarnerInfo; onClose: () => voi
   const [newKey, setNewKey] = useState("");
   const [newVal, setNewVal] = useState("");
   const known = new Set(DARNER_ITEMS.map((i) => i.key));
+  // frame generation's multiplier as the next start reads it (DARNER_MENU_FRAMEGEN: 0 off, 1 = 2x, 2 to 6 = that many)
+  const fgRow = p.overrideSettings && "DARNER_MENU_FRAMEGEN" in p.settings ? p.settings.DARNER_MENU_FRAMEGEN : fileMap.DARNER_MENU_FRAMEGEN;
+  const fgN = Number.parseInt(fgRow ?? "", 10);
+  const fgTimes = fgN === 1 ? 2 : fgN >= 2 && fgN <= 6 ? fgN : 1;
+  const cap = p.fgCap || 0;
   const extra = Object.keys(p.settings).filter((k) => !known.has(k)).sort();
   const set = (k: string, v: string | null) =>
     setP((o) => {
@@ -407,6 +414,30 @@ function DarnerOptions({ info, onClose }: { info: DarnerInfo; onClose: () => voi
             </div>
           </div>
           <Switch checked={p.overrideSettings} onChange={(v) => setP({ ...p, overrideSettings: v })} label="Override Darner's settings" />
+        </div>
+
+        <div className="flex items-start justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
+          <div>
+            <div className="font-semibold text-strong">{tr("FPS cap (with frame gen)")}</div>
+            <div className="mt-1 text-[12.5px] text-soft">
+              {cap > 0
+                ? fgTimes > 1
+                  ? tr("Frame generation ({0}x) shows {1} fps; the game renders {2}. Replaces Darner's own frame rate cap.", fgTimes, cap, Math.round((cap / fgTimes) * 10) / 10)
+                  : tr("Frame generation is off: the game is capped at {0} fps. Replaces Darner's own frame rate cap.", cap)
+                : tr("The frames you see, frame generation's included. Empty or 0: Darner's own frame rate cap (F1) applies.")}
+            </div>
+          </div>
+          <input
+            className={cn(field, "w-24 text-right")}
+            inputMode="numeric"
+            placeholder={tr("Off")}
+            aria-label={tr("FPS cap (with frame gen)")}
+            value={cap > 0 ? String(cap) : ""}
+            onChange={(e) => {
+              const n = Number.parseInt(e.target.value.replace(/\D/g, ""), 10);
+              setP({ ...p, fgCap: Number.isFinite(n) ? Math.min(n, 1000) : 0 });
+            }}
+          />
         </div>
 
         <section className="space-y-2">

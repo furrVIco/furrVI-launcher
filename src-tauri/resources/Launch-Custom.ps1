@@ -122,6 +122,8 @@ else { $env:VICTORY_DISPLAY = 'fullscreen'; $env:VICTORY_WINDOW_MODE = $WindowMo
 # Forks such as VIctory-NVIDIA show the title a keyboard only with MOUSE AND KEYBOARD on; the
 # FurrVI menu reads F4 from the title's keyboard, so turn it on unless the player chose controls.
 if ($Trainer -eq 'On' -and -not $env:VICTORY_MNK -and -not $env:VICTORY_CONTROLS) { $env:VICTORY_MNK = '1' }
+# Darner-based builds read the DARNER_ names.
+if ($Trainer -eq 'On' -and -not $env:DARNER_MNK -and -not $env:DARNER_CONTROLS) { $env:DARNER_MNK = '1' }
 
 if ($DryRun) { Write-Host "Custom build $Exe; dry run: nothing copied, patched or started."; exit 0 }
 

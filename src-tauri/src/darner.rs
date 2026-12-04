@@ -31,6 +31,9 @@ pub struct Prefs {
     pub override_settings: bool,
     /// DARNER_* = value; an empty value writes `KEY=` (Darner: unset)
     pub settings: BTreeMap<String, String>,
+    /// frames a second shown with frame generation (0: no cap of ours); the real frames are capped at this
+    /// divided by frame generation's multiplier
+    pub fg_cap: u32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -438,6 +441,18 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     }
     let mut cmd = std::process::Command::new(&exe);
     cmd.arg("play").arg(&title);
+    // Darner shows the game a pad only unless MOUSE AND KEYBOARD is on, and the FurrVI menu reads F4 from the game's
+    // keyboard: turn it on unless the player chose controls in F1 (or Options). `play` clears DARNER_ variables from
+    // the environment, so it goes as `--set`.
+    let saved = std::fs::read_to_string(settings_file()).unwrap_or_default();
+    if load_dlls.is_some() && !controls_chosen(&saved, &p) {
+        cmd.args(["--set", "DARNER_MNK=1"]);
+    }
+    // FPS cap (with frame gen): frame generation shows `fg_multiplier` frames for each real one, so the real frames
+    // are paced at cap / multiplier. `--set` comes after Darner's own frame rate row, so this wins over it.
+    if let Some(us) = cap_interval_us(p.fg_cap, fg_multiplier(&saved)) {
+        cmd.args(["--set".to_string(), format!("DARNER_FRAME_INTERVAL_US={us}")]);
+    }
     if let Some(d) = exe.parent() {
         cmd.current_dir(d);
     }
@@ -463,8 +478,57 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether the player chose the controls themself: a `DARNER_MNK` or `DARNER_CONTROLS` line in Darner's settings
+/// file (F1), or in the launcher's Options while Override is on.
+fn controls_chosen(saved: &str, p: &Prefs) -> bool {
+    let named = |k: &str| k.eq_ignore_ascii_case("DARNER_MNK") || k.eq_ignore_ascii_case("DARNER_CONTROLS");
+    saved.lines().filter_map(|l| l.trim().split_once('=')).any(|(k, v)| named(k.trim()) && !v.trim().is_empty())
+        || (p.override_settings && p.settings.iter().any(|(k, v)| named(k) && !v.trim().is_empty()))
+}
+
+/// Frames shown for each real one: Darner's `DARNER_MENU_FRAMEGEN` (0 or missing: off, 1: 2x as an older file
+/// says it, 2 to 6: that many). Several lines: the last one counts, as Darner reads the file.
+pub fn fg_multiplier(saved: &str) -> u32 {
+    let v = saved
+        .lines()
+        .filter_map(|l| l.trim().split_once('='))
+        .filter(|(k, _)| k.trim().eq_ignore_ascii_case("DARNER_MENU_FRAMEGEN"))
+        .last()
+        .and_then(|(_, v)| v.trim().parse::<u32>().ok());
+    match v {
+        Some(1) => 2,
+        Some(n @ 2..=6) => n,
+        _ => 1,
+    }
+}
+
+/// The real frames' interval for `cap` frames shown at `times`x, in Darner's range (1 ms to 1 s); `None`: no cap.
+fn cap_interval_us(cap: u32, times: u32) -> Option<u64> {
+    (cap > 0).then(|| ((1_000_000.0 * f64::from(times.max(1)) / f64::from(cap)).round() as u64).clamp(1000, 1_000_000))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fg_cap() {
+        assert_eq!(super::fg_multiplier("DARNER_MENU_FRAMEGEN=2\n"), 2);
+        assert_eq!(super::fg_multiplier("DARNER_MENU_FRAMEGEN=1\n"), 2);
+        assert_eq!(super::fg_multiplier("DARNER_MENU_FRAMEGEN=0\nDARNER_MENU_FRAMEGEN=4\n"), 4);
+        assert_eq!(super::fg_multiplier("DARNER_MENU_FPS=60\n"), 1);
+        assert_eq!(super::cap_interval_us(80, 2), Some(25000));
+        assert_eq!(super::cap_interval_us(120, 4), Some(33333));
+        assert_eq!(super::cap_interval_us(60, 1), Some(16667));
+        assert_eq!(super::cap_interval_us(0, 2), None);
+    }
+
+    #[test]
+    fn controls_choice() {
+        let p = super::Prefs::default();
+        assert!(!super::controls_chosen("# saved\nDARNER_MENU_FPS=60\nDARNER_MNK=\n", &p));
+        assert!(super::controls_chosen("DARNER_MNK=0\n", &p));
+        assert!(super::controls_chosen("DARNER_CONTROLS=gamepad\n", &p));
+    }
+
     use super::*;
 
     #[test]
