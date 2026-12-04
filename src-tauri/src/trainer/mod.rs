@@ -497,14 +497,18 @@ mod tests {
         let before = status(&layout);
         assert!(before.dist_asi.present && before.dist_dll.present);
         assert_ne!(before.state, "missing");
+        // an older launcher's empty overlay.off is taken out again
+        std::fs::create_dir_all(layout.package_dir.join("shvi")).unwrap();
+        std::fs::write(layout.package_dir.join(r"shvi\overlay.off"), b"").unwrap();
         let r = sync(&layout, None).unwrap();
         assert!(r.ok, "{}", r.output);
         assert!(r.output.contains("not patched"), "{}", r.output);
         let after = status(&layout);
         assert!(after.dll_in_sync && after.asi_in_sync);
         assert!(layout.package_dir.join(r"shvi\shvi_core.dll").is_file());
-        // F4 opens FurrVI's menu only: ScriptHook's own "VI TRAINER" overlay is switched off
-        assert!(layout.package_dir.join(r"shvi\overlay.off").is_file());
+        // F4 opens FurrVI's menu only: ScriptHook's own "VI TRAINER" menu is switched off, its overlay stays on
+        assert!(layout.package_dir.join(r"shvi\trainer.menu.off").is_file());
+        assert!(!layout.package_dir.join(r"shvi\overlay.off").exists());
     }
 
     const PKG_TOML: &str = "\u{feff}[viper]\r\nupdate = false\r\n\r\n[keys]\r\nmenu = \"F4\"\r\nspawn_vehicle = \"F5\"\r\ninvincible = \"F9\"\r\n\r\n[mod]\r\nammo = 250\r\n";
