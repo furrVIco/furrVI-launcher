@@ -74,6 +74,7 @@ pub fn run() {
             darner::darner_save,
             darner::darner_launch,
             darner::darner_install,
+            darner::darner_max_latest,
             multiplayer::mp_status,
             multiplayer::mp_start,
             multiplayer::mp_stop,

@@ -1781,7 +1781,7 @@ pub async fn custom_launch(state: State<'_, AppState>, id: String) -> Result<Str
     // A player's install has no Sync-Trainer.ps1 (the developer's script): stage the menu from the copy this
     // launcher carries and patch the game with an installed MID / HIGH build's viper.exe, like "Stage trainer now".
     let mut staged = None;
-    if cfg.trainer.enabled && !layout.sync_trainer_script().is_file() {
+    if cfg.trainer.enabled && layout.dev_sync_script().is_none() {
         let (l, viper) = (layout.clone(), crate::tierbuild::build_viper(&cfg));
         let r = tauri::async_runtime::spawn_blocking(move || trainer::sync(&l, viper)).await.map_err(|e| e.to_string())??;
         if !layout.package_viper().is_file() {

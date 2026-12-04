@@ -72,6 +72,12 @@ impl InstallLayout {
     pub fn sync_trainer_script(&self) -> PathBuf {
         self.furrvi_dir.join("Sync-Trainer.ps1")
     }
+    /// Sync-Trainer.ps1 where it is the developer's (FurrVI-dev beside the FurrVI folder). On a player's PC a
+    /// script of that name (one a tool wrote, say) is never run: the menu comes from this launcher's own copy.
+    pub fn dev_sync_script(&self) -> Option<PathBuf> {
+        let dev = self.furrvi_dir.parent().map(|p| p.join("FurrVI-dev"))?;
+        Some(self.sync_trainer_script()).filter(|s| s.is_file() && dev.is_dir())
+    }
     pub fn paths_script(&self) -> PathBuf {
         self.furrvi_dir.join("paths.ps1")
     }

@@ -928,7 +928,7 @@ dependencies = [
 
 [[package]]
 name = "furrvi-launcher"
-version = "1.0.26"
+version = "1.0.27"
 dependencies = [
  "chrono",
  "discord-rich-presence",

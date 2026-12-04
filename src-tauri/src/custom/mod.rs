@@ -632,8 +632,7 @@ pub fn launch_args(i: &LaunchInput, exe: &Path, script: &Path) -> Vec<String> {
     }
     // A player's install has no Sync-Trainer.ps1: FurrVI stages the trainer itself before the start
     // (`commands::custom_launch`) and the script skips that step.
-    let sync = i.layout.sync_trainer_script();
-    if sync.is_file() {
+    if let Some(sync) = i.layout.dev_sync_script() {
         kv("SyncTrainer", sync.display().to_string());
     }
     kv("ShviCore", i.layout.shvi_core().display().to_string());
@@ -733,6 +732,10 @@ mod tests {
         assert_eq!(after("-SyncTrainer"), None, "no Sync-Trainer.ps1 here: the launcher stages the trainer itself");
         std::fs::create_dir_all(&layout.furrvi_dir).unwrap();
         std::fs::write(layout.sync_trainer_script(), "# sync").unwrap();
+        let a = launch_args(&i, Path::new("C:/b/target/release/victory.exe"), Path::new("C:/s.ps1"));
+        let after = |f: &str| a.iter().position(|x| x == f).map(|i| a[i + 1].as_str());
+        assert_eq!(after("-SyncTrainer"), None, "a player's Sync-Trainer.ps1 (one a tool wrote) is never run");
+        std::fs::create_dir_all(layout.furrvi_dir.parent().unwrap().join("FurrVI-dev")).unwrap();
         let a = launch_args(&i, Path::new("C:/b/target/release/victory.exe"), Path::new("C:/s.ps1"));
         let after = |f: &str| a.iter().position(|x| x == f).map(|i| a[i + 1].as_str());
         assert!(after("-SyncTrainer").unwrap().ends_with("Sync-Trainer.ps1"));

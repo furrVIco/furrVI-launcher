@@ -581,7 +581,8 @@ pub fn stage_furrvi(game_dir: &Path, trainer: bool) -> Vec<String> {
         // ScriptHook's trainer.asi draws its own "VI TRAINER" menu on F4 unless shvi\trainer.menu.off exists;
         // FurrVI only uses it for commands, so F4 must open the FurrVI menu alone. Not shvi\overlay.off (what
         // launchers before 1.0.24 wrote): that turns ScriptHook's whole overlay off, and under MAX (Darner) the
-        // FurrVI menu draws through it, so it never showed. An empty overlay.off is ours: taken out again.
+        // FurrVI menu draws through it, so it never showed. Any overlay.off is taken out (one a tool wrote with text
+        // in it hid the menu on a player's PC).
         let off = game_dir.join(r"shvi\trainer.menu.off");
         if !off.is_file() {
             if let Err(e) = std::fs::write(&off, b"") {
@@ -589,7 +590,7 @@ pub fn stage_furrvi(game_dir: &Path, trainer: bool) -> Vec<String> {
             }
         }
         let old = game_dir.join(r"shvi\overlay.off");
-        if std::fs::metadata(&old).is_ok_and(|m| m.is_file() && m.len() == 0) {
+        if old.exists() {
             if let Err(e) = std::fs::remove_file(&old) {
                 notes.push(format!(r"shvi\overlay.off not removed (the FurrVI menu cannot draw under MAX): {e}"));
             }

@@ -245,6 +245,12 @@ fn copy_over(src: &Path, dst: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The latest furrVI-max release's tag (None when GitHub can't be reached).
+#[tauri::command]
+pub async fn darner_max_latest() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(|| latest_max().ok().map(|(tag, ..)| tag)).await.ok().flatten()
+}
+
 /// Downloads the latest MAX release into the MAX folder, in the background (Info.maxJob shows how it goes).
 #[tauri::command]
 pub fn darner_install(state: State<AppState>) -> Result<(), String> {
@@ -422,6 +428,14 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
         let viper = crate::tierbuild::build_viper(&cfg);
         let l = layout.clone();
         let r = tauri::async_runtime::spawn_blocking(move || crate::trainer::sync(&l, viper)).await.map_err(|e| e.to_string())??;
+        // the patcher ran and failed: the .viper there (if any) is not this menu
+        if r.exit_code.is_some_and(|c| c != 0) {
+            return Err(format!(
+                "The FurrVI menu could not be patched into the game (the patcher stopped with code {}). Close the game and press Play again, or turn the Mod menu off on the Mods page to play MAX without it.\n{}",
+                r.exit_code.unwrap_or_default(),
+                r.output.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("")
+            ));
+        }
         if !layout.package_viper().is_file() {
             return Err(format!(
                 "The FurrVI menu could not be patched into the game ({}). Install MID or HIGH once (FurrVI uses its patcher), or turn the Mod menu off on the Mods page to play MAX without it.",
@@ -452,18 +466,45 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     }
     let mut cmd = std::process::Command::new(&exe);
     cmd.arg("play").arg(&title);
-    // Darner shows the game a pad only unless MOUSE AND KEYBOARD is on, and the FurrVI menu reads F4 from the game's
-    // keyboard: turn it on unless the player chose controls in F1 (or Options). `play` clears DARNER_ variables from
-    // the environment, so it goes as `--set`.
+    // Darner shows the game a pad only unless MOUSE AND KEYBOARD is on (and CONTROLS is AUTO or KEYBOARD), and the
+    // FurrVI menu reads F4 from the game's keyboard: with the menu on, both always (a pad choice in F1 kept F4 from
+    // the game on a player's PC). `play` clears DARNER_ variables from the environment, so they go as `--set`, which
+    // Darner applies after the F1 rows.
     let saved = std::fs::read_to_string(settings_file()).unwrap_or_default();
-    if load_dlls.is_some() && !controls_chosen(&saved, &p) {
+    if load_dlls.is_some() {
         cmd.args(["--set", "DARNER_MNK=1"]);
+        if pads_only_controls(&saved, &p) {
+            cmd.args(["--set", "DARNER_CONTROLS="]); // AUTO (F1 writes AUTO as an empty value)
+        }
     }
     // FPS cap (with frame gen): frame generation shows `fg_multiplier` frames for each real one, so the real frames
-    // are paced at cap / multiplier. `--set` comes after Darner's own frame rate row, so this wins over it.
-    if let Some(us) = cap_interval_us(p.fg_cap, fg_multiplier(&saved)) {
+    // are paced at cap / multiplier. Darner takes DARNER_FRAME_INTERVAL_MS before _US, so both are set (an _MS line
+    // in a player's settings file otherwise wins over the cap).
+    let times = fg_multiplier(&saved);
+    if let Some(us) = cap_interval_us(p.fg_cap, times) {
         cmd.args(["--set".to_string(), format!("DARNER_FRAME_INTERVAL_US={us}")]);
+        cmd.args(["--set".to_string(), format!("DARNER_FRAME_INTERVAL_MS={:.3}", us as f64 / 1000.0)]);
+    } else {
+        // no cap: the launcher's Options have no frame rate row of their own (the cap box is it), so a rate saved
+        // in F1 earlier does not hold the game back unseen; 1000 us is Darner's "as fast as frames are made"
+        cmd.args(["--set", "DARNER_FRAME_INTERVAL_US=1000"]);
+        if saved.lines().any(|l| l.trim().to_ascii_uppercase().starts_with("DARNER_FRAME_INTERVAL_MS=")) {
+            cmd.args(["--set", "DARNER_FRAME_INTERVAL_MS=0"]); // 0: no wait (it goes before _US)
+        }
     }
+    // what this start was, for support (the player sends this file)
+    let _ = std::fs::write(
+        state.config_dir.join("max-launch.log"),
+        format!(
+            "FurrVI {}\nmod menu: {}\nfps cap: {} (frame gen {}x)\n{} {}\n",
+            env!("CARGO_PKG_VERSION"),
+            if load_dlls.is_some() { "on" } else { "off" },
+            if p.fg_cap > 0 { p.fg_cap.to_string() } else { "off".into() },
+            times,
+            exe.display(),
+            cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
+        ),
+    );
     if let Some(d) = exe.parent() {
         cmd.current_dir(d);
     }
@@ -489,28 +530,39 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether the player chose the controls themself: a `DARNER_MNK` or `DARNER_CONTROLS` line in Darner's settings
-/// file (F1), or in the launcher's Options while Override is on.
-fn controls_chosen(saved: &str, p: &Prefs) -> bool {
-    let named = |k: &str| k.eq_ignore_ascii_case("DARNER_MNK") || k.eq_ignore_ascii_case("DARNER_CONTROLS");
-    saved.lines().filter_map(|l| l.trim().split_once('=')).any(|(k, v)| named(k.trim()) && !v.trim().is_empty())
-        || (p.override_settings && p.settings.iter().any(|(k, v)| named(k) && !v.trim().is_empty()))
+/// Whether CONTROLS is GAMEPAD or DUALSENSE (no keyboard reaches the game) in Darner's settings file (F1, the last
+/// line counts), or in the launcher's Options while Override is on.
+fn pads_only_controls(saved: &str, p: &Prefs) -> bool {
+    let pad = |v: &str| matches!(v.trim().to_ascii_lowercase().as_str(), "gamepad" | "dualsense");
+    let file = saved.lines().filter_map(|l| l.trim().split_once('=')).filter(|(k, _)| k.trim().eq_ignore_ascii_case("DARNER_CONTROLS")).last().is_some_and(|(_, v)| pad(v));
+    file || (p.override_settings && p.settings.iter().any(|(k, v)| k.eq_ignore_ascii_case("DARNER_CONTROLS") && pad(v)))
 }
 
 /// Frames shown for each real one: Darner's `DARNER_MENU_FRAMEGEN` (0 or missing: off, 1: 2x as an older file
 /// says it, 2 to 6: that many). Several lines: the last one counts, as Darner reads the file.
 pub fn fg_multiplier(saved: &str) -> u32 {
-    let v = saved
-        .lines()
-        .filter_map(|l| l.trim().split_once('='))
-        .filter(|(k, _)| k.trim().eq_ignore_ascii_case("DARNER_MENU_FRAMEGEN"))
-        .last()
-        .and_then(|(_, v)| v.trim().parse::<u32>().ok());
-    match v {
+    let last = |name: &str| {
+        saved
+            .lines()
+            .filter_map(|l| l.trim().split_once('='))
+            .filter(|(k, _)| k.trim().eq_ignore_ascii_case(name))
+            .last()
+            .map(|(_, v)| v.trim().to_string())
+    };
+    let mut times = match last("DARNER_MENU_FRAMEGEN").and_then(|v| v.parse::<u32>().ok()) {
         Some(1) => 2,
         Some(n @ 2..=6) => n,
         _ => 1,
+    };
+    // a DARNER_FRAMEGEN_X line goes over the row (Darner applies such lines after it); 0: ready, off
+    if let Some(x) = last("DARNER_FRAMEGEN_X").and_then(|v| v.parse::<u32>().ok()) {
+        times = if (2..=6).contains(&x) { x } else { 1 };
     }
+    // FORCE 3X ON RTX 40 turns 2x into 3x
+    if times == 2 && last("DARNER_FORCE_MFG_RTX40").as_deref() == Some("1") {
+        times = 3;
+    }
+    times
 }
 
 /// The real frames' interval for `cap` frames shown at `times`x, in Darner's range (1 ms to 1 s); `None`: no cap.
@@ -535,9 +587,19 @@ mod tests {
     #[test]
     fn controls_choice() {
         let p = super::Prefs::default();
-        assert!(!super::controls_chosen("# saved\nDARNER_MENU_FPS=60\nDARNER_MNK=\n", &p));
-        assert!(super::controls_chosen("DARNER_MNK=0\n", &p));
-        assert!(super::controls_chosen("DARNER_CONTROLS=gamepad\n", &p));
+        assert!(!super::pads_only_controls("# saved\nDARNER_MENU_FPS=60\nDARNER_MNK=0\n", &p));
+        assert!(super::pads_only_controls("DARNER_CONTROLS=gamepad\n", &p));
+        assert!(super::pads_only_controls("DARNER_CONTROLS=dualsense\n", &p));
+        assert!(!super::pads_only_controls("DARNER_CONTROLS=dualsense\nDARNER_CONTROLS=keyboard\n", &p));
+        assert!(!super::pads_only_controls("DARNER_CONTROLS=\n", &p));
+    }
+
+    #[test]
+    fn fg_multiplier_follows_darner() {
+        assert_eq!(super::fg_multiplier("DARNER_MENU_FRAMEGEN=2\nDARNER_FRAMEGEN_X=4\n"), 4);
+        assert_eq!(super::fg_multiplier("DARNER_MENU_FRAMEGEN=2\nDARNER_FORCE_MFG_RTX40=1\n"), 3);
+        assert_eq!(super::fg_multiplier("DARNER_MENU_FRAMEGEN=4\nDARNER_FORCE_MFG_RTX40=1\n"), 4);
+        assert_eq!(super::fg_multiplier("DARNER_MENU_FRAMEGEN=2\nDARNER_FRAMEGEN_X=0\n"), 1);
     }
 
     use super::*;

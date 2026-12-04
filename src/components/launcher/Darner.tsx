@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import { Cpu, Download, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, MoreHorizontal, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Cpu, Download, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, MoreHorizontal, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { exportMaxSettings, perPc, readMaxSettings } from "@/lib/settingsTransfer";
 import { api, isTauri } from "@/services/api";
 import { useApp } from "@/stores/app";
@@ -40,11 +40,25 @@ export interface DarnerInfo {
   file: [string, string][];
   maxDir: string | null;
   maxVersion: string | null;
-  maxJob: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
+  maxJob: {
+    running: boolean;
+    failed: boolean;
+    message: string;
+    received: number;
+    total: number;
+  } | null;
 }
 
 const EMPTY: DarnerInfo = {
-  prefs: { exe: "", gameExe: "", cacheDir: "", selected: false, overrideSettings: false, settings: {}, fgCap: 0 },
+  prefs: {
+    exe: "",
+    gameExe: "",
+    cacheDir: "",
+    selected: false,
+    overrideSettings: false,
+    settings: {},
+    fgCap: 0,
+  },
   exe: "",
   gameExe: "",
   cacheDir: "",
@@ -56,6 +70,20 @@ const EMPTY: DarnerInfo = {
   maxVersion: null,
   maxJob: null,
 };
+
+/** `v1.2.10` → [1, 2, 10]; newer(a, b): a is a later version than b */
+const parts = (v: string) =>
+  v
+    .replace(/^v/i, "")
+    .split(/[.-]/)
+    .map((x) => parseInt(x, 10) || 0);
+export function newer(a: string, b: string): boolean {
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  }
+  return false;
+}
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -87,7 +115,11 @@ export const useDarner = create<DarnerStore>((set, get) => ({
       set({ info: await invoke<DarnerInfo>("darner_save", { prefs }) });
       return true;
     } catch (e) {
-      useApp.getState().toast({ kind: "error", title: tr("Darner settings not saved"), body: errText(e) });
+      useApp.getState().toast({
+        kind: "error",
+        title: tr("Darner settings not saved"),
+        body: errText(e),
+      });
       return false;
     }
   },
@@ -96,14 +128,23 @@ export const useDarner = create<DarnerStore>((set, get) => ({
     try {
       if (isTauri) await invoke("darner_install");
     } catch (e) {
-      toast({ kind: "error", title: tr("MAX download failed"), body: errText(e) });
+      toast({
+        kind: "error",
+        title: tr("MAX download failed"),
+        body: errText(e),
+      });
       return;
     }
     for (;;) {
       await get().refresh();
       const j = get().info?.maxJob;
       if (!j?.running) {
-        if (j) toast({ kind: j.failed ? "error" : "ok", title: tr("MAX"), body: j.message });
+        if (j)
+          toast({
+            kind: j.failed ? "error" : "ok",
+            title: tr("MAX"),
+            body: j.message,
+          });
         return;
       }
       await new Promise((r) => setTimeout(r, 1000));
@@ -145,7 +186,11 @@ export function DarnerPlayButton({ className }: { className?: string }) {
     setBusy(true);
     try {
       if (isTauri) await invoke("darner_launch");
-      toast({ kind: "info", title: tr("Darner is starting"), body: tr("Its console window opens and minimises once the game starts.") });
+      toast({
+        kind: "info",
+        title: tr("Darner is starting"),
+        body: tr("Its console window opens and minimises once the game starts."),
+      });
       if (minimize === "minimize-on-launch") {
         const { getCurrentWindow } = await import("@tauri-apps/api/window");
         void getCurrentWindow().minimize();
@@ -164,7 +209,12 @@ export function DarnerPlayButton({ className }: { className?: string }) {
   if (info && (!info.exeOk || job?.running)) {
     const pct = job?.running && job.total > 0 ? ` ${Math.floor((job.received * 100) / job.total)}%` : "";
     return (
-      <button onClick={() => void install()} disabled={!!job?.running} title={tr("Downloads MAX from github.com/furrVIco/furrVI-max")} className={cn(pill, "bg-white text-ink hover:bg-white/90 disabled:cursor-wait disabled:opacity-90", className)}>
+      <button
+        onClick={() => void install()}
+        disabled={!!job?.running}
+        title={tr("Downloads MAX from github.com/furrVIco/furrVI-max")}
+        className={cn(pill, "bg-white text-ink hover:bg-white/90 disabled:cursor-wait disabled:opacity-90", className)}
+      >
         <span className={cn(disc, "bg-ink text-white")}>
           {job?.running ? <Loader2 className={cn(discIcon, "animate-spin")} aria-label={tr("Working")} /> : <Download className={discIcon} strokeWidth={2.25} />}
         </span>
@@ -207,7 +257,9 @@ export function DarnerCard({ selected, onSelect }: { selected: boolean; onSelect
             alt=""
             draggable={false}
             onError={() => setFailed(true)}
-            style={{ filter: (themed ? "var(--art-filter) brightness(1.4) saturate(1.1) " : "") + "hue-rotate(150deg)" }}
+            style={{
+              filter: (themed ? "var(--art-filter) brightness(1.4) saturate(1.1) " : "") + "hue-rotate(150deg)",
+            }}
             className={cn("theme-art absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]", notSet && "opacity-70")}
           />
         ) : (
@@ -240,7 +292,12 @@ export function DarnerCard({ selected, onSelect }: { selected: boolean; onSelect
 async function pickExe(title: string, defaultPath?: string): Promise<string | null> {
   if (!isTauri) return null;
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const r = await open({ title, multiple: false, defaultPath, filters: [{ name: "exe", extensions: ["exe"] }] });
+  const r = await open({
+    title,
+    multiple: false,
+    defaultPath,
+    filters: [{ name: "exe", extensions: ["exe"] }],
+  });
   return typeof r === "string" ? r : null;
 }
 
@@ -248,6 +305,20 @@ function DarnerMenu({ className }: { className?: string }) {
   const info = useDarnerInfo();
   const save = useDarner((s) => s.save);
   const [open, setOpen] = useState(false);
+  // the latest furrVI-max release, asked when the menu opens: "Update MAX" only when the installed one is behind it
+  const [latest, setLatest] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || !isTauri) return;
+    let live = true;
+    invoke<string | null>("darner_max_latest").then(
+      (t) => live && setLatest(t ?? null),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [open]);
+  const behind = !!(info?.maxVersion && latest && newer(latest, info.maxVersion));
   const [options, setOptions] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -306,7 +377,17 @@ function DarnerMenu({ className }: { className?: string }) {
             type="button"
             className={item}
             disabled={!info?.exeOk}
-            onClick={act(() => info && void api.openPath(info.exe).catch((err) => useApp.getState().toast({ kind: "error", title: tr("Could not open the folder"), body: errText(err) })))}
+            onClick={act(
+              () =>
+                info &&
+                void api.openPath(info.exe).catch((err) =>
+                  useApp.getState().toast({
+                    kind: "error",
+                    title: tr("Could not open the folder"),
+                    body: errText(err),
+                  }),
+                ),
+            )}
           >
             <FolderOpen className="size-4 text-white/60" />
             {tr("Open in Explorer")}
@@ -321,8 +402,20 @@ function DarnerMenu({ className }: { className?: string }) {
               const m = await readMaxSettings();
               // this PC's own lines (its graphics card, paths) stay; the file's settings replace the rest
               const mine = Object.fromEntries(Object.entries(info?.prefs.settings ?? {}).filter(([k, v]) => perPc(k, v)));
-              if (m && info && (await save({ ...info.prefs, ...m, settings: { ...mine, ...m.settings } })))
-                useApp.getState().toast({ kind: "ok", title: tr("{0} settings imported", "MAX"), body: m.overrideSettings ? tr("Override is on: written into darner-settings.txt.") : tr("Override is off: turn it on in Options to use the imported Darner settings.") });
+              if (
+                m &&
+                info &&
+                (await save({
+                  ...info.prefs,
+                  ...m,
+                  settings: { ...mine, ...m.settings },
+                }))
+              )
+                useApp.getState().toast({
+                  kind: "ok",
+                  title: tr("{0} settings imported", "MAX"),
+                  body: m.overrideSettings ? tr("Override is on: written into darner-settings.txt.") : tr("Override is off: turn it on in Options to use the imported Darner settings."),
+                });
             })}
           >
             <FileDown className="size-4 text-white/60" />
@@ -338,23 +431,29 @@ function DarnerMenu({ className }: { className?: string }) {
               if (!info) return;
               // nothing set in Options yet: what Darner uses now
               const settings = Object.keys(info.prefs.settings).length ? info.prefs.settings : Object.fromEntries(info.file.filter(([k]) => k !== "DARNER_MENU_SETTINGS_VERSION"));
-              void exportMaxSettings({ overrideSettings: info.prefs.overrideSettings, settings, fgCap: info.prefs.fgCap });
+              void exportMaxSettings({
+                overrideSettings: info.prefs.overrideSettings,
+                settings,
+                fgCap: info.prefs.fgCap,
+              });
             })}
           >
             <FileUp className="size-4 text-white/60" />
             {tr("Export settings…")}
           </button>
-          <button
-            role="menuitem"
-            type="button"
-            className={item}
-            disabled={!!info?.maxJob?.running}
-            title={tr("Downloads the latest release of github.com/furrVIco/furrVI-max")}
-            onClick={act(() => void useDarner.getState().install())}
-          >
-            <Download className="size-4 text-white/60" />
-            {info?.maxVersion ? tr("Update MAX ({0})", info.maxVersion) : tr("Download MAX")}
-          </button>
+          {(!info?.maxVersion || behind) && (
+            <button
+              role="menuitem"
+              type="button"
+              className={item}
+              disabled={!!info?.maxJob?.running}
+              title={tr("Downloads the latest release of github.com/furrVIco/furrVI-max")}
+              onClick={act(() => void useDarner.getState().install())}
+            >
+              <Download className="size-4 text-white/60" />
+              {info?.maxVersion ? tr("Update MAX ({0} → {1})", info.maxVersion, latest ?? "") : tr("Download MAX")}
+            </button>
+          )}
           <button
             role="menuitem"
             type="button"
@@ -390,13 +489,22 @@ function DarnerOptions({ info, onClose }: { info: DarnerInfo; onClose: () => voi
   const [busy, setBusy] = useState(false);
   const [newKey, setNewKey] = useState("");
   const [newVal, setNewVal] = useState("");
+  // the search box: a row shows when every word of it is in the row's name, key or choices
+  const [query, setQuery] = useState("");
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shows = (...text: (string | undefined)[]) => {
+    const hay = text.join(" ").toLowerCase();
+    return words.every((w) => hay.includes(w));
+  };
   const known = new Set(DARNER_ITEMS.map((i) => i.key));
   // frame generation's multiplier as the next start reads it (DARNER_MENU_FRAMEGEN: 0 off, 1 = 2x, 2 to 6 = that many)
   const fgRow = p.overrideSettings && "DARNER_MENU_FRAMEGEN" in p.settings ? p.settings.DARNER_MENU_FRAMEGEN : fileMap.DARNER_MENU_FRAMEGEN;
   const fgN = Number.parseInt(fgRow ?? "", 10);
   const fgTimes = fgN === 1 ? 2 : fgN >= 2 && fgN <= 6 ? fgN : 1;
   const cap = p.fgCap || 0;
-  const extra = Object.keys(p.settings).filter((k) => !known.has(k)).sort();
+  const extra = Object.keys(p.settings)
+    .filter((k) => !known.has(k))
+    .sort();
   const set = (k: string, v: string | null) =>
     setP((o) => {
       const s = { ...o.settings };
@@ -429,7 +537,11 @@ function DarnerOptions({ info, onClose }: { info: DarnerInfo; onClose: () => voi
               const ok = await save(p);
               setBusy(false);
               if (ok) {
-                useApp.getState().toast({ kind: "ok", title: tr("Darner options saved"), body: p.overrideSettings ? tr("Written into darner-settings.txt; applied again before every start and pre-compile.") : tr("Override is off: Darner keeps its own F1 settings.") });
+                useApp.getState().toast({
+                  kind: "ok",
+                  title: tr("Darner options saved"),
+                  body: p.overrideSettings ? tr("Written into darner-settings.txt; applied again before every start and pre-compile.") : tr("Override is off: Darner keeps its own F1 settings."),
+                });
                 onClose();
               }
             }}
@@ -439,117 +551,164 @@ function DarnerOptions({ info, onClose }: { info: DarnerInfo; onClose: () => voi
         </>
       }
     >
+      <div className="relative mb-3">
+        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-white/40" />
+        <input
+          className={cn(field, "w-full pl-9")}
+          type="search"
+          autoFocus
+          value={query}
+          placeholder={tr("Search settings…")}
+          aria-label={tr("Search settings")}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      </div>
       <div className="max-h-[62vh] space-y-5 overflow-y-auto pr-1 text-sm">
-        <div className="flex items-start justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
-          <div>
-            <div className="font-semibold text-strong">{tr("Override Darner's settings")}</div>
-            <div className="mt-1 text-[12.5px] text-soft">
-              {tr("On: the values below replace the matching lines in darner-settings.txt before every start and pre-compile (the file is backed up as darner-settings.txt.before-launcher). Rows at \"Darner's choice\" are left alone. Off: the file is never touched and F1 decides.")}
+        {shows("Override Darner's settings", tr("Override Darner's settings")) && (
+          <div className="flex items-start justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
+            <div>
+              <div className="font-semibold text-strong">{tr("Override Darner's settings")}</div>
+              <div className="mt-1 text-[12.5px] text-soft">
+                {tr(
+                  'On: the values below replace the matching lines in darner-settings.txt before every start and pre-compile (the file is backed up as darner-settings.txt.before-launcher). Rows at "Darner\'s choice" are left alone. Off: the file is never touched and F1 decides.',
+                )}
+              </div>
             </div>
+            <Switch checked={p.overrideSettings} onChange={(v) => setP({ ...p, overrideSettings: v })} label="Override Darner's settings" />
           </div>
-          <Switch checked={p.overrideSettings} onChange={(v) => setP({ ...p, overrideSettings: v })} label="Override Darner's settings" />
-        </div>
+        )}
 
-        <div className="flex items-start justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
-          <div>
-            <div className="font-semibold text-strong">{tr("FPS cap (with frame gen)")}</div>
-            <div className="mt-1 text-[12.5px] text-soft">
-              {cap > 0
-                ? fgTimes > 1
-                  ? tr("Frame generation ({0}x) shows {1} fps; the game renders {2}. Replaces Darner's own frame rate cap.", fgTimes, cap, Math.round((cap / fgTimes) * 10) / 10)
-                  : tr("Frame generation is off: the game is capped at {0} fps. Replaces Darner's own frame rate cap.", cap)
-                : tr("The frames you see, frame generation's included. Empty or 0: Darner's own frame rate cap (F1) applies.")}
+        {shows("FPS cap frame rate limit framerate frame gen", tr("FPS cap (with frame gen)")) && (
+          <div className="flex items-start justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
+            <div>
+              <div className="font-semibold text-strong">{tr("FPS cap (with frame gen)")}</div>
+              <div className="mt-1 text-[12.5px] text-soft">
+                {cap > 0
+                  ? fgTimes > 1
+                    ? tr("Frame generation ({0}x) shows {1} fps; the game renders {2}. Replaces Darner's own frame rate cap.", fgTimes, cap, Math.round((cap / fgTimes) * 10) / 10)
+                    : tr("Frame generation is off: the game is capped at {0} fps. Replaces Darner's own frame rate cap.", cap)
+                  : tr("The frames you see, frame generation's included. Empty or 0: no cap.")}
+              </div>
             </div>
+            <input
+              className={cn(field, "w-24 text-right")}
+              inputMode="numeric"
+              placeholder={tr("Off")}
+              aria-label={tr("FPS cap (with frame gen)")}
+              value={cap > 0 ? String(cap) : ""}
+              onChange={(e) => {
+                const n = Number.parseInt(e.target.value.replace(/\D/g, ""), 10);
+                setP({
+                  ...p,
+                  fgCap: Number.isFinite(n) ? Math.min(n, 1000) : 0,
+                });
+              }}
+            />
           </div>
-          <input
-            className={cn(field, "w-24 text-right")}
-            inputMode="numeric"
-            placeholder={tr("Off")}
-            aria-label={tr("FPS cap (with frame gen)")}
-            value={cap > 0 ? String(cap) : ""}
-            onChange={(e) => {
-              const n = Number.parseInt(e.target.value.replace(/\D/g, ""), 10);
-              setP({ ...p, fgCap: Number.isFinite(n) ? Math.min(n, 1000) : 0 });
-            }}
-          />
-        </div>
+        )}
 
-        <section className="space-y-2">
-          <h3 className="label-micro text-white/60">{tr("Paths")}</h3>
-          {(
+        {(() => {
+          const paths = (
             [
               ["exe", "darner.exe", info.exe],
               ["gameExe", "game_scarlett_master.exe", info.gameExe],
               ["cacheDir", "DARNER_CACHE_DIR", info.cacheDir],
             ] as const
-          ).map(([k, label, now]) => (
-            <label key={k} className="grid grid-cols-[180px_1fr] items-center gap-3">
-              <span className="text-[13px] text-soft">{label}</span>
-              <input className={field} value={p[k] || now} onChange={(e) => setP({ ...p, [k]: e.target.value })} />
-            </label>
-          ))}
-        </section>
+          ).filter(([, label]) => shows("path folder", label));
+          return paths.length ? (
+            <section className="space-y-2">
+              <h3 className="label-micro text-white/60">{tr("Paths")}</h3>
+              {paths.map(([k, label, now]) => (
+                <label key={k} className="grid grid-cols-[180px_1fr] items-center gap-3">
+                  <span className="text-[13px] text-soft">{label}</span>
+                  <input className={field} value={p[k] || now} onChange={(e) => setP({ ...p, [k]: e.target.value })} />
+                </label>
+              ))}
+            </section>
+          ) : null;
+        })()}
 
-        <section className="space-y-2">
-          <h3 className="label-micro text-white/60">{tr("Settings (Darner's F1 menu)")}</h3>
-          {DARNER_ITEMS.map((it) => {
-            const has = it.key in p.settings;
-            const v = p.settings[it.key];
-            const now = fileMap[it.key];
-            const sel = !has ? UNSET : v === "" ? EMPTY_VALUE : v;
-            const choices = it.values.map(([val, label]) => [val === "" ? EMPTY_VALUE : val, label] as [string, string]);
-            if (has && v !== "" && !choices.some(([c]) => c === v)) choices.push([v, v]);
-            return (
-              <div key={it.key} className="grid grid-cols-[180px_1fr] items-center gap-3">
-                <span className="text-[13px] text-soft" title={it.key}>
-                  {it.label}
-                </span>
-                {it.values.length ? (
-                  <select className={field} value={sel} onChange={(e) => set(it.key, e.target.value === UNSET ? null : e.target.value === EMPTY_VALUE ? "" : e.target.value)}>
-                    <option value={UNSET}>{tr("Darner's choice")}{now !== undefined ? ` (${now || tr("unset")})` : ""}</option>
-                    {choices.map(([c, label]) => (
-                      <option key={c} value={c}>
-                        {label || tr("Off / unset")}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input className={field} value={v ?? ""} placeholder={now ?? tr("Darner's choice")} onChange={(e) => set(it.key, e.target.value === "" ? null : e.target.value)} />
-                )}
-              </div>
-            );
-          })}
-        </section>
+        {(() => {
+          // the FPS cap box above sets the frame rate: no row of Darner's own for it
+          const rows = DARNER_ITEMS.filter((it) => it.key !== "DARNER_MENU_FPS" && shows(it.label, tr(it.label), it.key, ...it.values.map(([, l]) => l)));
+          return rows.length ? (
+            <section className="space-y-2">
+              <h3 className="label-micro text-white/60">{tr("Settings (Darner's F1 menu)")}</h3>
+              {rows.map((it) => {
+                const has = it.key in p.settings;
+                const v = p.settings[it.key];
+                const now = fileMap[it.key];
+                const sel = !has ? UNSET : v === "" ? EMPTY_VALUE : v;
+                const choices = it.values.map(([val, label]) => [val === "" ? EMPTY_VALUE : val, label] as [string, string]);
+                if (has && v !== "" && !choices.some(([c]) => c === v)) choices.push([v, v]);
+                return (
+                  <div key={it.key} className="grid grid-cols-[180px_1fr] items-center gap-3">
+                    <span className="text-[13px] text-soft" title={it.key}>
+                      {it.label}
+                    </span>
+                    {it.values.length ? (
+                      <select className={field} value={sel} onChange={(e) => set(it.key, e.target.value === UNSET ? null : e.target.value === EMPTY_VALUE ? "" : e.target.value)}>
+                        <option value={UNSET}>
+                          {tr("Darner's choice")}
+                          {now !== undefined ? ` (${now || tr("unset")})` : ""}
+                        </option>
+                        {choices.map(([c, label]) => (
+                          <option key={c} value={c}>
+                            {label || tr("Off / unset")}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input className={field} value={v ?? ""} placeholder={now ?? tr("Darner's choice")} onChange={(e) => set(it.key, e.target.value === "" ? null : e.target.value)} />
+                    )}
+                  </div>
+                );
+              })}
+            </section>
+          ) : null;
+        })()}
 
-        <section className="space-y-2">
-          <h3 className="label-micro text-white/60">{tr("Other DARNER_ flags")}</h3>
-          {extra.map((k) => (
-            <div key={k} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-              <code className="truncate text-[12.5px] text-white/80">{k}</code>
-              <input className={field} value={p.settings[k]} placeholder={tr("empty = unset")} onChange={(e) => set(k, e.target.value)} />
-              <button type="button" aria-label={tr("Remove")} className="rounded-lg p-2 text-white/60 hover:bg-white/10" onClick={() => set(k, null)}>
-                <Trash2 className="size-4" />
+        {(!words.length || extra.some((k) => shows(k)) || shows("other DARNER_ flags")) && (
+          <section className="space-y-2">
+            <h3 className="label-micro text-white/60">{tr("Other DARNER_ flags")}</h3>
+            {extra
+              .filter((k) => shows(k, p.settings[k]) || shows("other DARNER_ flags"))
+              .map((k) => (
+                <div key={k} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+                  <code className="truncate text-[12.5px] text-white/80">{k}</code>
+                  <input className={field} value={p.settings[k]} placeholder={tr("empty = unset")} onChange={(e) => set(k, e.target.value)} />
+                  <button type="button" aria-label={tr("Remove")} className="rounded-lg p-2 text-white/60 hover:bg-white/10" onClick={() => set(k, null)}>
+                    <Trash2 className="size-4" />
+                  </button>
+                </div>
+              ))}
+            <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+              <input className={field} value={newKey} placeholder="DARNER_…" onChange={(e) => setNewKey(e.target.value.toUpperCase())} />
+              <input className={field} value={newVal} placeholder={tr("value")} onChange={(e) => setNewVal(e.target.value)} />
+              <button
+                type="button"
+                aria-label={tr("Add")}
+                disabled={!/^DARNER_[A-Z0-9_]+$/.test(newKey)}
+                className="rounded-lg p-2 text-white/80 hover:bg-white/10 disabled:opacity-30"
+                onClick={() => {
+                  set(newKey, newVal);
+                  setNewKey("");
+                  setNewVal("");
+                }}
+              >
+                <Plus className="size-4" />
               </button>
             </div>
-          ))}
-          <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-            <input className={field} value={newKey} placeholder="DARNER_…" onChange={(e) => setNewKey(e.target.value.toUpperCase())} />
-            <input className={field} value={newVal} placeholder={tr("value")} onChange={(e) => setNewVal(e.target.value)} />
-            <button
-              type="button"
-              aria-label={tr("Add")}
-              disabled={!/^DARNER_[A-Z0-9_]+$/.test(newKey)}
-              className="rounded-lg p-2 text-white/80 hover:bg-white/10 disabled:opacity-30"
-              onClick={() => {
-                set(newKey, newVal);
-                setNewKey("");
-                setNewVal("");
-              }}
-            >
-              <Plus className="size-4" />
-            </button>
-          </div>
-        </section>
+          </section>
+        )}
+        {words.length > 0 &&
+          !shows(
+            "Override Darner's settings",
+            "FPS cap frame rate limit framerate frame gen",
+            "path folder darner.exe game_scarlett_master.exe DARNER_CACHE_DIR other DARNER_ flags",
+            ...extra,
+            ...DARNER_ITEMS.flatMap((it) => [it.label, it.key, ...it.values.map(([, l]) => l)]),
+          ) && <p className="py-6 text-center text-[13px] text-soft">{tr('No settings match "{0}".', query)}</p>}
       </div>
     </Dialog>
   );

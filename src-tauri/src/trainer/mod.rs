@@ -414,8 +414,7 @@ pub fn sync(layout: &InstallLayout, viper: Option<(PathBuf, PathBuf)>) -> Result
     if !crate::processes::list_game_processes().is_empty() {
         return Err("Close the game before staging the trainer (its files are in use).".into());
     }
-    let script = layout.sync_trainer_script();
-    if !script.is_file() {
+    if layout.dev_sync_script().is_none() {
         return sync_bundled(layout, viper);
     }
     let program = crate::launcher::powershell_exe();
