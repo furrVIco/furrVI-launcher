@@ -490,6 +490,11 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     }
     if load_dlls.is_some() {
         cmd.args(["--set", "DARNER_MNK=1"]);
+        // the multiplayer chat holds the keys back from the game while it types (Darner's DARNER_INPUT_LOCK, FurrVI's
+        // build); a "1" a game left behind when it closed with the chat open would keep every key from the next one
+        let lock = game_dir.join(r"mods\viper-trainer\mp_input_lock.bin");
+        let _ = std::fs::write(&lock, b"0");
+        cmd.arg("--set").arg(format!("DARNER_INPUT_LOCK={}", lock.display()));
         if pads_only_controls(&saved, &p) {
             cmd.args(["--set", "DARNER_CONTROLS="]); // AUTO (F1 writes AUTO as an empty value)
         }
@@ -568,6 +573,7 @@ fn mirror_mp_files(package: &Path, game: &Path) {
             let _ = std::fs::remove_file(&dst);
         }
     }
+    crate::tierbuild::mark_multiplayer(game);
 }
 
 /// The settings file without its 4K Series S picture size, when that is on (CONSOLE SERIES S and PICTURE SIZE 4K,
@@ -663,6 +669,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(game.join(r"mods\viper-trainer\mp_server.txt")).unwrap(), "100.1.2.3 7777");
         assert!(game.join(r"shvi\plugins\furrvi_mp.asi").is_file());
         assert!(!game.join(r"mods\viper-trainer\mp_autoconnect.txt").exists(), "an old join request is taken out");
+        assert!(game.join(r"mods\viper-trainer\mp_available.txt").is_file(), "the menu shows Multiplayer there");
         assert!(super::same_dir(&pkg, &t.path().join("pkg")));
         assert!(!super::same_dir(&pkg, &game));
     }

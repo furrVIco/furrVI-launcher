@@ -559,6 +559,20 @@ pub fn delete(cfg: &AppConfig, t: Tier) -> Result<(), String> {
     std::fs::remove_dir_all(&dir).map_err(|e| format!("Could not delete {}: {e}", dir.display()))
 }
 
+/// The FurrVI menu shows its Multiplayer section only where the game has the multiplayer plugin
+/// (`shvi\plugins\furrvi_mp.asi`): `mods\viper-trainer\mp_available.txt` says so, and goes where it does not.
+pub fn mark_multiplayer(game_dir: &Path) {
+    let mark = game_dir.join(r"mods\viper-trainer\mp_available.txt");
+    if game_dir.join(r"shvi\plugins\furrvi_mp.asi").is_file() {
+        if let Some(d) = mark.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::write(&mark, b"multiplayer");
+    } else {
+        let _ = std::fs::remove_file(&mark);
+    }
+}
+
 /// Copies the bundled FurrVI menu into the game folder and puts the emote pack into its anim.rpf
 /// (a launch of a downloaded build; the original MID/HIGH scripts stage it themselves).
 pub fn stage_furrvi(game_dir: &Path, trainer: bool) -> Vec<String> {
@@ -589,6 +603,7 @@ pub fn stage_furrvi(game_dir: &Path, trainer: bool) -> Vec<String> {
                 notes.push(format!(r"shvi\trainer.menu.off not written (ScriptHook's own menu stays on F4): {e}"));
             }
         }
+        mark_multiplayer(game_dir);
         let old = game_dir.join(r"shvi\overlay.off");
         if old.exists() {
             if let Err(e) = std::fs::remove_file(&old) {
