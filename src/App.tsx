@@ -24,11 +24,12 @@ import { Saves } from "@/pages/Saves";
 import { Tools } from "@/pages/Tools";
 import { Runs } from "@/pages/Runs";
 import { Settings } from "@/pages/Settings";
+import { Multiplayer } from "@/pages/Multiplayer";
 import { cn } from "@/lib/cn";
 import { DEMO } from "@/lib/demo";
 
 import { tr } from "@/lib/i18n";
-const PAGES = { home: Home, graphics: Graphics, hardware: Hardware, keybinds: Graphics, modmenu: ModMenu, saves: Saves, tools: Tools, runs: Runs, settings: Settings };
+const PAGES = { home: Home, graphics: Graphics, hardware: Hardware, keybinds: Graphics, modmenu: ModMenu, saves: Saves, tools: Tools, runs: Runs, multiplayer: Multiplayer, settings: Settings };
 
 /** Soft rise — between onboarding and the app, one slides in as the other drifts out. */
 const phaseEase = [0.22, 1, 0.36, 1] as const;

@@ -59,17 +59,30 @@ if ($PlayHome) {
 }
 if (-not $env:VICTORY_GAME_DIR) { throw 'The build script did not set VICTORY_GAME_DIR.' }
 Write-Host "== FurrVI: cache $(if ($env:VICTORY_CACHE_DIR) { $env:VICTORY_CACHE_DIR } else { '(the build''s default)' })"
-Write-Host "== FurrVI: $Runtime shaders $($env:VICTORY_GAME_DIR)"
-# no 2>&1: Windows PowerShell turns a program's stderr into errors; the launcher reads both streams itself
 $jobsArg = @()
 if ($Jobs -gt 0) { $jobsArg = @('--jobs', "$Jobs") }
+$help = (& $Runtime help 2>$null) -join "`n"
+
+# Hosts with `preload` (Darner): shaders, the pipelines earlier starts wrote down, and the pipelines a start needs
+# while it loads stored in the pipeline library it starts with, in one command. It prints "Pipeline warm-up" when
+# the shaders are done; the launcher's progress reads the pipeline phase from the marker line written there.
+if ($help -match '(?m)^\s+preload\s') {
+    Write-Host "== FurrVI: $Runtime preload $($env:VICTORY_GAME_DIR)"
+    & $Runtime preload $env:VICTORY_GAME_DIR @jobsArg | ForEach-Object {
+        if ($_ -like 'Pipeline warm-up*') { Write-Host '== FurrVI: warming pipelines' }
+        Write-Host $_
+    }
+    exit $LASTEXITCODE
+}
+
+Write-Host "== FurrVI: $Runtime shaders $($env:VICTORY_GAME_DIR)"
+# no 2>&1: Windows PowerShell turns a program's stderr into errors; the launcher reads both streams itself
 & $Runtime shaders $env:VICTORY_GAME_DIR @jobsArg
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # Then the host pipelines of every pipeline earlier starts of this build wrote down (`<host> warm`), into the GPU
 # driver's cache on disk, so a start doesn't stutter while the driver builds them. It goes on where it stopped and
 # does nothing more once all are made (a fresh install has none until its first start). Not fatal: the shaders stand.
-$help = (& $Runtime help 2>$null) -join "`n"
 if ($help -match '(?m)^\s+warm\s') {
     Write-Host '== FurrVI: warming pipelines'
     & $Runtime warm @jobsArg

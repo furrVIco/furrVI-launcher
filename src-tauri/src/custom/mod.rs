@@ -29,11 +29,29 @@ pub fn has_source(dir: &Path) -> bool {
 /// Adds the VICTORY_LOAD_DLLS host-DLL loader to `apps/victory/src/run.rs`: a call right before the
 /// title's main thread starts, and the function at the end of the file. Idempotent.
 pub fn apply_trainer_loader(repo: &Path) -> Result<&'static str, String> {
-    let file = repo.join(r"apps\victory\src\run.rs");
+    let file = host_app(repo).map(|a| a.dir.join(r"src\run.rs")).unwrap_or_else(|| repo.join(r"apps\victory\src\run.rs"));
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    // The loader's kernel32 GetProcAddress takes the return type the fork's own declaration has: two differing
+    // ones warn (`clashing_extern_declarations`). The loader works with either.
+    const MUT: &str = "fn GetProcAddress(module: *mut core::ffi::c_void, name: *const u8) -> *mut core::ffi::c_void;";
+    const CONST: &str = "fn GetProcAddress(module: *mut core::ffi::c_void, name: *const u8) -> *const core::ffi::c_void;";
+    let src_dir = file.parent().map(Path::to_path_buf).unwrap_or_default();
+    let fork_const = std::fs::read_dir(&src_dir).into_iter().flatten().flatten().filter(|e| e.path() != file && e.path().extension().is_some_and(|x| x == "rs")).any(|e| {
+        std::fs::read_to_string(e.path()).is_ok_and(|t| t.lines().any(|l| l.contains("fn GetProcAddress(") && l.contains("-> *const")))
+    });
+    let (from, to) = if fork_const { (MUT, CONST) } else { (CONST, MUT) };
     if text.contains("VICTORY_LOAD_DLLS") || text.contains("fn load_host_dlls") {
+        // an earlier FurrVI patch: only its own declaration (inside load_host_dlls) is brought in line
+        if let Some(at) = text.find("fn load_host_dlls") {
+            if text[at..].contains(from) {
+                let fixed = format!("{}{}", &text[..at], text[at..].replacen(from, to, 1));
+                std::fs::write(&file, fixed).map_err(|e| e.to_string())?;
+                return Ok("already present (GetProcAddress declaration matched to the fork's)");
+            }
+        }
         return Ok("already present");
     }
+    let loader = LOADER_FN.replace(MUT, to);
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut out = String::with_capacity(text.len() + LOADER_FN.len() + 256);
     let mut inserted = false;
@@ -49,11 +67,12 @@ pub fn apply_trainer_loader(repo: &Path) -> Result<&'static str, String> {
     if !inserted {
         return Err(format!("{} has no `{LOADER_ANCHOR}` line to hook; the trainer cannot load in this fork.", file.display()));
     }
+    keep_original(&file, &text);
     if !out.ends_with('\n') {
         out.push_str(nl);
     }
     out.push_str(nl);
-    out.push_str(&LOADER_FN.replace("\r\n", "\n").replace('\n', nl));
+    out.push_str(&loader.replace("\r\n", "\n").replace('\n', nl));
     std::fs::write(&file, out).map_err(|e| e.to_string())?;
     Ok("added")
 }
@@ -74,7 +93,7 @@ const WINDOW_FIX_EDITS: &[(&str, &str)] = &[
 
 /// Adds the window fix to a fork. Idempotent; a fork whose window code differs is left as it is (Err says why).
 pub fn apply_window_fix(repo: &Path) -> Result<&'static str, String> {
-    let file = repo.join(WINDOW_FIX_FILE);
+    let file = hle_lifecycle(repo);
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
     if text.contains("fn furrvi_window_fix") {
         return Ok("already present");
@@ -87,6 +106,7 @@ pub fn apply_window_fix(repo: &Path) -> Result<&'static str, String> {
         }
         out = out.replacen(anchor, with, 1);
     }
+    keep_original(&file, &text);
     if !out.ends_with('\n') {
         out.push('\n');
     }
@@ -94,6 +114,35 @@ pub fn apply_window_fix(repo: &Path) -> Result<&'static str, String> {
     out.push_str(&WINDOW_FIX_FN.replace("\r\n", "\n"));
     std::fs::write(&file, out.replace('\n', nl)).map_err(|e| e.to_string())?;
     Ok("added")
+}
+
+/// The fork's `lifecycle.rs`: `crates\victory-hle`, else the HLE crate a renamed fork has (`crates\darner-hle`).
+fn hle_lifecycle(repo: &Path) -> PathBuf {
+    let main = repo.join(WINDOW_FIX_FILE);
+    if main.is_file() {
+        return main;
+    }
+    let mut c: Vec<PathBuf> = std::fs::read_dir(repo.join("crates"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with("-hle"))
+        .map(|e| e.path().join(r"src\modules\lifecycle.rs"))
+        .filter(|p| p.is_file())
+        .collect();
+    c.sort();
+    c.into_iter().next().unwrap_or(main)
+}
+
+/// Before FurrVI first patches a file in a fork, its original is kept beside it (`<file>.furrvi-orig`), so a
+/// folder imported from this PC (not a clone) can be put back by hand.
+fn keep_original(file: &Path, text: &str) {
+    let mut orig = file.as_os_str().to_owned();
+    orig.push(".furrvi-orig");
+    let orig = PathBuf::from(orig);
+    if !orig.exists() {
+        let _ = std::fs::write(orig, text);
+    }
 }
 
 pub fn parse_github_url(url: &str) -> Result<(String, String), String> {
@@ -172,6 +221,77 @@ pub struct CustomStatus {
     pub log_tail: Vec<String>,
     /// The last build stopped for want of Rust / the C++ build tools: Build again offers to install them.
     pub needs_tools: bool,
+    /// A folder on this PC imported as it is (not cloned by FurrVI): deleting never touches its files.
+    pub imported: bool,
+}
+
+/// Imported from a folder on this PC: its "url" is that folder.
+pub fn is_imported(b: &CustomBuild) -> bool {
+    !b.url.starts_with("https://") && Path::new(&b.url) == Path::new(&b.dir)
+}
+
+/// The host program in a fork: `apps\victory`, or the app a renamed fork has (`apps\darner`), found by the
+/// `spawn_main(` that starts the title in its `src\run.rs`.
+pub struct HostApp {
+    pub dir: PathBuf,
+    /// Its cargo package (`cargo build -p`).
+    pub package: String,
+    /// The programs it builds (`[[bin]] name`s, else the package name).
+    pub bins: Vec<String>,
+}
+
+pub fn host_app(repo: &Path) -> Option<HostApp> {
+    let read = |dir: PathBuf| {
+        let manifest = dir.join("Cargo.toml");
+        let package = package_name(&manifest)?;
+        let mut bins = bin_names(&manifest);
+        if bins.is_empty() {
+            bins.push(package.clone());
+        }
+        Some(HostApp { dir, package, bins })
+    };
+    let main = repo.join(r"apps\victory");
+    if main.join("Cargo.toml").is_file() {
+        return read(main);
+    }
+    let mut apps: Vec<PathBuf> = std::fs::read_dir(repo.join("apps")).ok()?.flatten().map(|e| e.path()).filter(|p| p.join("Cargo.toml").is_file()).collect();
+    apps.sort();
+    let runs_title = |p: &PathBuf| std::fs::read_to_string(p.join(r"src\run.rs")).is_ok_and(|t| t.contains(LOADER_ANCHOR) || t.contains("spawn_main("));
+    let pick = match apps.iter().position(runs_title) {
+        Some(i) => apps.swap_remove(i),
+        None if apps.len() == 1 => apps.pop()?,
+        None => return None,
+    };
+    read(pick)
+}
+
+/// `[package] name` of a Cargo manifest.
+fn package_name(manifest: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(manifest).ok()?;
+    let mut in_pkg = false;
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_pkg = line == "[package]";
+        } else if in_pkg {
+            if let Some(v) = line.strip_prefix("name").map(str::trim_start).and_then(|r| r.strip_prefix('=')) {
+                let v = v.trim().trim_matches('"');
+                if !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                    return Some(v.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// While cargo runs: how many crates it has compiled and the last one, from its log.
+fn build_progress(log: &Path) -> Option<String> {
+    let text = std::fs::read(log).map(|b| String::from_utf8_lossy(&b).into_owned()).ok()?;
+    // only this build's part of the log (after FurrVI's `cargo build` line)
+    let text = text.rsplit_once("== FurrVI: cargo build").map(|(_, t)| t.to_string()).unwrap_or(text);
+    let compiled: Vec<&str> = text.lines().map(str::trim).filter_map(|l| l.strip_prefix("Compiling ")).collect();
+    let last = compiled.last()?.split_whitespace().next().unwrap_or("");
+    Some(format!("Building with cargo: {} crates compiled, now {last}… (the last one, the host, takes longest)", compiled.len()))
 }
 
 /// Saves and logs live next to the clone, not in it: VIctory refuses game data inside its source tree.
@@ -196,8 +316,8 @@ pub fn find_exe(dir: &Path) -> Option<PathBuf> {
     if main.is_file() {
         return Some(main);
     }
-    // a fork that renames its program (`[[bin]] name = "whiplash-nvidia"` in apps\victory\Cargo.toml)
-    for name in bin_names(&dir.join(r"apps\victory\Cargo.toml")) {
+    // a fork that renames its program (`[[bin]] name = "whiplash-nvidia"`) or its app (`apps\darner`)
+    for name in exe_names(dir) {
         let exe = rel.join(format!("{name}.exe"));
         if exe.is_file() {
             return Some(exe);
@@ -227,11 +347,14 @@ pub fn status(b: &CustomBuild, job: Option<&Job>) -> CustomStatus {
     let exe = find_exe(dir);
     let job = job.map(|j| j.lock().unwrap().clone());
     let (state, step, message, log) = match &job {
-        Some(j) if matches!(j.step, Step::Tools | Step::Cloning | Step::Building) => ("installing", Some(j.step.clone()), j.message.clone(), Some(j.log.clone())),
+        Some(j) if matches!(j.step, Step::Tools | Step::Cloning | Step::Building) => {
+            let msg = if j.step == Step::Building { build_progress(Path::new(&j.log)).unwrap_or_else(|| j.message.clone()) } else { j.message.clone() };
+            ("installing", Some(j.step.clone()), msg, Some(j.log.clone()))
+        }
         Some(j) if j.step == Step::Failed => ("failed", Some(Step::Failed), j.message.clone(), Some(j.log.clone())),
         _ if !dir.is_dir() => ("missing", None, format!("{} no longer exists.", dir.display()), None),
         _ if exe.is_some() => ("ready", job.as_ref().map(|j| j.step.clone()), "Built and ready to play.".into(), job.as_ref().map(|j| j.log.clone())),
-        _ => ("not-built", None, "Cloned, but no target\\release\\victory.exe yet. Build it again.".into(), job.as_ref().map(|j| j.log.clone())),
+        _ => ("not-built", None, format!("{}, but no target\\release\\{}.exe yet. Build it.", if is_imported(b) { "Imported" } else { "Cloned" }, exe_names(dir).first().map(String::as_str).unwrap_or("victory")), job.as_ref().map(|j| j.log.clone())),
     };
     let trainer_loader = exe.as_deref().and_then(|e| facts::file_contains(e, &["VICTORY_LOAD_DLLS", "VICTORY_SHVI_CORE"]).ok()).map(|v| v.iter().any(|x| *x));
     CustomStatus {
@@ -245,6 +368,7 @@ pub fn status(b: &CustomBuild, job: Option<&Job>) -> CustomStatus {
         log_tail: log.as_deref().map(|l| tail(Path::new(l), 12)).unwrap_or_default(),
         log,
         needs_tools: job.as_ref().map(|j| j.step == Step::Failed && j.needs_tools).unwrap_or(false),
+        imported: is_imported(b),
     }
 }
 
@@ -271,7 +395,8 @@ pub(crate) fn run_logged(cmd: &mut Command, log: &Path) -> Result<(), String> {
 /// Installs the build tools if needed (and allowed), gets the source unless the folder already has it (git clone,
 /// or GitHub's zip without git), and builds, in the background.
 pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job {
-    let job: Job = Arc::new(Mutex::new(JobState { step: Step::Cloning, log: log.display().to_string(), message: "Cloning…".into(), needs_tools: false }));
+    let first = if is_imported(b) || has_source(Path::new(&b.dir)) { "Preparing the source…" } else { "Cloning…" };
+    let job: Job = Arc::new(Mutex::new(JobState { step: Step::Cloning, log: log.display().to_string(), message: first.into(), needs_tools: false }));
     let (j, b) = (job.clone(), b.clone());
     std::thread::spawn(move || {
         let set = |step: Step, msg: &str| {
@@ -304,7 +429,13 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
         let Some(cargo) = toolchain::find_cargo() else {
             return set(Step::Failed, "cargo.exe was not found after installing Rust.");
         };
-        if has_source(&dir) {
+        if is_imported(&b) {
+            if !dir.join("Cargo.toml").is_file() {
+                note(&format!("{} has no Cargo.toml.", dir.display()));
+                return set(Step::Failed, &format!("{} no longer holds the fork's source (no Cargo.toml).", dir.display()));
+            }
+            note(&format!("Imported folder; building it where it is: {}", dir.display()));
+        } else if has_source(&dir) {
             note("Already cloned; building the existing checkout.");
         } else if tools.git.is_none() && b.url.starts_with("https://github.com/") {
             set(Step::Cloning, "Downloading the source…");
@@ -335,11 +466,18 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
             Err(e) => note(&format!("window fix not added: {e}")),
         }
         set(Step::Building, "Building with cargo (this takes several minutes)…");
-        note("cargo build --release");
+        // only the host program: a workspace's tools and xtask aren't needed to play (and may not build here)
+        let app = host_app(&dir);
+        let mut args = vec!["build".to_string(), "--release".into()];
+        if let Some(a) = &app {
+            args.extend(["-p".into(), a.package.clone()]);
+        }
+        note(&format!("cargo {}", args.join(" ")));
+        let started = std::time::SystemTime::now();
         // A global CARGO_TARGET_DIR would put the exe outside the clone, where find_exe looks. A repo's pinned
         // toolchain (rust-toolchain.toml) is fetched by rustup on first use.
         let mut cargo_cmd = Command::new(&cargo);
-        cargo_cmd.args(["build", "--release"]).current_dir(&dir).env_remove("CARGO_TARGET_DIR").env("RUSTUP_AUTO_INSTALL", "1").env("PATH", toolchain::build_path(&cargo));
+        cargo_cmd.args(&args).current_dir(&dir).env_remove("CARGO_TARGET_DIR").env("RUSTUP_AUTO_INSTALL", "1").env("PATH", toolchain::build_path(&cargo));
         // FurrVI's own unpacked C++ tools (no Visual Studio on this PC): their PATH / INCLUDE / LIB, cargo's bin first
         for (k, v) in toolchain::msvc_env() {
             let v = if k == "PATH" { format!("{};{v}", cargo.parent().map(|p| p.display().to_string()).unwrap_or_default()) } else { v };
@@ -349,14 +487,31 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
             note(&e);
             return set(Step::Failed, &format!("Build failed: {e}"));
         }
-        if find_exe(&dir).is_none() {
-            note("No victory*.exe in target\\release after the build.");
-            return set(Step::Failed, "The build finished but produced no victory*.exe in target\\release.");
+        let Some(exe) = find_exe(&dir) else {
+            let want = exe_names(&dir).first().cloned().unwrap_or_else(|| "victory".into());
+            note(&format!("No {want}.exe in target\\release after the build."));
+            return set(Step::Failed, &format!("The build finished but produced no {want}.exe in target\\release."));
+        };
+        // cargo leaves an up-to-date exe alone; anything else older than this build is a leftover
+        let fresh = std::fs::metadata(&exe).and_then(|m| m.modified()).is_ok_and(|t| t + std::time::Duration::from_secs(5) >= started);
+        let log_text = std::fs::read(&log).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let up_to_date = log_text.rsplit_once("== FurrVI: cargo build").is_some_and(|(_, t)| !t.contains("Compiling "));
+        if !fresh && !up_to_date {
+            note(&format!("{} was not rewritten by this build.", exe.display()));
+            return set(Step::Failed, &format!("cargo finished but {} is from an earlier build.", exe.display()));
         }
+        note(&format!("Built {}.", exe.display()));
         note("Done.");
         set(Step::Done, "Built and ready to play.");
     });
     job
+}
+
+/// The programs the fork's host app builds (see `host_app`), `victory` first when it is one of them.
+pub fn exe_names(dir: &Path) -> Vec<String> {
+    let mut v = host_app(dir).map(|a| a.bins).unwrap_or_default();
+    v.sort_by_key(|n| n != "victory");
+    v
 }
 
 /// The `[[bin]]` names a Cargo manifest gives its programs.
@@ -383,7 +538,7 @@ fn bin_names(manifest: &Path) -> Vec<String> {
 /// it is instead of cloning. FurrVI marks it as source (SOURCE_MARKER) so building never tries to clone into it.
 pub fn local_source(path: &str) -> Option<PathBuf> {
     let p = PathBuf::from(path.trim().trim_matches('"'));
-    (p.is_absolute() && p.join("Cargo.toml").is_file() && p.join(r"apps\victory\Cargo.toml").is_file()).then_some(p)
+    (p.is_absolute() && p.join("Cargo.toml").is_file() && host_app(&p).is_some()).then_some(p)
 }
 
 /// Whether `dir` is a build folder FurrVI may delete: a checkout or FurrVI's zip download, or a folder with
@@ -427,6 +582,9 @@ pub fn delete_files(b: &CustomBuild) -> Result<String, String> {
     let work = work_dir(b);
     let mut gone = Vec::new();
     let mut kept = Vec::new();
+    if is_imported(b) {
+        return Ok(format!("{} was taken off the list. Its folder {} is yours, so FurrVI left it (and its saves in {}) on disk.", b.name, dir.display(), work.display()));
+    }
     if dir.exists() {
         if deletable(&dir) {
             remove_tree(&dir).map_err(|e| format!("Could not delete {}: {e}. Close anything using it (the game, a terminal, an editor) and try again.", dir.display()))?;
@@ -626,6 +784,34 @@ mod tests {
         assert_eq!(local_source("https://github.com/a/b"), None);
     }
 
+    /// A renamed fork (`apps\darner`, `crates\darner-hle`, like FurrVI-builds\custom\bc) imported from a folder.
+    #[test]
+    fn a_renamed_fork_is_found_and_an_imported_folder_is_never_deleted() {
+        let t = tempfile::tempdir().unwrap();
+        let root = t.path().join("bc");
+        for d in [r"apps\darner\src", r"apps\tool\src", r"target\release"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        std::fs::write(root.join("Cargo.toml"), "[workspace]\n").unwrap();
+        std::fs::write(root.join(r"apps\tool\Cargo.toml"), "[package]\nname = \"tool\"\n").unwrap();
+        std::fs::write(root.join(r"apps\darner\Cargo.toml"), "[package]\nname = \"darner\"\nversion.workspace = true\n").unwrap();
+        std::fs::write(root.join(r"apps\darner\src\run.rs"), "fn run() {\n    let main = unsafe { Arc::new(image).spawn_main(dlls)? };\n}\n").unwrap();
+        let app = host_app(&root).unwrap();
+        assert_eq!((app.package.as_str(), app.bins.clone()), ("darner", vec!["darner".to_string()]));
+        assert_eq!(local_source(&root.display().to_string()).as_deref(), Some(root.as_path()));
+        assert_eq!(apply_trainer_loader(&root), Ok("added"));
+        assert!(root.join(r"apps\darner\src\run.rs.furrvi-orig").is_file(), "the original is kept");
+        assert_eq!(find_exe(&root), None);
+        std::fs::write(root.join(r"target\release\darner.exe"), b"MZ").unwrap();
+        assert!(find_exe(&root).unwrap().ends_with("darner.exe"));
+
+        let dir = root.display().to_string();
+        let b = CustomBuild { id: "bc".into(), name: "bc".into(), url: dir.clone(), dir, added_at: String::new(), branch: None, settings: Default::default() };
+        assert!(is_imported(&b) && status(&b, None).imported);
+        assert!(delete_files(&b).unwrap().contains("left it"));
+        assert!(root.join(r"apps\darner\Cargo.toml").is_file(), "an imported folder stays");
+    }
+
     #[test]
     fn window_fix_hooks_the_window_procedure_once() {
         let t = tempfile::tempdir().unwrap();
@@ -649,6 +835,36 @@ mod tests {
     fn live_window_fix_applies() {
         let Some(dir) = std::env::var_os("FURRVI_LIVE_FORK") else { return };
         println!("{:?}", apply_window_fix(Path::new(&dir)));
+    }
+
+    /// The launcher's own import + Build job on a folder on this PC (FURRVI_LIVE_IMPORT=<folder>), as the Build
+    /// button runs it: `cargo test --lib live_import_builds -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_import_builds() {
+        let Some(dir) = std::env::var_os("FURRVI_LIVE_IMPORT") else { return };
+        let dir = local_source(&dir.to_string_lossy()).expect("not a fork's source folder");
+        let d = dir.display().to_string();
+        let b = CustomBuild { id: "live".into(), name: "live".into(), url: d.clone(), dir: d, added_at: String::new(), branch: None, settings: Default::default() };
+        let log = std::env::temp_dir().join("furrvi-live-import.log");
+        let _ = std::fs::remove_file(&log);
+        println!("log: {}", log.display());
+        let job = start_install(&b, log, false);
+        let mut last = String::new();
+        loop {
+            let s = status(&b, Some(&job));
+            if s.message != last {
+                println!("[{}] {}", s.state, s.message);
+                last = s.message.clone();
+            }
+            if s.state != "installing" {
+                println!("{}", s.log_tail.join("\n"));
+                assert_eq!(s.state, "ready", "{}", s.message);
+                println!("exe: {:?}  trainer loader: {:?}", s.exe, s.trainer_loader);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
     }
 
     #[test]

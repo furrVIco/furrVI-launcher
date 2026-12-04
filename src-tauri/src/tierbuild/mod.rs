@@ -314,9 +314,9 @@ fn no_window(cmd: &mut Command) {
 }
 
 /// Windows' own tar (bsdtar, reads zip files), not another `tar` first on PATH (Git's GNU tar can't).
-fn tar_exe() -> PathBuf {
+pub(crate) fn tar_exe() -> PathBuf {
     std::env::var_os("SystemRoot")
-        .map(|r| PathBuf::from(r).join(r"System32	ar.exe"))
+        .map(|r| PathBuf::from(r).join("System32").join("tar.exe"))
         .filter(|p| p.is_file())
         .unwrap_or_else(|| PathBuf::from("tar"))
 }
@@ -568,7 +568,7 @@ pub fn stage_furrvi(game_dir: &Path, trainer: bool) -> Vec<String> {
         return notes;
     };
     if trainer {
-        for rel in [r"mods\viper_trainer.dll", r"shvi\shvi_core.dll", r"shvi\plugins\trainer.asi"] {
+        for rel in [r"mods\viper_trainer.dll", r"shvi\shvi_core.dll", r"shvi\plugins\trainer.asi", r"shvi\plugins\furrvi_cam.asi"] {
             let (src, dst) = (res.join(rel), game_dir.join(rel));
             if let Some(p) = dst.parent() {
                 let _ = std::fs::create_dir_all(p);

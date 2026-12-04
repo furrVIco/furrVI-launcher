@@ -181,7 +181,11 @@ pub fn parse_progress(text: &str) -> (u64, u64, Option<f64>) {
 pub fn parse_warm(text: &str) -> (bool, u64, u64) {
     let Some(at) = text.find("== FurrVI: warming pipelines") else { return (false, 0, 0) };
     let (mut done, mut total) = (0, 0);
-    for line in text[at..].lines().map(str::trim) {
+    // Darner's preload ends with its pipeline library ("into the pipeline library: …", "500 of 3213 in the
+    // library, 30 s"): not the warm, so the count stops there.
+    let warm = &text[at..];
+    let warm = warm.find("into the pipeline library").map_or(warm, |end| &warm[..end]);
+    for line in warm.lines().map(str::trim) {
         if let Some((head, _)) = line.split_once(" to make, ") {
             total = head.rsplit(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
         } else if let Some((n, rest)) = line.split_once(" of ") {
@@ -372,6 +376,12 @@ mod tests {
         let end = format!("{log}4998 made in 61 s (3 have no host pipeline, 0 ended their process); ms each: median 9.1, p90 30.2, p99 210.0, most 1800, sum 300 s
 ");
         assert_eq!(parse_warm(&end), (true, 4998, 4998));
+        // Darner's preload: its pipeline library comes after the warm and is not counted as it.
+        let darner = format!("{end}into the pipeline library: 120 pipelines (loading and slow ones), 8 threads
+40 of 120 in the library, 2 s
+119 of 120 in the pipeline library in 3 s
+");
+        assert_eq!(parse_warm(&darner), (true, 4998, 4998));
     }
 
     #[test]

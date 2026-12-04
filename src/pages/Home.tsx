@@ -5,6 +5,7 @@ import { themedArt } from "@/lib/themes";
 import { useApp } from "@/stores/app";
 import { PlayButton } from "@/components/launcher/GameControls";
 import { CustomBuildsAction } from "@/components/launcher/CustomBuilds";
+import { DarnerCard, DarnerPlayButton, useDarner, useDarnerInfo } from "@/components/launcher/Darner";
 import { TierCardBadge, TierCardMenu, useTierBuild } from "@/components/launcher/TierBuilds";
 import { Wordmark } from "@/components/layout/brand";
 import { useLaunchPlan } from "@/hooks";
@@ -25,6 +26,7 @@ const TIER_INFO = {
     img: "/assets/onboarding-high.webp",
   },
 };
+const DARNER_INFO = { label: "MAX", sub: "Darner", desc: "TrustNo1's Darner with DLSS, frame generation and its tuned play profile." };
 
 
 
@@ -81,12 +83,19 @@ export function Home() {
   useLaunchPlan(tier);
   const running = runtime?.running ?? false;
   const runningTier: Tier = runtime?.processes.find((p) => p.tier)?.tier ?? runtime?.launch?.tier ?? tier;
-  const select = (t: Tier) => update((c) => void (c.selectedTier = t));
+  const darner = useDarnerInfo();
+  const selectDarner = useDarner((s) => s.select);
+  const darnerRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("darner"));
+  const darnerSelected = running ? darnerRunning : !!darner?.prefs.selected;
+  const select = (t: Tier) => {
+    void selectDarner(false);
+    update((c) => void (c.selectedTier = t));
+  };
   const activeTier = running ? runningTier : tier;
 
   useEffect(() => setBackdrop("/assets/home-hero.webp"), [setBackdrop]);
 
-  const info = TIER_INFO[activeTier];
+  const info = darnerSelected ? DARNER_INFO : TIER_INFO[activeTier];
 
   return (
     <div className="flex flex-1 flex-col" style={SCALE}>
@@ -96,7 +105,11 @@ export function Home() {
         <p className="mt-[var(--fv-hero-gap)] max-w-[var(--fv-lead-w)] text-[length:var(--fv-lead)] leading-relaxed text-white/70">
           <span className="font-semibold text-white">{tr(info.label)}</span> · {tr(info.sub)}. {tr(info.desc)}
         </p>
-        <PlayButton tier={activeTier} className="mt-[var(--fv-play-mt)]" />
+        {darnerSelected && !running ? (
+          <DarnerPlayButton className="mt-[var(--fv-play-mt)]" />
+        ) : (
+          <PlayButton tier={activeTier} className="mt-[var(--fv-play-mt)]" />
+        )}
       </section>
 
       {/* The profile selector: the two tiers as photo cards on the art's dark foot, the two links at the right */}
@@ -105,13 +118,14 @@ export function Home() {
         <div className="flex items-end gap-[var(--fv-card-gap)]">
           {/* the cards share what the links leave, up to their full size */}
           <div className="flex min-w-0 flex-1 gap-[var(--fv-card-gap)]">
-            <ProfileCard tier="mid" selected={tier === "mid" && !running} onSelect={() => select("mid")} />
+            <ProfileCard tier="mid" selected={tier === "mid" && !running && !darnerSelected} onSelect={() => select("mid")} />
             <ProfileCard
               tier="high"
-              selected={tier === "high" && !running}
+              selected={tier === "high" && !running && !darnerSelected}
               locked={!!caps && !caps.highAllowed}
               onSelect={() => select("high")}
             />
+            <DarnerCard selected={darnerSelected && !running} onSelect={() => void selectDarner(true)} />
             <CustomBuildsAction card />
           </div>
         </div>

@@ -129,6 +129,95 @@ export const api = {
   dlssUnlockStatus: () => call<DlssUnlockStatus>("dlss_unlock_status"),
   dlssUnlockInstall: (source: string) => call<DlssUnlockStatus>("dlss_unlock_install", { source }),
   dlssUnlockRemove: () => call<DlssUnlockStatus>("dlss_unlock_remove"),
+  // multiplayer (dev only: shown where FurrVI-mp exists)
+  mpStatus: () => call<MpStatus>("mp_status"),
+  mpStart: (bots: number, loss: number, jitter: number, follow = false, idle = false, tailscaleHost = false) =>
+    call<void>("mp_start", { bots, loss, jitter, follow, idle, tailscaleHost }),
+  mpTailscale: () => call<TailscaleStatus>("mp_tailscale"),
+  mpFirewall: (on: boolean) => call<boolean>("mp_firewall", { on }),
+  mpTailscaleConnect: () => call<{ url: string | null; message: string }>("mp_tailscale_connect"),
+  mpTailscaleOpen: () => call<void>("mp_tailscale_open"),
+  mpSetServer: (addr: string) => call<string>("mp_set_server", { addr }),
+  mpPing: (addr: string) => call<string>("mp_ping", { addr }),
+  mpBrowse: () => call<ServerEntry[]>("mp_browse"),
+  mpQuery: (addr: string) => call<ServerEntry | null>("mp_query", { addr }),
+  mpProfileGet: () => call<MpProfile>("mp_profile_get"),
+  mpProfileSet: (profile: MpProfile) => call<MpProfile>("mp_profile_set", { profile }),
+  mpCharacters: () => call<MpCharacter[]>("mp_characters"),
+  mpPortrait: (model: string) => call<string | null>("mp_portrait", { model }),
+  mpHostGet: () => call<HostSettings>("mp_host_get"),
+  mpHostSet: (settings: HostSettings) => call<HostSettings>("mp_host_set", { settings }),
+  mpStop: () => call<void>("mp_stop"),
+  mpOpenLogs: () => call<void>("mp_open_logs"),
+  mpAutoconnect: (on: boolean) => call<void>("mp_autoconnect", { on }),
+};
+
+/** Multiplayer (dev only): the local relay server, its bots, and what the game reports. */
+export type MpStatus = {
+  available: boolean;
+  /** FurrVI-mp is on this PC: hosting and bots */
+  canHost: boolean;
+  /** what the game connects to next ("ip:port"); null = 127.0.0.1:7777 */
+  gameServer: string | null;
+  serverBuilt: boolean;
+  processes: number;
+  bind: string;
+  recording: boolean;
+  recordingSamples: number;
+  recordingPath: string;
+  onlineLine: string | null;
+  serverLog: string[];
+  botLog: string[];
+  gameLog: string[];
+};
+
+/** A server's own answer to the browser's INFO question (names and pings, never addresses). */
+export type ServerInfo = {
+  name: string;
+  desc: string;
+  players: { id: number; name: string; ping: number }[];
+  max: number;
+  spawn: [number, number, number, number] | null;
+  uptime: number;
+  proto: number;
+  build: number;
+};
+
+/** A server found on the Tailscale network (or the test server on this PC). */
+export type ServerEntry = {
+  /** "100.x.y.z:7777" (tailnet only) or "127.0.0.1:7777" */
+  address: string;
+  /** the machine's Tailscale name */
+  host: string;
+  dnsName: string | null;
+  own: boolean;
+  local: boolean;
+  pingMs: number;
+  info: ServerInfo;
+};
+
+export type MpProfile = { name: string; character: string; model: string };
+export type MpCharacter = { slug: string; name: string; model: string; story: boolean; portrait: boolean };
+export type HostSettings = {
+  name: string;
+  desc: string;
+  maxPlayers: number;
+  /** [x, y, z, heading]; z = -10000 = on the ground there */
+  spawn: [number, number, number, number] | null;
+  spawnLabel: string;
+};
+
+/** Tailscale on this PC (multiplayer over the tailnet). */
+export type TailscaleStatus = {
+  installed: boolean;
+  connected: boolean;
+  ip: string | null;
+  dnsName: string | null;
+  firewall: boolean;
+  warp: boolean;
+  /** Tailscale's state: Running, NeedsLogin, Stopped, NeedsMachineAuth, Starting, NoState, NoService; "" = not installed */
+  state: string;
+  peersOnline: number;
 };
 
 export async function openExternalUrl(url: string): Promise<void> {

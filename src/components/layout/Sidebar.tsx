@@ -8,8 +8,9 @@
 // remembered. Every button is as wide as its column, so the widths follow the strip as it animates; collapsed, the
 // columns are exactly a circle wide. The icons sit in fixed boxes on one centre line (46px from the left edge), so they
 // don't move as it opens.
-import { useState } from "react";
-import { Activity, ChevronsLeft, ChevronsRight, Gamepad2, MonitorCog, Play, Settings, Wrench } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api } from "@/services/api";
+import { Activity, ChevronsLeft, ChevronsRight, Gamepad2, MonitorCog, Play, Settings, Users, Wrench } from "lucide-react";
 import { motion } from "framer-motion";
 import { useApp, type Screen } from "@/stores/app";
 import { Tip } from "@/components/ui/controls";
@@ -29,6 +30,8 @@ const PAGES: Item[] = [
   { id: "runs", label: "Run", icon: Activity },
 ];
 const SETTINGS: Item = { id: "settings", label: "Settings", icon: Settings };
+/** dev only: shown where FurrVI-mp (the multiplayer project) is on this PC */
+const MULTIPLAYER: Item = { id: "multiplayer", label: "Multiplayer", icon: Users };
 
 const WIDTH = { collapsed: 92, expanded: 240 };
 const KEY = "rail-expanded";
@@ -44,6 +47,13 @@ function readExpanded() {
 export function Sidebar() {
   const version = useApp((s) => s.boot?.appVersion);
   const [expanded, setExpanded] = useState(readExpanded);
+  const [mp, setMp] = useState(false);
+  useEffect(() => {
+    // release builds made with VITE_NO_MP=1 leave the Multiplayer tab out
+    if (import.meta.env.VITE_NO_MP === "1") return;
+    api.mpStatus().then((s) => setMp(s.available)).catch(() => setMp(false));
+  }, []);
+  const pages = mp ? [...PAGES, MULTIPLAYER] : PAGES;
   const toggle = () => {
     const next = !expanded;
     setExpanded(next);
@@ -81,7 +91,7 @@ export function Sidebar() {
         </div>
 
         <ul className="glass flex flex-col gap-2 rounded-[34px] p-2.5">
-          {PAGES.map((item) => (
+          {pages.map((item) => (
             <li key={item.id}>
               <RailButton item={item} expanded={expanded} inGroup />
             </li>

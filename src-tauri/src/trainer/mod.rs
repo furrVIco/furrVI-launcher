@@ -484,7 +484,7 @@ mod tests {
     fn players_use_the_launchers_copy() {
         let res = tempfile::tempdir().unwrap();
         let bundle = res.path().join("furrvi");
-        for rel in [r"mods\viper_trainer.dll", r"shvi\shvi_core.dll", r"shvi\plugins\trainer.asi"] {
+        for rel in [r"mods\viper_trainer.dll", r"shvi\shvi_core.dll", r"shvi\plugins\trainer.asi", r"shvi\plugins\furrvi_cam.asi"] {
             std::fs::create_dir_all(bundle.join(rel).parent().unwrap()).unwrap();
             std::fs::write(bundle.join(rel), format!("FurrVI {rel}")).unwrap();
         }

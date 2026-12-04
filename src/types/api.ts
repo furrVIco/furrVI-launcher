@@ -574,6 +574,8 @@ export interface CustomStatus {
   logTail: string[];
   /** the last build stopped because Rust / the C++ build tools are missing */
   needsTools: boolean;
+  /** a folder on this PC imported as it is: removing it never deletes its files */
+  imported: boolean;
 }
 
 // ---- shader pre-compiling -----------------------------------------------------------------

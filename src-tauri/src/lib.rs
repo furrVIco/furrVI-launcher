@@ -6,6 +6,7 @@ pub mod chatbridge;
 pub mod commands;
 pub mod config;
 pub mod custom;
+pub mod darner;
 pub mod dlss_unlock;
 pub mod hardware;
 pub mod keybinds;
@@ -13,6 +14,7 @@ pub mod launcher;
 pub mod launches;
 pub mod lossless;
 pub mod monitoring;
+pub mod multiplayer;
 pub mod nip;
 pub mod nvidia_drs;
 pub mod paths;
@@ -68,6 +70,29 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            darner::darner_get,
+            darner::darner_save,
+            darner::darner_launch,
+            darner::darner_install,
+            multiplayer::mp_status,
+            multiplayer::mp_start,
+            multiplayer::mp_stop,
+            multiplayer::mp_open_logs,
+            multiplayer::mp_autoconnect,
+            multiplayer::mp_tailscale,
+            multiplayer::mp_tailscale_connect,
+            multiplayer::mp_tailscale_open,
+            multiplayer::mp_firewall,
+            multiplayer::mp_set_server,
+            multiplayer::mp_ping,
+            multiplayer::mp_browse,
+            multiplayer::mp_query,
+            multiplayer::mp_profile_get,
+            multiplayer::mp_profile_set,
+            multiplayer::mp_characters,
+            multiplayer::mp_portrait,
+            multiplayer::mp_host_get,
+            multiplayer::mp_host_set,
             commands::bootstrap,
             commands::chat_bridge_status,
             commands::runs_list,

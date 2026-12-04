@@ -97,6 +97,13 @@ $env:VICTORY_DATA_DIR = $DataDir
 $env:VICTORY_WAIT_RESIDENT = 'textures'
 # Upstream floods warnings at startup (~300k lines); keep errors and the host's FPS lines.
 $env:VICTORY_LOG = 'error,victory_gpu::host=info'
+# Write down the pipelines this start makes (known-pipelines.bin), so the next pre-compile (`warm` / Darner's
+# `preload`) builds them ahead and later starts don't stall making them. `run` leaves it off; `play` turns it on.
+# Darner reads every VICTORY_ name as its DARNER_ one.
+$env:VICTORY_PIPELINE_BOOK = '1'
+# No frame cap: `run` leaves the title at its own 30 fps unless a frame interval is given (`play` gives one). 1000 us
+# is the hosts' "no cap" value; the host then patches the title's rate to match. The build's settings may override it.
+$env:VICTORY_FRAME_INTERVAL_US = '1000'
 
 # The build's own settings, chosen behind the card's gear in FurrVI.
 if ($EnvFile -and (Test-Path -LiteralPath $EnvFile)) {

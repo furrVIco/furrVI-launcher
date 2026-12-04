@@ -26,7 +26,7 @@ export interface Launching {
   shaders?: { state: "running" | "done" | "failed" | "skipped"; count: number; pct: number | null; note?: string; pipelines?: boolean };
 }
 
-export type Screen = "home" | "graphics" | "hardware" | "keybinds" | "modmenu" | "saves" | "tools" | "runs" | "settings";
+export type Screen = "home" | "graphics" | "hardware" | "keybinds" | "modmenu" | "saves" | "tools" | "runs" | "multiplayer" | "settings";
 export type Phase = "splash" | "onboarding" | "app";
 
 export interface Toast {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Cpu, FolderOpen, GitBranch, Hammer, Loader2, Pencil, Play, Plus, Settings, Trash2 } from "lucide-react";
 import { precompileOnly, precompileThenPlay, shouldNudge } from "@/components/launcher/GameControls";
 import { CustomBuildSettings } from "@/components/launcher/CustomBuildSettings";
@@ -63,6 +63,31 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
     return () => window.removeEventListener("furrvi:add-custom", open);
   }, []);
   const installing = builds.some((b) => b.state === "installing");
+  // a build that finishes says so, failed or not, even with the list closed
+  const lastStates = useRef<Record<string, string>>({});
+  useEffect(() => {
+    for (const b of builds) {
+      const was = lastStates.current[b.build.id];
+      if (was === "installing" && b.state === "ready") toast({ kind: "ok", title: tr("{0} is built", b.build.name), body: b.exe ?? undefined });
+      if (was === "installing" && b.state === "failed") toast({ kind: "error", title: tr("{0} did not build", b.build.name), body: [b.message, ...b.logTail.slice(-3)].join("\n") });
+      lastStates.current[b.build.id] = b.state;
+    }
+  }, [builds, toast]);
+  /** A fork's source folder on this PC (e.g. FurrVI-builds\custom\bc), picked by hand: added and built where it is. */
+  const importFolder = async () => {
+    const dir = await pickFolder(tr("Folder with a VIctory fork's source (Cargo.toml and apps\\)"));
+    if (!dir) return;
+    await withTools(async (installTools) => {
+      try {
+        await api.customAdd(dir, null, undefined, installTools);
+        toast({ kind: "ok", title: tr("Imported, building"), body: tr("Built where it is: {0}", dir) });
+        setListOpen(true);
+        await refresh();
+      } catch (e) {
+        toast({ kind: "error", title: tr("Could not import the folder"), body: err(e) });
+      }
+    });
+  };
   useEffect(() => {
     if (!installing) return;
     const t = setInterval(() => void refresh(), 2000);
@@ -153,8 +178,12 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
         description={tr("VIctory forks from GitHub, built on this PC and played with the FurrVI trainer and MID's settings.")}
         wide
         footer={
-          <Button variant="primary" onClick={() => setAdding(true)}>
-            <Plus className="h-4 w-4" />{" "}{tr("Add a build")}</Button>
+          <>
+            <Button onClick={() => void importFolder()} disabled={!isTauri} title={tr("Pick a folder on this PC that holds a fork's source; it is built where it is")}>
+              <FolderOpen className="h-4 w-4" />{" "}{tr("Import a folder")}</Button>
+            <Button variant="primary" onClick={() => setAdding(true)}>
+              <Plus className="h-4 w-4" />{" "}{tr("Add a build")}</Button>
+          </>
         }
       >
         {builds.length === 0 ? (
@@ -254,7 +283,7 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
           shown && (
             <>
               <Button variant="ghost" onClick={() => setRemoving(shown)}>
-                <Trash2 className="h-4 w-4" />{" "}{tr("Delete build")}</Button>
+                <Trash2 className="h-4 w-4" />{" "}{tr(shown.imported ? "Remove from FurrVI" : "Delete build")}</Button>
               <Button onClick={() => void api.openPath(shown.build.dir)}>
                 <FolderOpen className="h-4 w-4" />{" "}{tr("Open folder")}</Button>
               {shown.state !== "installing" && (
@@ -359,14 +388,18 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
       <ConfirmDialog
         open={!!removing}
         onOpenChange={(o) => !o && setRemoving(null)}
-        title={tr("Delete {0}?", removing?.build.name)}
-        body={tr("This deletes its folder ({0}), the built game host and this build's own saves and logs, and takes it off FurrVI's list. It can't be undone. MID and HIGH saves are not touched.", removing?.build.dir)}
-        confirmLabel={tr("Delete")}
+        title={tr(removing?.imported ? "Remove {0}?" : "Delete {0}?", removing?.build.name)}
+        body={
+          removing?.imported
+            ? tr("This takes it off FurrVI's list only. Its folder ({0}) was imported from this PC, so FurrVI deletes nothing in it, nor its saves.", removing.build.dir)
+            : tr("This deletes its folder ({0}), the built game host and this build's own saves and logs, and takes it off FurrVI's list. It can't be undone. MID and HIGH saves are not touched.", removing?.build.dir)
+        }
+        confirmLabel={tr(removing?.imported ? "Remove" : "Delete")}
         onConfirm={async () => {
           if (!removing) return;
           await api
             .customRemove(removing.build.id)
-            .then((msg) => toast({ kind: "ok", title: tr("Build deleted"), body: msg }))
+            .then((msg) => toast({ kind: "ok", title: tr(removing.imported ? "Build removed" : "Build deleted"), body: msg }))
             .catch((e) => toast({ kind: "error", title: tr("Could not delete"), body: err(e) }));
           setRemoving(null);
           setDetail(null);
@@ -409,7 +442,7 @@ function AddDialog({
     setBusy(true);
     try {
       await api.customAdd(url.trim(), parent || null, name.trim() || undefined, installTools);
-      toast({ kind: "ok", title: tr("Cloning and building"), body: tr("This takes several minutes. Follow it on the Custom card.") });
+      toast({ kind: "ok", title: tr(local ? "Imported, building" : "Cloning and building"), body: tr("This takes several minutes. Follow it on the Custom card.") });
       onOpenChange(false);
       setUrl("");
       setName("");
@@ -431,19 +464,30 @@ function AddDialog({
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>{tr("Cancel")}</Button>
           <Button variant="primary" onClick={add} loading={busy} disabled={!valid || !isTauri}>
-            <GitBranch className="h-4 w-4" />{" "}{tr("Clone and build")}</Button>
+            <GitBranch className="h-4 w-4" />{" "}{tr(local ? "Import and build" : "Clone and build")}</Button>
         </>
       }
     >
       <div className="space-y-4">
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-soft">{tr("GitHub URL, or a folder with a fork's source on this PC")}</span>
-          <input
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://github.com/owner/VIctory"
-            className="h-10 w-full rounded-xl bg-white/[0.04] px-3 font-mono text-sm text-strong ring-1 ring-white/10 outline-none placeholder:text-muted focus:ring-brand/50"
-          />
+          <div className="flex gap-2">
+            <input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://github.com/owner/VIctory"
+              className="h-10 min-w-0 flex-1 rounded-xl bg-white/[0.04] px-3 font-mono text-sm text-strong ring-1 ring-white/10 outline-none placeholder:text-muted focus:ring-brand/50"
+            />
+            <Button
+              title={tr("Pick a folder on this PC that holds a fork's source; it is built where it is")}
+              onClick={async (e) => {
+                e.preventDefault();
+                const d = await pickFolder(tr("Folder with a VIctory fork's source (Cargo.toml and apps\\)"));
+                if (d) setUrl(d);
+              }}
+            >
+              <FolderOpen className="h-4 w-4" />{" "}{tr("Pick folder")}</Button>
+          </div>
         </label>
         <div>
           <span className="mb-1 block text-xs font-medium text-soft">{tr("Clones into")}{" "}{parent ? tr("this folder") : tr("your builds folder")}</span>

@@ -1,0 +1,485 @@
+//! Darner (TrustNo1's VIctory fork) as its own card beside HIGH: started exactly like
+//! `$env:DARNER_CACHE_DIR = <cache>; & darner.exe play <game exe>`, nothing else set.
+//!
+//! `darner play` clears every DARNER_ variable but a short list, so settings can't go in through the environment.
+//! They go where Darner itself keeps them: `%LOCALAPPDATA%\darner\darner-settings.txt` (the F1 menu's file, applied
+//! over play's defaults at every start, and read by `darner preload` for the shader cache key). With "override" on,
+//! the launcher writes its values into that file before each start and pre-compile (the file is backed up first);
+//! lines it has no value for are left as Darner / F1 saved them. Off: the file is not touched.
+
+use crate::commands::AppState;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use tauri::State;
+
+pub const ENV_SCRIPT: &str = include_str!("../resources/Darner-Env.ps1");
+pub const SHADER_KEY: &str = "darner";
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Prefs {
+    /// darner.exe
+    pub exe: String,
+    /// the game's game_scarlett_master.exe (empty: the package folder's)
+    pub game_exe: String,
+    /// DARNER_CACHE_DIR (empty: %LOCALAPPDATA%\darner\cache)
+    pub cache_dir: String,
+    /// the Home page's chosen card
+    pub selected: bool,
+    /// write `settings` into darner-settings.txt before every start
+    pub override_settings: bool,
+    /// DARNER_* = value; an empty value writes `KEY=` (Darner: unset)
+    pub settings: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Info {
+    pub prefs: Prefs,
+    pub exe: String,
+    pub game_exe: String,
+    pub cache_dir: String,
+    pub exe_ok: bool,
+    pub game_ok: bool,
+    pub settings_file: String,
+    /// darner-settings.txt as it is now, in order
+    pub file: Vec<(String, String)>,
+    /// MAX (github.com/furrVIco/furrVI-max): its folder, the release installed there, a download in progress
+    pub max_dir: Option<String>,
+    pub max_version: Option<String>,
+    pub max_job: Option<MaxJob>,
+}
+
+fn prefs_path(config_dir: &Path) -> PathBuf {
+    config_dir.join("darner.json")
+}
+
+pub fn load(config_dir: &Path) -> Prefs {
+    std::fs::read_to_string(prefs_path(config_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn store(config_dir: &Path, p: &Prefs) -> Result<(), String> {
+    std::fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
+    std::fs::write(prefs_path(config_dir), serde_json::to_string_pretty(p).unwrap_or_default()).map_err(|e| e.to_string())
+}
+
+/// Darner's home (the F1 file, logs, default cache): DARNER_HOME or %LOCALAPPDATA%\darner.
+pub fn home() -> PathBuf {
+    if let Some(h) = std::env::var_os("DARNER_HOME").filter(|h| !h.is_empty()) {
+        return PathBuf::from(h);
+    }
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join("darner")
+}
+
+pub fn settings_file() -> PathBuf {
+    home().join("darner-settings.txt")
+}
+
+/// The paths a start uses: the chosen ones, else the defaults.
+/// Where the launcher finds things by itself: (a darner.exe it knows of, the game package folder).
+pub struct Found {
+    pub exe: Option<PathBuf>,
+    pub package_dir: Option<PathBuf>,
+}
+
+/// darner.exe: MAX as downloaded (`<max>\bin\darner.exe`), else a custom build whose host is darner.exe (target\release).
+pub fn found(cfg: &crate::config::AppConfig) -> Found {
+    let mut dirs: Vec<PathBuf> = max_dir(cfg).into_iter().collect();
+    dirs.extend(cfg.custom_builds.iter().map(|b| PathBuf::from(&b.dir)));
+    let exe = dirs.iter().flat_map(|d| [d.join("bin").join("darner.exe"), d.join("target").join("release").join("darner.exe"), d.join("darner.exe")]).find(|p| p.is_file());
+    Found { exe, package_dir: Some(crate::commands::layout_from(cfg).package_dir) }
+}
+
+// ---- MAX: the Darner build published as releases of furrVIco/furrVI-max ------------------------------------
+
+pub const REPO_MAX: &str = "furrVIco/furrVI-max";
+const MAX_MARKER: &str = "furrvi-build.json";
+
+/// `<builds folder>\max`, else `%LOCALAPPDATA%\FurrVI\max`.
+pub fn max_dir(cfg: &crate::config::AppConfig) -> Option<PathBuf> {
+    cfg.paths
+        .builds_dir
+        .as_deref()
+        .filter(|b| !b.trim().is_empty())
+        .map(|b| Path::new(b).join("max"))
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("FurrVI").join("max")))
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MaxMarker {
+    repo: String,
+    tag: String,
+    asset: String,
+    installed_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MaxJob {
+    pub running: bool,
+    pub failed: bool,
+    pub message: String,
+    pub received: u64,
+    pub total: u64,
+}
+
+static MAX_JOB: std::sync::Mutex<Option<MaxJob>> = std::sync::Mutex::new(None);
+
+fn set_job(f: impl FnOnce(&mut MaxJob)) {
+    let mut g = MAX_JOB.lock().unwrap();
+    f(g.get_or_insert_with(MaxJob::default));
+}
+
+fn max_version(dir: &Path) -> Option<String> {
+    let m: MaxMarker = serde_json::from_slice(&std::fs::read(dir.join(MAX_MARKER)).ok()?).ok()?;
+    Some(m.tag)
+}
+
+/// The latest release's build zip: (tag, asset name, url, size).
+fn latest_max() -> Result<(String, String, String, u64), String> {
+    let url = format!("https://api.github.com/repos/{REPO_MAX}/releases/latest");
+    let resp = match crate::tierbuild::agent()?.get(&url).set("Accept", "application/vnd.github+json").timeout(std::time::Duration::from_secs(30)).call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(404, _)) => return Err(format!("No release is published on github.com/{REPO_MAX} yet.")),
+        Err(ureq::Error::Status(403, _)) => return Err("GitHub refused the request (rate limit). Try again in a few minutes.".into()),
+        Err(e) => return Err(format!("Could not reach GitHub: {e}")),
+    };
+    let v: serde_json::Value = serde_json::from_str(&resp.into_string().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let tag = v.get("tag_name").and_then(|x| x.as_str()).unwrap_or_default().to_string();
+    let a = v
+        .get("assets")
+        .and_then(|a| a.as_array())
+        .and_then(|a| {
+            a.iter()
+                .find(|x| x.get("name").and_then(|n| n.as_str()).is_some_and(|n| {
+                    let n = n.to_lowercase();
+                    n.ends_with(".zip") && !n.contains("source")
+                }))
+                .cloned()
+        })
+        .ok_or_else(|| format!("The latest release on github.com/{REPO_MAX} has no build zip."))?;
+    let s = |k: &str| a.get(k).and_then(|x| x.as_str()).unwrap_or_default().to_string();
+    Ok((tag, s("name"), s("browser_download_url"), a.get("size").and_then(|x| x.as_u64()).unwrap_or(0)))
+}
+
+fn install_max(target: &Path) -> Result<String, String> {
+    use std::io::{Read, Write};
+    let (tag, name, url, size) = latest_max()?;
+    set_job(|j| {
+        j.message = format!("Downloading {name} ({tag})…");
+        j.total = size;
+    });
+    let parent = target.parent().ok_or("The MAX folder has no parent folder.")?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+    let zip = parent.join(".max-download.zip");
+    let resp = crate::tierbuild::agent()?.get(&url).timeout(std::time::Duration::from_secs(3600)).call().map_err(|e| format!("Download failed: {e}"))?;
+    let mut reader = resp.into_reader();
+    let mut out = std::fs::File::create(&zip).map_err(|e| format!("Cannot write {}: {e}", zip.display()))?;
+    let (mut buf, mut got) = (vec![0u8; 1 << 20], 0u64);
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| format!("Download interrupted: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        got += n as u64;
+        set_job(|j| j.received = got);
+    }
+    drop(out);
+    if size > 0 && got != size {
+        return Err(format!("The download stopped early ({got} of {size} bytes). Try again."));
+    }
+    set_job(|j| j.message = "Unpacking…".into());
+    let staging = parent.join(".max.new");
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let mut tar = std::process::Command::new(crate::tierbuild::tar_exe());
+    tar.arg("-xf").arg(&zip).arg("-C").arg(&staging).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        tar.creation_flags(0x0800_0000);
+    }
+    let o = tar.output().map_err(|e| format!("Could not start tar: {e}"))?;
+    if !o.status.success() {
+        return Err(format!("Unpacking failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    // a zip of one top folder (furrVI-max\): that folder is the build
+    let mut root = staging.clone();
+    if !root.join("bin").join("darner.exe").is_file() {
+        if let Some(inner) = std::fs::read_dir(&staging).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| p.join("bin").join("darner.exe").is_file()) {
+            root = inner;
+        }
+    }
+    if !root.join("bin").join("darner.exe").is_file() {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("{name} holds no bin\\darner.exe."));
+    }
+    if !crate::processes::list_game_processes().is_empty() && target.exists() {
+        return Err("Close the game before updating MAX.".into());
+    }
+    copy_over(&root, target)?;
+    let m = MaxMarker { repo: REPO_MAX.into(), tag: tag.clone(), asset: name, installed_at: chrono::Local::now().to_rfc3339() };
+    std::fs::write(target.join(MAX_MARKER), serde_json::to_vec_pretty(&m).unwrap_or_default()).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&staging);
+    let _ = std::fs::remove_file(&zip);
+    Ok(tag)
+}
+
+/// The release's files over the folder (anything else in it stays).
+fn copy_over(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst).map_err(|e| format!("Cannot create {}: {e}", dst.display()))?;
+    for e in std::fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
+        let (s, d) = (e.path(), dst.join(e.file_name()));
+        if s.is_dir() {
+            copy_over(&s, &d)?;
+        } else {
+            std::fs::copy(&s, &d).map_err(|e| format!("Cannot write {}: {e}", d.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Downloads the latest MAX release into the MAX folder, in the background (Info.maxJob shows how it goes).
+#[tauri::command]
+pub fn darner_install(state: State<AppState>) -> Result<(), String> {
+    if MAX_JOB.lock().unwrap().as_ref().is_some_and(|j| j.running) {
+        return Ok(());
+    }
+    let target = max_dir(&state.cfg.lock().unwrap()).ok_or("No folder for MAX (choose a builds folder in Settings → Paths).")?;
+    *MAX_JOB.lock().unwrap() = Some(MaxJob { running: true, message: "Looking for the latest release…".into(), ..Default::default() });
+    std::thread::spawn(move || {
+        let r = install_max(&target);
+        set_job(|j| {
+            j.running = false;
+            match r {
+                Ok(tag) => j.message = format!("MAX {tag} installed."),
+                Err(e) => {
+                    j.failed = true;
+                    j.message = e;
+                }
+            }
+        });
+    });
+    Ok(())
+}
+
+pub fn resolved(p: &Prefs, f: &Found) -> (PathBuf, PathBuf, PathBuf) {
+    let exe = if p.exe.trim().is_empty() { f.exe.clone().unwrap_or_default() } else { PathBuf::from(p.exe.trim()) };
+    let game = if p.game_exe.trim().is_empty() {
+        f.package_dir.as_ref().map(|d| d.join("game_scarlett_master.exe")).unwrap_or_default()
+    } else {
+        PathBuf::from(p.game_exe.trim())
+    };
+    let cache = if p.cache_dir.trim().is_empty() { home().join("cache") } else { PathBuf::from(p.cache_dir.trim()) };
+    (exe, game, cache)
+}
+
+pub fn valid_key(k: &str) -> bool {
+    k.len() > 7 && k.starts_with("DARNER_") && k.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+}
+
+fn parse(text: &str) -> Vec<(String, String)> {
+    text.lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+        .filter(|(k, _)| valid_key(k))
+        .collect()
+}
+
+/// `text` with every key of `settings` set: its first line replaced, later duplicates dropped, missing ones added.
+pub fn merge(text: &str, settings: &BTreeMap<String, String>) -> String {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out: Vec<String> = Vec::new();
+    for line in text.replace('\r', "").lines() {
+        let key = line.split_once('=').map(|(k, _)| k.trim().to_owned()).filter(|k| settings.contains_key(k));
+        match key {
+            Some(k) if seen.contains(&k) => {}
+            Some(k) => {
+                out.push(format!("{k}={}", settings[&k]));
+                seen.insert(k);
+            }
+            None => out.push(line.to_owned()),
+        }
+    }
+    if out.is_empty() {
+        out.push("# Saved by the F1 menu; applied over the play settings at every start (an empty value: unset).".into());
+    }
+    for (k, v) in settings.iter().filter(|(k, _)| !seen.contains(*k)) {
+        out.push(format!("{k}={v}"));
+    }
+    out.join("\r\n") + "\r\n"
+}
+
+/// With override on: the launcher's values into darner-settings.txt (backed up first). How many lines it sets.
+pub fn apply(p: &Prefs) -> Result<usize, String> {
+    if !p.override_settings || p.settings.is_empty() {
+        return Ok(0);
+    }
+    let file = settings_file();
+    let old = std::fs::read_to_string(&file).unwrap_or_default();
+    let new = merge(&old, &p.settings);
+    if new.replace('\r', "") != old.replace('\r', "") {
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        if !old.is_empty() {
+            let _ = std::fs::write(file.with_file_name("darner-settings.txt.before-launcher"), &old);
+        }
+        std::fs::write(&file, new).map_err(|e| format!("Could not write {}: {e}", file.display()))?;
+    }
+    Ok(p.settings.len())
+}
+
+fn find(state: &AppState) -> Found {
+    found(&state.cfg.lock().unwrap())
+}
+
+fn info(state: &AppState) -> Info {
+    let prefs = load(&state.config_dir);
+    let (exe, game, cache) = resolved(&prefs, &find(state));
+    let file = settings_file();
+    let max = max_dir(&state.cfg.lock().unwrap());
+    Info {
+        max_version: max.as_deref().and_then(max_version),
+        max_dir: max.map(|d| d.display().to_string()),
+        max_job: MAX_JOB.lock().unwrap().clone(),
+        exe_ok: exe.is_file(),
+        game_ok: game.is_file(),
+        exe: exe.display().to_string(),
+        game_exe: game.display().to_string(),
+        cache_dir: cache.display().to_string(),
+        settings_file: file.display().to_string(),
+        file: parse(&std::fs::read_to_string(&file).unwrap_or_default()),
+        prefs,
+    }
+}
+
+#[tauri::command]
+pub fn darner_get(state: State<AppState>) -> Info {
+    info(&state)
+}
+
+#[tauri::command]
+pub fn darner_save(state: State<AppState>, prefs: Prefs) -> Result<Info, String> {
+    let mut p = prefs;
+    p.settings = p.settings.into_iter().map(|(k, v)| (k.trim().to_uppercase(), v.trim().to_owned())).collect();
+    if let Some((k, _)) = p.settings.iter().find(|(k, v)| !valid_key(k) || v.contains(['\n', '\r'])) {
+        return Err(format!("{k}: names must be DARNER_ followed by capitals, digits or _, values one line."));
+    }
+    store(&state.config_dir, &p)?;
+    // in sync right away, not only at the next start (Darner reads the file when it starts)
+    if crate::processes::list_game_processes().is_empty() {
+        apply(&p)?;
+    }
+    Ok(info(&state))
+}
+
+/// What the Tools page's pre-compile needs: (darner.exe, game folder, cache), the launcher's settings written first.
+pub fn shader_request(state: &AppState) -> Result<(PathBuf, PathBuf, PathBuf), String> {
+    let p = load(&state.config_dir);
+    let (exe, game, cache) = resolved(&p, &find(state));
+    if !exe.is_file() {
+        return Err("darner.exe not found. Set it in the Darner card's ⋯ → Options.".into());
+    }
+    let dir = game.parent().map(Path::to_path_buf).filter(|d| d.is_dir()).ok_or("Set the game's exe in the Darner card's ⋯ → Options.")?;
+    apply(&p)?;
+    Ok((exe, dir, cache))
+}
+
+#[tauri::command]
+pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
+    if let Some(p) = crate::processes::list_game_processes().first() {
+        return Err(format!("{} is running (pid {}). Close the game first.", p.name, p.pid));
+    }
+    if state.shader_jobs.lock().unwrap().values().any(|j| j.lock().unwrap().step == crate::shaders::Step::Running) {
+        return Err("Shaders are being pre-compiled. Play after that (or stop it in Tools).".into());
+    }
+    let p = load(&state.config_dir);
+    let cfg = state.cfg.lock().unwrap().clone();
+    let (exe, game, cache) = resolved(&p, &found(&cfg));
+    if !exe.is_file() {
+        return Err(format!("darner.exe not found: {}. Download MAX, or set it in the MAX card's ⋯ → Options.", exe.display()));
+    }
+    if !game.is_file() {
+        return Err(format!("Game not found: {}. Set it in the MAX card's ⋯ → Options.", game.display()));
+    }
+    apply(&p)?;
+    let game_dir = game.parent().map(Path::to_path_buf).unwrap_or_default();
+    // The FurrVI menu, as custom builds get it: the menu staged into the game folder and the game patched to load it
+    // (game_scarlett_master.viper), plus ScriptHookVI's core as a host DLL. `play` clears DARNER_ settings only, so
+    // VICTORY_LOAD_DLLS reaches the host (FurrVI's change in the MAX build).
+    let mut title = game.clone();
+    let mut load_dlls = None;
+    if cfg.trainer.enabled {
+        let base = crate::commands::layout_from(&cfg);
+        let layout = crate::paths::InstallLayout::with_overrides(base.gta_root.clone(), Some(base.furrvi_dir.clone()), Some(game_dir.clone()));
+        let viper = crate::tierbuild::build_viper(&cfg);
+        let l = layout.clone();
+        let r = tauri::async_runtime::spawn_blocking(move || crate::trainer::sync(&l, viper)).await.map_err(|e| e.to_string())??;
+        if !layout.package_viper().is_file() {
+            return Err(format!(
+                "The FurrVI menu could not be patched into the game ({}). Install MID or HIGH once (FurrVI uses its patcher), or turn the Mod menu off on the Mods page to play MAX without it.",
+                r.output.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("no game_scarlett_master.viper")
+            ));
+        }
+        title = layout.package_viper();
+        let core = layout.shvi_core();
+        if core.is_file() {
+            load_dlls = Some(core);
+        }
+        // the menu starts closed
+        let lock = game_dir.join("shvi").join("menulock.bin");
+        if lock.is_file() {
+            let _ = std::fs::write(&lock, [0u8]);
+        }
+    }
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.arg("play").arg(&title);
+    if let Some(d) = exe.parent() {
+        cmd.current_dir(d);
+    }
+    // the command line it was tuned with: no inherited VICTORY_ / DARNER_ settings, only the cache (and the menu)
+    for (k, _) in std::env::vars_os() {
+        let k = k.to_string_lossy().to_string();
+        if k.starts_with("VICTORY_") || k.starts_with("DARNER_") {
+            cmd.env_remove(k);
+        }
+    }
+    cmd.env("DARNER_CACHE_DIR", &cache);
+    if let Some(core) = &load_dlls {
+        cmd.env("VICTORY_LOAD_DLLS", core).env("VICTORY_SHVI_CORE", core);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // its own console (Darner minimises it once the game starts, and shows startup errors there)
+        cmd.creation_flags(0x0000_0010);
+    }
+    cmd.spawn().map(|_| ()).map_err(|e| format!("Could not start Darner: {e}"))?;
+    crate::commands::queue_start_commands(&state);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_replaces_keeps_and_adds() {
+        let text = "# head\r\nDARNER_MENU_DLSS=quality\r\nDARNER_FPS_LINE=0\r\nDARNER_MENU_DLSS=off\r\n";
+        let s: BTreeMap<String, String> =
+            [("DARNER_MENU_DLSS".into(), "dlaa".into()), ("DARNER_SHARPEN".into(), "".into())].into_iter().collect();
+        assert_eq!(merge(text, &s), "# head\r\nDARNER_MENU_DLSS=dlaa\r\nDARNER_FPS_LINE=0\r\nDARNER_SHARPEN=\r\n");
+    }
+
+    #[test]
+    fn keys() {
+        assert!(valid_key("DARNER_MENU_FPS"));
+        assert!(!valid_key("DARNER_"));
+        assert!(!valid_key("VICTORY_X"));
+        assert!(!valid_key("DARNER_menu"));
+    }
+}

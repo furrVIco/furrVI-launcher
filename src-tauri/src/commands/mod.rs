@@ -351,7 +351,7 @@ pub async fn launch_game(state: State<'_, AppState>, tier: Tier) -> Result<runne
 
 /// Queues the start-of-game trainer settings next to the trainer (appended, so an unread file
 /// from another tool keeps its lines). Only when the trainer is injected.
-fn queue_start_commands(state: &AppState) {
+pub(crate) fn queue_start_commands(state: &AppState) {
     let (trainer, package) = {
         let cfg = state.cfg.lock().unwrap();
         (cfg.trainer.clone(), layout_from(&cfg).package_dir)
@@ -905,7 +905,10 @@ pub fn open_external_url(url: String) -> Result<(), String> {
         "https://github.com/Orbmu2k/nvidiaProfileInspector",
         "https://store.steampowered.com/app/993090/Lossless_Scaling/",
     ];
-    if !ALLOWED.contains(&url.as_str()) {
+    // Multiplayer's Tailscale setup: the download page, the machines (share) page and Tailscale's sign-in links
+    const TAILSCALE: [&str; 3] = ["https://tailscale.com/download/windows", "https://login.tailscale.com/admin/machines", "https://login.tailscale.com/admin/users"];
+    let ts_login = url.starts_with("https://login.tailscale.com/a/") && url[30..].chars().all(|c| c.is_ascii_alphanumeric());
+    if !ALLOWED.contains(&url.as_str()) && !TAILSCALE.contains(&url.as_str()) && !ts_login {
         return Err("This external link is not on FurrVI’s allowlist.".into());
     }
     std::process::Command::new("explorer.exe")
@@ -1444,6 +1447,11 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
             script_reason = why;
             ("FurrVI HIGH".to_string(), r)
         }
+        crate::darner::SHADER_KEY => {
+            let p = crate::darner::load(&state.config_dir);
+            let (exe, _, _) = crate::darner::resolved(&p, &crate::darner::found(&cfg));
+            ("Darner".to_string(), exe.is_file().then_some(exe))
+        }
         k => {
             let id = k.strip_prefix("custom:").ok_or("Unknown build.")?;
             let b = cfg.custom_builds.iter().find(|b| b.id == id).ok_or("Unknown custom build.")?;
@@ -1451,6 +1459,7 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
         }
     };
     let reason = match &runtime {
+        None if key == crate::darner::SHADER_KEY => Some("darner.exe not found. Set it in the Darner card's ⋯ → Options.".to_string()),
         None if key.starts_with("custom:") => Some("Not built yet.".to_string()),
         None => Some("Not installed. Download it from the Launch page first.".to_string()),
         Some(r) if !r.is_file() => Some(format!("{} is missing.", r.display())),
@@ -1464,7 +1473,7 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
 /// MID, HIGH and every custom build, with whether shaders can be pre-compiled and the last pre-compile.
 #[tauri::command]
 pub async fn shader_targets(state: State<'_, AppState>) -> Result<Vec<ShaderTarget>, String> {
-    let mut keys = vec!["mid".to_string(), "high".to_string()];
+    let mut keys = vec!["mid".to_string(), "high".to_string(), crate::darner::SHADER_KEY.to_string()];
     keys.extend(state.cfg.lock().unwrap().custom_builds.iter().map(|b| format!("custom:{}", b.id)));
     let mut out = Vec::new();
     for key in keys {
@@ -1521,6 +1530,22 @@ pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<
                     Some(PathBuf::from("auto"))
                 },
                 env: plan.env.iter().map(|e| (e.name.clone(), e.value.clone())).collect(),
+                jobs,
+            }
+        }
+        crate::darner::SHADER_KEY => {
+            let (_, game_dir, cache) = crate::darner::shader_request(&state)?;
+            let scripts = state.config_dir.join("scripts");
+            std::fs::create_dir_all(&scripts).map_err(|e| e.to_string())?;
+            let script = scripts.join("Darner-Env.ps1");
+            std::fs::write(&script, crate::darner::ENV_SCRIPT).map_err(|e| e.to_string())?;
+            let cache = cache.display().to_string();
+            crate::shaders::Request {
+                script,
+                script_args: vec!["-GameDir".into(), game_dir.display().to_string(), "-CacheDir".into(), cache.clone()],
+                runtime,
+                play_home: None,
+                env: vec![("DARNER_CACHE_DIR".into(), cache)],
                 jobs,
             }
         }
@@ -1634,6 +1659,10 @@ pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, n
         }
         start_custom_job(&state, &b, install_tools.unwrap_or(false));
         return Ok(crate::custom::status(&b, state.custom_jobs.lock().unwrap().get(&b.id)));
+    }
+    let typed = url.trim().trim_matches('"');
+    if !typed.starts_with("https://") && Path::new(typed).is_absolute() {
+        return Err(format!("{typed} isn't a VIctory fork's source: it needs a workspace Cargo.toml and a host app under apps\\ (apps\\victory, or a renamed one like apps\\darner)."));
     }
     let (owner, repo, branch) = crate::custom::parse_github_ref(&url)?;
     // Default: `<builds folder>\custom`, created on first use.

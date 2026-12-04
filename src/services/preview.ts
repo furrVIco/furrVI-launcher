@@ -322,6 +322,48 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
       return r(null);
     case "logs_folder":
       return r(`${ROOT}\\victory-dev-v2\\runs`);
+    // multiplayer (browser preview only: sample data so the page can be laid out)
+    case "mp_status":
+      return r({ available: true, canHost: true, gameServer: null, serverBuilt: true, processes: 1, bind: "100.101.102.103:7777", recording: true, recordingSamples: 640, recordingPath: "", onlineLine: null, serverLog: [], botLog: [], gameLog: [] });
+    case "mp_tailscale":
+      return r({ installed: true, connected: true, ip: "100.101.102.103", dnsName: "my-pc.tail1234.ts.net", firewall: false, warp: false, state: "Running", peersOnline: 1 });
+    case "mp_tailscale_connect":
+      return r({ url: null, message: "Tailscale is already connected." });
+    case "mp_tailscale_open":
+      return r(undefined);
+    case "mp_browse":
+    case "mp_query": {
+      const all = [
+        { address: "100.101.102.103:7777", host: "my-pc", dnsName: "my-pc.tail1234.ts.net", own: true, local: false, pingMs: 1, info: { name: "Vice Beach Cruise", desc: "Chill driving, meet at the pier", players: [{ id: 1, name: "Host", ping: 1 }, { id: 2, name: "Friend", ping: 18 }], max: 8, spawn: [-1376.3, 439.4, 2.4, 0], uptime: 4210, proto: 1, build: 1 } },
+        { address: "100.88.10.4:7777", host: "friend-pc", dnsName: "friend-pc.tail1234.ts.net", own: false, local: false, pingMs: 24, info: { name: "Late night heists", desc: "", players: [], max: 4, spawn: [-3344.6, 856.5, 7.0, 0], uptime: 380, proto: 1, build: 1 } },
+        { address: "127.0.0.1:7777", host: "This PC", dnsName: null, own: true, local: true, pingMs: 0, info: { name: "FurrVI server", desc: "test bots", players: [{ id: 3, name: "bot1", ping: 0 }], max: 32, spawn: null, uptime: 90, proto: 1, build: 1 } },
+      ];
+      return r(cmd === "mp_browse" ? all : (all.find((e) => e.address.startsWith(String(args?.addr ?? ""))) ?? null));
+    }
+    case "mp_profile_get":
+      return r({ name: "Player", character: "lucia", model: "cs_lucia" });
+    case "mp_profile_set":
+      return r(args?.profile);
+    case "mp_characters":
+      return r(["Jason|cs_jason|1", "Lucia|cs_lucia|1", "Mandy|cs_mandy|1", "Abe|cs_abe_gonzales|0", "Alicia|cs_alicia|0", "Big Mike|cs_big_mike|0", "Bianca|cs_bianca_celestino|0", "Cal|cs_cal|0", "Vicki|cs_vicki|0"].map((x) => {
+        const [name, model, story] = x.split("|");
+        return { slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "_"), name, model, story: story === "1", portrait: false };
+      }));
+    case "mp_portrait":
+      return r(null);
+    case "mp_host_get":
+      return r({ name: "Vice Beach Cruise", desc: "Chill driving, meet at the pier", maxPlayers: 8, spawn: [-1376.3, 439.4, 2.4, 0], spawnLabel: "Caribbean Cuisine" });
+    case "mp_host_set":
+      return r(args?.settings);
+    case "mp_set_server":
+      return r(String(args?.addr ?? ""));
+    case "mp_autoconnect":
+    case "mp_start":
+    case "mp_stop":
+    case "mp_open_logs":
+      return r(undefined);
+    case "mp_firewall":
+      return r(true);
     default:
       throw new Error(`Preview mode: "${cmd}" only works inside the FurrVI app.`);
   }

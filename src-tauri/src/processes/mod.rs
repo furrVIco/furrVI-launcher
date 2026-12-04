@@ -4,7 +4,7 @@ use crate::config::Tier;
 use serde::Serialize;
 
 /// Game host names the tier launchers run (current names first, then the older ones).
-pub const GAME_PROCESS_NAMES: [&str; 5] = ["furrvi-mid", "furrvi-high", "furrvi-custom", "victory-fox-strong3-rt", "victory-trustno1-nvidia"];
+pub const GAME_PROCESS_NAMES: [&str; 6] = ["furrvi-mid", "furrvi-high", "furrvi-custom", "darner", "victory-fox-strong3-rt", "victory-trustno1-nvidia"];
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
