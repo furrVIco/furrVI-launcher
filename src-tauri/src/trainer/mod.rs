@@ -478,6 +478,18 @@ fn sync_bundled(layout: &InstallLayout, viper: Option<(PathBuf, PathBuf)>) -> Re
 mod tests {
     use super::*;
 
+    /// The menu the launcher ships must link into the game: VIper refuses a mod DLL with an entry point ("mod: has an
+    /// entry point"), which a RUSTFLAGS build makes (it replaces the crate's /NOENTRY link flags). 1.0.21 to 1.0.25
+    /// shipped one by mistake.
+    #[test]
+    fn shipped_menu_has_no_entry_point() {
+        let dll = Path::new(env!("CARGO_MANIFEST_DIR")).join(r"..\..\dist\mods\viper_trainer.dll");
+        let Ok(d) = std::fs::read(&dll) else { return };
+        let pe = u32::from_le_bytes(d[0x3c..0x40].try_into().unwrap()) as usize;
+        let entry = u32::from_le_bytes(d[pe + 40..pe + 44].try_into().unwrap());
+        assert_eq!(entry, 0, "{} has an entry point: rebuild it with -C link-arg=/NOENTRY /NODEFAULTLIB /DYNAMICBASE", dll.display());
+    }
+
     /// A player's install has no FurrVI\dist: the trainer status reads the launcher's own copy, and
     /// "Stage trainer now" copies that into the game (no Sync-Trainer.ps1 needed).
     #[test]
