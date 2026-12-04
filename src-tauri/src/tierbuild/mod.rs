@@ -623,6 +623,8 @@ pub fn build_viper(cfg: &AppConfig) -> Option<(PathBuf, PathBuf)> {
         .filter_map(|t| downloaded(cfg, t))
         .map(|d| d.join(r"viper\viper.exe"))
         .find(|p| p.is_file())
+        // no MID / HIGH downloaded (a MAX-only player): the patcher the launcher carries
+        .or_else(|| bundled().map(|r| r.join(r"viper\viper.exe")).filter(|p| p.is_file()))
         .map(|p| (p.clone(), p.parent().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default()))
 }
 

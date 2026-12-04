@@ -428,6 +428,17 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
                 r.output.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("no game_scarlett_master.viper")
             ));
         }
+        // VIper links mods\viper_trainer.dll into the .viper when it patches: a menu newer than the .viper means the
+        // patch did not run, and the game would start with the old menu (seen 2026-12-04 on a player's PC)
+        let modified = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+        if let (Some(menu), Some(patched)) = (modified(game_dir.join(r"mods\viper_trainer.dll")), modified(layout.package_viper())) {
+            if menu > patched {
+                return Err(format!(
+                    "The new FurrVI menu could not be patched into the game, so it would start with the old one. Close the game and press Play again.\n{}",
+                    r.output.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("")
+                ));
+            }
+        }
         title = layout.package_viper();
         let core = layout.shvi_core();
         if core.is_file() {

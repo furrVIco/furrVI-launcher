@@ -81,8 +81,15 @@ export function Settings() {
     const dir = await pickFolder("Select the GTA folder", layout?.gtaRoot);
     if (!dir) return;
     const r = await api.validateInstall(dir);
-    if (!r.package.valid || !r.root) {
+    if (!r.package.valid) {
       toast({ kind: "error", title: tr("Not a valid installation"), body: `${dir}\n${r.package.message}` });
+      return;
+    }
+    // a player's game folder (game_scarlett_master.exe in it) rather than the developer's GTA layout: use it as the game
+    if (!r.root) {
+      update((c) => void (c.paths.packageDir = dir));
+      await reloadLayout();
+      toast({ kind: "ok", title: tr("Game folder set"), body: dir });
       return;
     }
     update((c) => {
@@ -109,7 +116,7 @@ export function Settings() {
       }
     });
     await reloadLayout();
-    toast({ kind: r.root ? "ok" : "warn", title: tr("Game package updated"), body: r.root ? r.package.path : tr("The tier launchers play their own package path; PLAY is blocked until both match.") });
+    toast({ kind: "ok", title: tr("Game package updated"), body: r.root ? r.package.path : dir });
   };
   const browseFurrvi = async () => {
     const dir = await pickFolder("Select the FurrVI folder", layout?.furrviDir);

@@ -4,7 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import { Cpu, Download, FolderOpen, FolderSearch, Loader2, MoreHorizontal, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Cpu, Download, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, MoreHorizontal, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { exportMaxSettings, perPc, readMaxSettings } from "@/lib/settingsTransfer";
 import { api, isTauri } from "@/services/api";
 import { useApp } from "@/stores/app";
 import { precompileOnly } from "@/components/launcher/GameControls";
@@ -309,6 +310,39 @@ function DarnerMenu({ className }: { className?: string }) {
           >
             <FolderOpen className="size-4 text-white/60" />
             {tr("Open in Explorer")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            disabled={!info}
+            title={tr("Darner settings, Override and the FPS cap from a file (paths stay this PC's)")}
+            onClick={act(async () => {
+              const m = await readMaxSettings();
+              // this PC's own lines (its graphics card, paths) stay; the file's settings replace the rest
+              const mine = Object.fromEntries(Object.entries(info?.prefs.settings ?? {}).filter(([k, v]) => perPc(k, v)));
+              if (m && info && (await save({ ...info.prefs, ...m, settings: { ...mine, ...m.settings } })))
+                useApp.getState().toast({ kind: "ok", title: tr("{0} settings imported", "MAX"), body: m.overrideSettings ? tr("Override is on: written into darner-settings.txt.") : tr("Override is off: turn it on in Options to use the imported Darner settings.") });
+            })}
+          >
+            <FileDown className="size-4 text-white/60" />
+            {tr("Import settings…")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            disabled={!info}
+            title={tr("Saves MAX's Darner settings, Override and the FPS cap to a file you can share")}
+            onClick={act(() => {
+              if (!info) return;
+              // nothing set in Options yet: what Darner uses now
+              const settings = Object.keys(info.prefs.settings).length ? info.prefs.settings : Object.fromEntries(info.file.filter(([k]) => k !== "DARNER_MENU_SETTINGS_VERSION"));
+              void exportMaxSettings({ overrideSettings: info.prefs.overrideSettings, settings, fgCap: info.prefs.fgCap });
+            })}
+          >
+            <FileUp className="size-4 text-white/60" />
+            {tr("Export settings…")}
           </button>
           <button
             role="menuitem"

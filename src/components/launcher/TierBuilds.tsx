@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
-import { Cpu, Download, ExternalLink, FolderOpen, FolderSearch, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import { Cpu, Download, ExternalLink, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
+import { exportTierSettings, importTierSettings } from "@/lib/settingsTransfer";
 import { precompileOnly } from "@/components/launcher/GameControls";
 import type { LauncherUpdate, Tier, TierBuildStatus, TierRelease } from "@/types/api";
 import { api, openExternalUrl, pickFolder } from "@/services/api";
@@ -244,6 +245,34 @@ export function TierCardMenu({ tier, className }: { tier: Tier; className?: stri
           >
             <FolderOpen className="size-4 text-white/60" />
             {tr("Open in Explorer")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            title={tr("Graphics and Game and host settings of {0} from a file", tier.toUpperCase())}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+              void importTierSettings(tier);
+            }}
+          >
+            <FileDown className="size-4 text-white/60" />
+            {tr("Import settings…")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            title={tr("Saves {0}'s graphics and Game and host settings to a file you can share", tier.toUpperCase())}
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen(false);
+              void exportTierSettings(tier);
+            }}
+          >
+            <FileUp className="size-4 text-white/60" />
+            {tr("Export settings…")}
           </button>
           <button
             role="menuitem"
