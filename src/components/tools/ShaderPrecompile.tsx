@@ -84,7 +84,8 @@ export function ShaderPrecompile() {
             const total = t.last?.shaders ?? 0;
             const pct = !isRunning ? null : job?.percent != null ? job.percent : total > 0 ? Math.min(99, Math.round(((job?.shaders ?? 0) / total) * 100)) : null;
             let status: string;
-            if (isRunning && job!.phase === "pipelines") status = job!.pipelinesTotal > 0 ? tr("Warming pipelines… {0} of {1}", job!.pipelines.toLocaleString(), job!.pipelinesTotal.toLocaleString()) : tr("Warming pipelines…");
+            if (isRunning && job!.phase === "library") status = tr("Building the pipeline library… {0} of {1}", job!.pipelines.toLocaleString(), job!.pipelinesTotal.toLocaleString());
+            else if (isRunning && job!.phase === "pipelines") status = job!.pipelinesTotal > 0 ? tr("Warming pipelines… {0} of {1}", job!.pipelines.toLocaleString(), job!.pipelinesTotal.toLocaleString()) : tr("Warming pipelines…");
             else if (isRunning) status = job!.shaders > 0 ? tr("{0} shaders so far…", job!.shaders.toLocaleString()) + (pct !== null ? ` ${pct} %` : "") : tr("Starting…");
             else if (!t.supported) status = tr(t.reason ?? "Not available.");
             else if (job && job.step !== "done") status = tr(job.message);

@@ -588,7 +588,7 @@ export interface ShaderJob {
   /** how far through the game's files, when the host reports it */
   percent: number | null;
   /** "shaders", then "pipelines" while the host warms the pipelines earlier starts wrote down */
-  phase: "shaders" | "pipelines";
+  phase: "shaders" | "pipelines" | "library";
   pipelines: number;
   pipelinesTotal: number;
   /** what the NVIDIA shader cache size check found and did */

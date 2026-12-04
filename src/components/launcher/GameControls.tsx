@@ -68,7 +68,7 @@ export async function precompileThenPlay(tier: Tier, custom?: { id: string; name
     const job = t?.job;
     if (!job) break;
     if (job.step === "running") {
-      if (job.phase === "pipelines") {
+      if (job.phase === "pipelines" || job.phase === "library") {
         show({ count: job.shaders, pct: job.percent, pipelines: true });
         continue;
       }

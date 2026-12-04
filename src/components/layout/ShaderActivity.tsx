@@ -17,6 +17,7 @@ function pct(j: ShaderJob): number | null {
 
 function phaseText(j: ShaderJob): string {
   if (j.step === "running") {
+    if (j.phase === "library") return tr("Building the pipeline library… {0} of {1}", j.pipelines.toLocaleString(), j.pipelinesTotal.toLocaleString());
     if (j.phase === "pipelines") {
       return j.pipelinesTotal > 0 ? tr("Warming pipelines… {0} of {1}", j.pipelines.toLocaleString(), j.pipelinesTotal.toLocaleString()) : tr("Warming pipelines…");
     }

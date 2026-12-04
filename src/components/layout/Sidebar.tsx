@@ -49,8 +49,8 @@ export function Sidebar() {
   const [expanded, setExpanded] = useState(readExpanded);
   const [mp, setMp] = useState(false);
   useEffect(() => {
-    // release builds made with VITE_NO_MP=1 leave the Multiplayer tab out
-    if (import.meta.env.VITE_NO_MP === "1") return;
+    // shown only where this PC has FurrVI-mp or the game has the multiplayer plugin (decided at runtime, so an
+    // update from GitHub keeps it where it was and players without either never see it)
     api.mpStatus().then((s) => setMp(s.available)).catch(() => setMp(false));
   }, []);
   const pages = mp ? [...PAGES, MULTIPLAYER] : PAGES;

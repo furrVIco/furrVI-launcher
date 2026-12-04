@@ -199,6 +199,23 @@ pub fn parse_warm(text: &str) -> (bool, u64, u64) {
     (true, done, total)
 }
 
+/// Darner's last step: its pipeline library ("into the pipeline library: 8942 pipelines …", then "500 of 8942 in
+/// the library, 30 s"). It takes minutes; (made, total) once it has started.
+pub fn parse_library(text: &str) -> Option<(u64, u64)> {
+    let at = text.rfind("into the pipeline library: ")?;
+    let rest = &text[at + "into the pipeline library: ".len()..];
+    let total = rest.split_whitespace().next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    let mut done = 0;
+    for line in rest.lines().map(str::trim) {
+        if let Some((n, tail)) = line.split_once(" of ") {
+            if tail.contains(" in the library") || tail.contains(" in the pipeline library") {
+                done = n.parse().unwrap_or(done);
+            }
+        }
+    }
+    Some((done, total))
+}
+
 fn read_log(path: &Path) -> String {
     let mut s = Vec::new();
     let _ = std::fs::File::open(path).and_then(|mut f| f.read_to_end(&mut s));
@@ -266,13 +283,25 @@ fn watch(mut child: Child, job: Job, log: &Path, marker: &Path, runtime: &Path) 
         let text = read_log(log);
         let (n, f, _) = parse_progress(&text);
         let (warming, made, total) = parse_warm(&text);
-        let percent = if warming { (total > 0).then(|| ((made * 100 / total).min(99)) as u8) } else { parse_percent(&text) };
+        let library = parse_library(&text);
+        let percent = if let Some((d, t)) = library {
+            (t > 0).then(|| ((d * 100 / t).min(99)) as u8)
+        } else if warming {
+            (total > 0).then(|| ((made * 100 / total).min(99)) as u8)
+        } else {
+            parse_percent(&text)
+        };
         {
             let mut s = job.lock().unwrap();
             s.shaders = n;
             s.failed = f;
             s.percent = percent;
-            if warming {
+            if let Some((d, t)) = library {
+                s.phase = "library".into();
+                s.message = "Building the pipeline library…".into();
+                s.pipelines = d;
+                s.pipelines_total = t;
+            } else if warming {
                 s.phase = "pipelines".into();
                 s.message = "Warming pipelines…".into();
                 s.pipelines = made;
@@ -361,6 +390,13 @@ pub fn stop(job: &Job) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn library_lines() {
+        let t = "== FurrVI: warming pipelines\n3024 made in 249 s\ninto the pipeline library: 8942 pipelines (loading and slow ones), 21 threads\n500 of 8942 in the library, 1 s\n6000 of 8942 in the library, 248 s\n";
+        assert_eq!(parse_library(t), Some((6000, 8942)));
+        assert_eq!(parse_library("== FurrVI: warming pipelines\n200 of 3024, 16 s\n"), None);
+    }
 
     #[test]
     fn warm_lines() {
