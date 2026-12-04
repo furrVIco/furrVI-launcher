@@ -470,7 +470,16 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     // FurrVI menu reads F4 from the game's keyboard: with the menu on, both always (a pad choice in F1 kept F4 from
     // the game on a player's PC). `play` clears DARNER_ variables from the environment, so they go as `--set`, which
     // Darner applies after the F1 rows.
-    let saved = std::fs::read_to_string(settings_file()).unwrap_or_default();
+    let mut saved = std::fs::read_to_string(settings_file()).unwrap_or_default();
+    // Series S with PICTURE SIZE 3840x2160 (F1): Darner stopped 0.2 s into every start (2026-12-04, RTX 4090, eleven in
+    // a row, before the game loaded); the game's own 1920x1080 is kept for this console instead
+    if let Some(kept) = without_s_4k(&saved) {
+        let file = settings_file();
+        let _ = std::fs::copy(&file, file.with_file_name("darner-settings.txt.before-s-4k"));
+        if std::fs::write(&file, &kept).is_ok() {
+            saved = kept;
+        }
+    }
     if load_dlls.is_some() {
         cmd.args(["--set", "DARNER_MNK=1"]);
         if pads_only_controls(&saved, &p) {
@@ -528,6 +537,21 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| format!("Could not start Darner: {e}"))?;
     crate::commands::queue_start_commands(&state);
     Ok(())
+}
+
+/// The settings file without its 4K Series S picture size, when that is on (CONSOLE SERIES S and PICTURE SIZE 4K,
+/// the last lines counting, as Darner reads them); `None` when it is not.
+fn without_s_4k(saved: &str) -> Option<String> {
+    let last = |name: &str| saved.lines().filter_map(|l| l.trim().split_once('=')).filter(|(k, _)| k.trim().eq_ignore_ascii_case(name)).last().map(|(_, v)| v.trim().to_ascii_lowercase());
+    if last("DARNER_MENU_CONSOLE").as_deref() != Some("series-s") || last("DARNER_MENU_S_OUT").as_deref() != Some("4k") {
+        return None;
+    }
+    let eol = if saved.contains("
+") { "
+" } else { "
+" };
+    let kept: Vec<&str> = saved.lines().filter(|l| !l.trim().split_once('=').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("DARNER_MENU_S_OUT"))).collect();
+    Some(kept.join(eol) + eol)
 }
 
 /// Whether CONTROLS is GAMEPAD or DUALSENSE (no keyboard reaches the game) in Darner's settings file (F1, the last
@@ -592,6 +616,23 @@ mod tests {
         assert!(super::pads_only_controls("DARNER_CONTROLS=dualsense\n", &p));
         assert!(!super::pads_only_controls("DARNER_CONTROLS=dualsense\nDARNER_CONTROLS=keyboard\n", &p));
         assert!(!super::pads_only_controls("DARNER_CONTROLS=\n", &p));
+    }
+
+    #[test]
+    fn series_s_4k_is_left_out() {
+        let f = "DARNER_MENU_CONSOLE=series-s
+DARNER_MENU_S_OUT=4k
+DARNER_MENU_FPS=60
+";
+        assert_eq!(super::without_s_4k(f).as_deref(), Some("DARNER_MENU_CONSOLE=series-s
+DARNER_MENU_FPS=60
+"));
+        assert_eq!(super::without_s_4k("DARNER_MENU_CONSOLE=series-x
+DARNER_MENU_S_OUT=4k
+"), None);
+        assert_eq!(super::without_s_4k("DARNER_MENU_CONSOLE=series-s
+DARNER_MENU_S_OUT=1440
+"), None);
     }
 
     #[test]

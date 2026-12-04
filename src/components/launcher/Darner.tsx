@@ -639,7 +639,7 @@ function DarnerOptions({ info, onClose }: { info: DarnerInfo; onClose: () => voi
                 const v = p.settings[it.key];
                 const now = fileMap[it.key];
                 const sel = !has ? UNSET : v === "" ? EMPTY_VALUE : v;
-                const choices = it.values.map(([val, label]) => [val === "" ? EMPTY_VALUE : val, label] as [string, string]);
+                const choices = it.values.filter(([val]) => !(it.key === "DARNER_MENU_S_OUT" && val === "4k")).map(([val, label]) => [val === "" ? EMPTY_VALUE : val, label] as [string, string]);
                 if (has && v !== "" && !choices.some(([c]) => c === v)) choices.push([v, v]);
                 return (
                   <div key={it.key} className="grid grid-cols-[180px_1fr] items-center gap-3">
