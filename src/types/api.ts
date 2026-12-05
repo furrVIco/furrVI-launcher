@@ -54,7 +54,7 @@ export interface HardwareOverrides {
   assumeRtx: boolean | null;
 }
 
-export type Theme = "night" | "midnight" | "obsidian" | "arctic" | "gold" | "vice" | "emerald" | "crimson" | "luxembourg" | "frost" | "black";
+export type Theme = "night" | "midnight" | "obsidian" | "arctic" | "gold" | "vice" | "emerald" | "crimson" | "luxembourg" | "frost" | "black" | "og";
 export type StartupBehavior = "home" | "last-screen";
 export type MinimizeBehavior = "stay-open" | "minimize-on-launch";
 

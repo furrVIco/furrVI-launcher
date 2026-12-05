@@ -183,6 +183,28 @@
   --accent-2: #2dd4bf;
 }
 
+/* OG: the FurrVI GT-R livery. Its gunmetal charcoal, magenta and indigo; the art is cut from the livery itself
+   (public/assets/themes/og), so it isn't tinted. */
+[data-theme="og"] {
+  --surface-0: #141518;
+  --surface-1: #1a1b1f;
+  --surface-2: #1e2024;
+  --surface-line: rgb(178 33 170 / 0.12);
+  --text-strong: #ffffff;
+  --text-soft: #e3d4ec;
+  --text-muted: #9a8aa8;
+  --backdrop-a: rgb(178 33 170 / 0.2);
+  --backdrop-b: rgb(88 48 190 / 0.16);
+  --glass-fill: rgb(26 27 31 / 0.55);
+  --glass-line: rgb(178 33 170 / 0.14);
+  --glass-tile: rgb(178 33 170 / 0.06);
+  --shade: 20 21 24;
+  --accent: #b221aa;
+  --accent-hi: #d65bd0;
+  --accent-lo: #861a80;
+  --accent-2: #5830be;
+}
+
 [data-theme="emerald"] {
   --surface-0: #04100b;
   --surface-1: #091a12;
@@ -495,6 +517,13 @@ html[data-theme="crimson"] {
 html[data-theme="luxembourg"] {
   --art-filter: grayscale(1) sepia(1) hue-rotate(160deg) saturate(2.4) brightness(0.9);
   --mark-filter: hue-rotate(-80deg) saturate(1.05);
+  --violet: var(--accent);
+  --violet-hi: var(--accent-hi);
+  --lilac: var(--accent-hi);
+}
+html[data-theme="og"] {
+  --art-filter: none;
+  --mark-filter: none;
   --violet: var(--accent);
   --violet-hi: var(--accent-hi);
   --lilac: var(--accent-hi);

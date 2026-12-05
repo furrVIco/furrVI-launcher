@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Check, Info, Loader2 } from "lucide-react";
 import { useApp } from "@/stores/app";
 import { api } from "@/services/api";
-import { THEME_ART } from "@/lib/themes";
+import { themeArt } from "@/lib/themes";
 import { Wordmark } from "@/components/layout/brand";
 import { Button } from "@/components/ui/button";
 import { tierLabel } from "@/lib/format";
@@ -96,7 +96,7 @@ export function LaunchOverlay() {
   // (the full-screen picture, not the wide frames cut for the tier cards)
   // a custom build plays with the MID recipe, so it shows MID's art
   const tierArt = tier === "high" && !custom ? "/assets/onboarding-high.webp" : "/assets/onboarding-mid.webp";
-  const bgSrc = !theme || theme === "night" ? tierArt : THEME_ART.card;
+  const bgSrc = !theme || theme === "night" ? tierArt : themeArt(theme).card;
 
   return (
     <AnimatePresence>

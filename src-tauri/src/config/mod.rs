@@ -448,6 +448,8 @@ pub enum Theme {
     Frost,
     /// Midnight Black.
     Black,
+    /// OG: the FurrVI GT-R livery.
+    Og,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]

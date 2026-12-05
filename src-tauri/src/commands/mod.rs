@@ -1985,7 +1985,7 @@ mod tests {
         assert!(save_report_html(d.path().join("r.txt").display().to_string(), "x".into()).is_err());
         assert!(!d.path().join("r.txt").exists());
         // every theme name the settings offer loads
-        for t in ["night", "midnight", "obsidian", "arctic", "gold", "vice", "emerald", "crimson", "luxembourg", "frost", "black"] {
+        for t in ["night", "midnight", "obsidian", "arctic", "gold", "vice", "emerald", "crimson", "luxembourg", "frost", "black", "og"] {
             assert!(serde_json::from_str::<crate::config::Theme>(&format!("\"{t}\"")).is_ok(), "{t}");
         }
     }
