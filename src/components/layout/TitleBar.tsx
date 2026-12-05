@@ -6,6 +6,7 @@ import { tierLabel } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { DEMO } from "@/lib/demo";
 import { ShaderActivity } from "@/components/layout/ShaderActivity";
+import { Tip } from "@/components/ui/controls";
 
 import { tr } from "@/lib/i18n";
 const noDrag = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
@@ -106,8 +107,14 @@ function GameStatus() {
     api.isElevated().then(setElevated).catch(() => setElevated(null));
   }, []);
 
-  return (
-    <div className="flex items-center gap-3" role="status" aria-live="polite">
+  const blockers = !running && plan && !plan.ready ? plan.blockers : [];
+  const status = (
+    <div
+      className={cn("flex items-center gap-3", blockers.length > 0 && "cursor-help")}
+      role="status"
+      aria-live="polite"
+      tabIndex={blockers.length > 0 ? 0 : undefined}
+    >
       <div className="text-right leading-tight">
         <div className="text-[13px] font-semibold uppercase tracking-[0.12em] text-white">{tr(state)}</div>
         {detail && <div className="mt-0.5 text-xs font-medium uppercase tracking-[0.12em] text-muted">{tr(detail)}</div>}
@@ -125,6 +132,21 @@ function GameStatus() {
         <span className={cn("h-2.5 w-2.5 rounded-full", dot)} />
       </span>
     </div>
+  );
+
+  if (blockers.length === 0) return status;
+
+  return (
+    <Tip
+      side="bottom"
+      content={
+        <ul className="list-disc space-y-1 break-words pl-4">
+          {blockers.map((blocker, index) => <li key={index}>{tr(blocker)}</li>)}
+        </ul>
+      }
+    >
+      {status}
+    </Tip>
   );
 }
 
