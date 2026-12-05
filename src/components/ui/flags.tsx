@@ -50,6 +50,16 @@ function Luxembourg() {
   );
 }
 
+function Russia() {
+  return (
+    <svg viewBox="0 0 3 2" preserveAspectRatio="none" className="h-full w-full">
+      <rect width="3" height="0.667" fill="#fff" />
+      <rect y="0.667" width="3" height="0.667" fill="#0039A6" />
+      <rect y="1.333" width="3" height="0.667" fill="#D52B1E" />
+    </svg>
+  );
+}
+
 function Italy() {
   return (
     <svg viewBox="0 0 3 2" preserveAspectRatio="none" className="h-full w-full">
@@ -129,6 +139,7 @@ const FLAGS: Record<Lang, () => React.JSX.Element> = {
   de: Germany,
   lb: Luxembourg,
   it: Italy,
+  ru: Russia,
 };
 
 /** A language's flag in a soft rounded frame with a light sheen. */

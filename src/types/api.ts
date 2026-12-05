@@ -78,7 +78,7 @@ export interface AppConfig {
     minimize: MinimizeBehavior;
     lastScreen: string | null;
     reduceMotion: boolean;
-    /** "en", "fr", "es", "ar", "pt-BR", "ckb", "de", "lb" or "it"; empty until chosen (English) */
+    /** "en", "fr", "es", "ar", "pt-BR", "ckb", "de", "lb", "it" or "ru"; empty until chosen (English) */
     language: string;
     /** Discord Rich Presence switched off */
     discordPresenceOff?: boolean;

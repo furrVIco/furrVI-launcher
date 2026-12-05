@@ -476,7 +476,7 @@ pub struct AppPrefs {
     pub minimize: MinimizeBehavior,
     pub last_screen: Option<String>,
     pub reduce_motion: bool,
-    /// The launcher's language: "en", "fr", "es", "ar", "pt-BR", "ckb", "de", "lb" or "it" (empty: not chosen yet, English).
+    /// The launcher's language: "en", "fr", "es", "ar", "pt-BR", "ckb", "de", "lb", "it" or "ru" (empty: not chosen yet, English).
     /// Kept as text so a language added later never makes an older config unreadable.
     pub language: String,
     /// Discord Rich Presence switched off (it's on unless the player turns it off).

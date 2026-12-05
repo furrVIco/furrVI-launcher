@@ -10,7 +10,7 @@ describe("translations", () => {
   it("has no duplicate keys", () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
-  for (const lang of ["fr", "es", "pt-BR", "ar", "ckb", "de", "lb", "it"]) {
+  for (const lang of ["fr", "es", "pt-BR", "ar", "ckb", "de", "lb", "it", "ru"]) {
     it(`${lang} has one line per key and keeps the placeholders`, () => {
       const lines = read(lang);
       expect(lines.length).toBe(keys.length);

@@ -14,8 +14,9 @@ import CKB from "@/locales/ckb.txt?raw";
 import DE from "@/locales/de.txt?raw";
 import LB from "@/locales/lb.txt?raw";
 import IT from "@/locales/it.txt?raw";
+import RU from "@/locales/ru.txt?raw";
 
-export type Lang = "en" | "fr" | "es" | "ar" | "pt-BR" | "ckb" | "de" | "lb" | "it";
+export type Lang = "en" | "fr" | "es" | "ar" | "pt-BR" | "ckb" | "de" | "lb" | "it" | "ru";
 
 export interface LangInfo {
   id: Lang;
@@ -34,11 +35,12 @@ export const LANGS: LangInfo[] = [
   { id: "pt-BR", english: "Portuguese (Brazil)", native: "Português (Brasil)" },
   { id: "de", english: "German", native: "Deutsch" },
   { id: "lb", english: "Luxembourgish", native: "Lëtzebuergesch" },
+  { id: "ru", english: "Russian", native: "Русский" },
   { id: "ar", english: "Arabic", native: "العربية", rtl: true },
   { id: "ckb", english: "Kurdish (Sorani)", native: "کوردی (سۆرانی)", rtl: true },
 ];
 
-const SOURCES: Record<Exclude<Lang, "en">, string> = { fr: FR, es: ES, ar: AR, "pt-BR": PT_BR, ckb: CKB, de: DE, lb: LB, it: IT };
+const SOURCES: Record<Exclude<Lang, "en">, string> = { fr: FR, es: ES, ar: AR, "pt-BR": PT_BR, ckb: CKB, de: DE, lb: LB, it: IT, ru: RU };
 
 const lines = (text: string) => text.replace(/\r/g, "").split("\n").map((l) => l.replace(/\\n/g, "\n"));
 const KEY_LINES = lines(KEYS);
