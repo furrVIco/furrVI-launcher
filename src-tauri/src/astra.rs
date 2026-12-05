@@ -179,7 +179,8 @@ pub fn resolved(p: &Prefs, cfg: &crate::config::AppConfig) -> Resolved {
 /// A folder with nvngx_dlss.dll (and the frame generation model): HIGH's Streamline, as downloaded or built here.
 fn dlss_dir(cfg: &crate::config::AppConfig, gta: &Path, exe: &Path) -> Option<PathBuf> {
     // the release's own (bin\streamline beside larp.exe) first
-    let mut dirs: Vec<PathBuf> = exe.parent().map(|d| d.join("streamline")).into_iter().collect();
+    // (bin\dlss in larp's own releases)
+    let mut dirs: Vec<PathBuf> = exe.parent().map(|d| [d.join("streamline"), d.join("dlss")]).into_iter().flatten().collect();
     dirs.extend(crate::tierbuild::downloaded(cfg, crate::config::Tier::High).into_iter().map(|d| d.join(r"bin\streamline")));
     dirs.push(gta.join(r"FurrVI\release\out\furrVI-high\bin\streamline"));
     dirs.into_iter().find(|d| d.join("nvngx_dlss.dll").is_file())

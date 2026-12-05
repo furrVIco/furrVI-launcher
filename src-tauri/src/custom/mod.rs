@@ -296,7 +296,14 @@ fn build_progress(log: &Path) -> Option<String> {
 
 /// larp's source (apps\larp, or a fork of it): built like any fork, played with ASTRA's settings (`astra::launch`).
 pub fn is_larp(dir: &Path) -> bool {
-    host_app(dir).is_some_and(|a| a.package == "larp" || a.bins.iter().any(|n| n == "larp"))
+    larp_release(dir).is_some() || host_app(dir).is_some_and(|a| a.package == "larp" || a.bins.iter().any(|n| n == "larp"))
+}
+
+/// A ready-to-run larp release (`Larp\bin\larp.exe` beside its shader-replace, dlss, fsr and D3D12 folders, no
+/// source): nothing to build, it plays as it is, with its own cache, data and logs folders.
+pub fn larp_release(dir: &Path) -> Option<PathBuf> {
+    let exe = dir.join(r"bin\larp.exe");
+    (exe.is_file() && !dir.join("Cargo.toml").is_file()).then_some(exe)
 }
 
 /// Microsoft's Agility SDK runtime (`D3D12\D3D12Core.dll`) beside a built larp.exe: larp's build exports
@@ -348,6 +355,9 @@ pub fn logs_dir(b: &CustomBuild) -> PathBuf {
 
 /// The built host: `target\release\victory.exe`, else another `victory*.exe` there.
 pub fn find_exe(dir: &Path) -> Option<PathBuf> {
+    if let Some(exe) = larp_release(dir) {
+        return Some(exe);
+    }
     let rel = dir.join(r"target\release");
     let main = rel.join("victory.exe");
     if main.is_file() {
@@ -447,6 +457,10 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
             }
         };
         let dir = PathBuf::from(&b.dir);
+        if let Some(exe) = larp_release(&dir) {
+            note(&format!("Ready-to-run larp release ({}): nothing to build.", exe.display()));
+            return set(Step::Done, "Ready-to-run larp release: nothing to build.");
+        }
         let tools = toolchain::check();
         if tools.missing() {
             if !install_tools {
@@ -783,6 +797,21 @@ mod tests {
         // a VIctory fork is not larp
         std::fs::write(ws.join(r"apps\larp\Cargo.toml"), "[package]\nname = \"victory\"\n").unwrap();
         assert!(!is_larp(ws));
+    }
+
+    #[test]
+    fn larp_release_is_recognised() {
+        let t = tempfile::tempdir().unwrap();
+        let larp = t.path().join("Larp");
+        std::fs::create_dir_all(larp.join(r"bin\shader-replace")).unwrap();
+        assert!(larp_release(&larp).is_none());
+        std::fs::write(larp.join(r"bin\larp.exe"), b"MZ").unwrap();
+        assert_eq!(larp_release(&larp), Some(larp.join(r"bin\larp.exe")));
+        assert!(is_larp(&larp));
+        assert_eq!(find_exe(&larp), Some(larp.join(r"bin\larp.exe")));
+        // a source tree with a bin folder is built, not played as a release
+        std::fs::write(larp.join("Cargo.toml"), "[workspace]\n").unwrap();
+        assert!(larp_release(&larp).is_none());
     }
 
     #[test]

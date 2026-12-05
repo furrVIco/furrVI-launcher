@@ -1752,8 +1752,11 @@ pub fn custom_save_settings(state: State<AppState>, id: String, values: std::col
 #[tauri::command]
 pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, name: Option<String>, install_tools: Option<bool>) -> Result<crate::custom::CustomStatus, String> {
     // A fork's source already on this PC (a folder instead of a GitHub link): built where it is.
-    if let Some(dir) = crate::custom::local_source(&url) {
-        if !crate::custom::has_source(&dir) {
+    // ...or a ready-to-run larp release (Larp\bin\larp.exe): nothing to build, it plays as it is
+    let typed_dir = PathBuf::from(url.trim().trim_matches('"'));
+    let release = (typed_dir.is_absolute() && crate::custom::larp_release(&typed_dir).is_some()).then_some(typed_dir);
+    if let Some(dir) = crate::custom::local_source(&url).or(release) {
+        if !crate::custom::has_source(&dir) && crate::custom::larp_release(&dir).is_none() {
             std::fs::write(dir.join(crate::custom::SOURCE_MARKER), "local folder added in FurrVI\n").map_err(|e| format!("Could not mark {}: {e}", dir.display()))?;
         }
         let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "build".into());
@@ -1779,11 +1782,9 @@ pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, n
     }
     let typed = url.trim().trim_matches('"');
     if !typed.starts_with("https://") && Path::new(typed).is_absolute() {
-        // a ready-to-run larp release (Larp\bin\larp.exe): nothing to build
-        if Path::new(typed).join(r"bin\larp.exe").is_file() || Path::new(typed).join("larp.exe").is_file() {
-            return Err(format!(
-                "{typed} is a ready-to-run larp release, not its source. To build larp here, add its GitHub link (https://github.com/gamingwithhomie/larp) or a folder with its source. To play this release as it is, pick its bin\\larp.exe in the ASTRA card's ⋯ → Locate."
-            ));
+        // larp.exe on its own, outside a release's Larp\bin
+        if Path::new(typed).join("larp.exe").is_file() {
+            return Err(format!("{typed} holds larp.exe but isn't a larp release's Larp folder: pick the folder with bin\\larp.exe in it (the one with configure.cmd)."));
         }
         return Err(format!("{typed} isn't a VIctory fork's source: it needs a workspace Cargo.toml and a host app under apps\\ (apps\\victory, or a renamed one like apps\\darner)."));
     }
@@ -1902,7 +1903,10 @@ pub async fn custom_launch(state: State<'_, AppState>, id: String) -> Result<Str
     // larp's source: plays with ASTRA's settings (and its menu set-up), from this build's larp.exe and its own folder
     if crate::custom::is_larp(Path::new(&b.dir)) {
         let exe = crate::custom::find_exe(Path::new(&b.dir)).ok_or("Build it first: there is no target\\release\\larp.exe yet.")?;
-        let larp = crate::astra::LarpBuild { exe, root: crate::custom::work_dir(&b) };
+        // a release keeps using its own cache, data and logs (its shaders stay compiled); a source build plays
+        // from the folder beside it (larp refuses those inside its source tree)
+        let root = if crate::custom::larp_release(Path::new(&b.dir)).is_some() { PathBuf::from(&b.dir) } else { crate::custom::work_dir(&b) };
+        let larp = crate::astra::LarpBuild { exe, root };
         return crate::astra::launch(state.inner(), Some(&larp)).await;
     }
     let cfg = state.cfg.lock().unwrap().clone();
