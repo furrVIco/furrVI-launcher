@@ -32,8 +32,22 @@ pub struct Prefs {
     pub selected: bool,
     /// LARP_RT: host ray tracing
     pub rt: bool,
-    /// LARP_FRAME_GENERATION=2x (DLSS frame generation)
+    /// LARP_FRAME_GENERATION=2x (DLSS frame generation); `frame_generation` wins when set
     pub frame_gen: bool,
+    /// LARP_FRAME_GENERATION: off, 2x, 3x or 4x (empty: `frame_gen`'s 2x / off)
+    pub frame_generation: String,
+    /// LARP_FRAME_GENERATOR: dlss or fsr
+    pub frame_generator: String,
+    /// LARP_UPSCALER: dlss, fsr or off
+    pub upscaler: String,
+    /// LARP_REFLEX: off, on or boost
+    pub reflex: String,
+    /// LARP_CONTROLS: mnk, pad or auto
+    pub controls: String,
+    /// LARP_SHARPENING: 0 to 1 (empty: larp's)
+    pub sharpening: String,
+    /// LARP_HDR=1
+    pub hdr: bool,
     /// --console: series-s or series-x
     pub console: String,
     /// LARP_RESOLUTION
@@ -53,6 +67,13 @@ impl Default for Prefs {
             selected: false,
             rt: true,
             frame_gen: true,
+            frame_generation: "2x".into(),
+            frame_generator: "dlss".into(),
+            upscaler: "dlss".into(),
+            reflex: "on".into(),
+            controls: "mnk".into(),
+            sharpening: String::new(),
+            hdr: false,
             console: "series-s".into(),
             resolution: "1920x1080".into(),
             upscaler_scale: "0.667".into(),
@@ -189,6 +210,22 @@ pub fn astra_save(state: State<AppState>, prefs: Prefs) -> Result<Info, String> 
     if !matches!(p.frame_rate, 30 | 40 | 60) {
         p.frame_rate = 60;
     }
+    let pick = |v: &mut String, ok: &[&str], default: &str| {
+        let t = v.trim().to_ascii_lowercase();
+        *v = if ok.contains(&t.as_str()) { t } else { default.to_string() };
+    };
+    if p.frame_generation.trim().is_empty() {
+        p.frame_generation = if p.frame_gen { "2x" } else { "off" }.into();
+    }
+    pick(&mut p.frame_generation, &["off", "2x", "3x", "4x"], "2x");
+    p.frame_gen = p.frame_generation != "off";
+    pick(&mut p.frame_generator, &["dlss", "fsr"], "dlss");
+    pick(&mut p.upscaler, &["dlss", "fsr", "off"], "dlss");
+    pick(&mut p.reflex, &["off", "on", "boost"], "on");
+    pick(&mut p.controls, &["mnk", "pad", "auto"], "mnk");
+    if !p.sharpening.trim().is_empty() && p.sharpening.trim().parse::<f64>().map_or(true, |s| !(0.0..=1.0).contains(&s)) {
+        p.sharpening.clear();
+    }
     if p.upscaler_scale.trim().parse::<f64>().map_or(true, |s| !(0.3..=1.0).contains(&s)) {
         p.upscaler_scale = "0.667".into();
     }
@@ -272,14 +309,22 @@ fn command(state: &AppState, precompile: bool) -> Result<(Command, PathBuf, Path
     if fsr.is_dir() {
         cmd.env("LARP_FSR_PATH", fsr);
     }
-    cmd.env("LARP_CONTROLS", "mnk")
+    let fg = if p.frame_generation.trim().is_empty() { if p.frame_gen { "2x" } else { "off" } } else { p.frame_generation.trim() };
+    let or = |v: &str, d: &'static str| if v.trim().is_empty() { d.to_string() } else { v.trim().to_string() };
+    if !p.sharpening.trim().is_empty() {
+        cmd.env("LARP_SHARPENING", p.sharpening.trim());
+    }
+    if p.hdr {
+        cmd.env("LARP_HDR", "1");
+    }
+    cmd.env("LARP_CONTROLS", or(&p.controls, "mnk"))
         .env("LARP_RESOLUTION", p.resolution.trim())
-        .env("LARP_UPSCALER", "dlss")
+        .env("LARP_UPSCALER", or(&p.upscaler, "dlss"))
         .env("LARP_UPSCALER_SCALE", p.upscaler_scale.trim())
         .env("LARP_FRAME_RATE", p.frame_rate.to_string())
-        .env("LARP_FRAME_GENERATION", if p.frame_gen { "2x" } else { "off" })
-        .env("LARP_FRAME_GENERATOR", "dlss")
-        .env("LARP_REFLEX", "on")
+        .env("LARP_FRAME_GENERATION", fg)
+        .env("LARP_FRAME_GENERATOR", or(&p.frame_generator, "dlss"))
+        .env("LARP_REFLEX", or(&p.reflex, "on"))
         .env("LARP_NO_MODS", "1")
         .env("LARP_RT", if p.rt { "1" } else { "0" })
         // plain log lines (no colour codes) for the log file and the pre-compile's progress

@@ -24,6 +24,15 @@ export interface AstraPrefs {
   selected: boolean;
   rt: boolean;
   frameGen: boolean;
+  /** off, 2x, 3x, 4x */
+  frameGeneration: string;
+  frameGenerator: string;
+  upscaler: string;
+  reflex: string;
+  controls: string;
+  /** "" = larp's default */
+  sharpening: string;
+  hdr: boolean;
   console: "series-s" | "series-x";
   resolution: string;
   upscalerScale: string;
@@ -52,6 +61,13 @@ const EMPTY: AstraInfo = {
     selected: false,
     rt: true,
     frameGen: true,
+    frameGeneration: "2x",
+    frameGenerator: "dlss",
+    upscaler: "dlss",
+    reflex: "on",
+    controls: "mnk",
+    sharpening: "",
+    hdr: false,
     console: "series-s",
     resolution: "1920x1080",
     upscalerScale: "0.667",
@@ -378,100 +394,236 @@ function AstraMenu({ className }: { className?: string }) {
 
 const field = "h-9 w-full rounded-lg bg-white/[0.06] px-3 text-[13px] text-strong ring-1 ring-inset ring-white/[0.12] outline-none focus:ring-white/40";
 
+// larp's own choices (larp-game/src/settings.rs)
+const RESOLUTIONS = ["3840x2160", "2560x1440", "1920x1080", "1664x936", "1280x720"];
 const SCALES: [string, string][] = [
   ["0.5", "Performance (0.5)"],
   ["0.58", "Balanced (0.58)"],
   ["0.667", "Quality (0.667)"],
-  ["1.0", "DLAA (1.0)"],
+  ["0.77", "Ultra quality (0.77)"],
+  ["1.0", "Native / DLAA (1.0)"],
+];
+const UPSCALERS: [string, string][] = [
+  ["dlss", "DLSS"],
+  ["fsr", "FSR"],
+  ["off", "Off"],
+];
+const FRAME_GEN: [string, string][] = [
+  ["off", "Off"],
+  ["2x", "2x"],
+  ["3x", "3x"],
+  ["4x", "4x"],
+];
+const GENERATORS: [string, string][] = [
+  ["dlss", "DLSS"],
+  ["fsr", "FSR"],
+];
+const REFLEX: [string, string][] = [
+  ["off", "Off"],
+  ["on", "On"],
+  ["boost", "On + Boost"],
+];
+const CONTROLS: [string, string][] = [
+  ["mnk", "Mouse and keyboard"],
+  ["pad", "Controller"],
+  ["auto", "Automatic"],
+];
+const SHARPENING: [string, string][] = [
+  ["", "larp's default"],
+  ...["0", "0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1"].map((v) => [v, v] as [string, string]),
 ];
 
-function AstraOptions({ info, onClose }: { info: AstraInfo; onClose: () => void }) {
+/** Prefs from before frame generation had its own mode: the old on/off as 2x / off. */
+function normalized(p: AstraPrefs): AstraPrefs {
+  return {
+    ...p,
+    frameGeneration: p.frameGeneration || (p.frameGen ? "2x" : "off"),
+    frameGenerator: p.frameGenerator || "dlss",
+    upscaler: p.upscaler || "dlss",
+    reflex: p.reflex || "on",
+    controls: p.controls || "mnk",
+    sharpening: p.sharpening ?? "",
+    hdr: !!p.hdr,
+  };
+}
+
+/**
+ * Every ASTRA setting the launcher passes to larp (LARP_ variables, which win over larp's settings.ini). Shown in the
+ * card's ⋯ → Options dialog and on the Graphics page. `onDone` runs after a save (the dialog closes on it).
+ */
+function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo; inline?: boolean; onDone?: () => void; onCancel?: () => void }) {
   const save = useAstra((s) => s.save);
-  const [p, setP] = useState<AstraPrefs>(info.prefs);
+  const [p, setP] = useState<AstraPrefs>(() => normalized(info.prefs));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setP(normalized(info.prefs)), [info.prefs]);
   const set = <K extends keyof AstraPrefs>(k: K, v: AstraPrefs[K]) => setP((x) => ({ ...x, [k]: v }));
-  const row = "flex items-center justify-between gap-4 py-2";
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title={tr("ASTRA options (larp)")}
-      description={<span className="text-[12.5px]">{tr("Set as LARP_ variables at every start and pre-compile; they win over larp's own settings.ini.")}</span>}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            {tr("Cancel")}
-          </Button>
-          <Button
-            variant="primary"
-            onClick={async () => {
-              if (await save(p)) onClose();
-            }}
-          >
-            {tr("Save")}
-          </Button>
-        </>
-      }
-    >
-      <div className="flex flex-col gap-1 text-[13px]">
-        <div className={row}>
+  const dirty = JSON.stringify(p) !== JSON.stringify(normalized(info.prefs));
+  const submit = async () => {
+    setBusy(true);
+    const ok = await save({ ...p, frameGen: p.frameGeneration !== "off" });
+    setBusy(false);
+    if (ok) {
+      useApp.getState().toast({ kind: "ok", title: tr("ASTRA options saved"), body: tr("Used from the next start and pre-compile.") });
+      onDone?.();
+    }
+  };
+  const row = "grid grid-cols-[minmax(150px,220px)_1fr] items-center gap-3";
+  const label = (t: string, env: string) => (
+    <span className="text-[13px] text-soft">
+      {tr(t)} <span className="text-[11px] text-white/35">{env}</span>
+    </span>
+  );
+  const select = <K extends keyof AstraPrefs>(k: K, opts: [string, string][]) => (
+    <select className={field} value={String(p[k])} onChange={(e) => set(k, (typeof p[k] === "number" ? Number(e.target.value) : e.target.value) as AstraPrefs[K])}>
+      {opts.map(([v, l]) => (
+        <option key={v} value={v}>
+          {tr(l)}
+        </option>
+      ))}
+    </select>
+  );
+  const scales = SCALES.some(([v]) => v === p.upscalerScale) ? SCALES : [...SCALES, [p.upscalerScale, p.upscalerScale] as [string, string]];
+  const resolutions: [string, string][] = (RESOLUTIONS.includes(p.resolution) ? RESOLUTIONS : [...RESOLUTIONS, p.resolution]).map((r) => [r, r.replace("x", " × ")]);
+  const body = (
+    <div className="space-y-5 text-sm">
+      <section className="space-y-2">
+        <h3 className="label-micro text-white/60">{tr("Picture")}</h3>
+        <div className="flex items-center justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
           <div>
-            <div className="font-medium text-strong">{tr("Ray tracing")}</div>
-            <div className="text-xs text-muted">LARP_RT</div>
+            <div className="font-semibold text-strong">{tr("Ray tracing")}</div>
+            <div className="mt-0.5 text-[12.5px] text-soft">{tr("larp's host ray tracing (LARP_RT). Off is faster; on looks like the console.")}</div>
           </div>
           <Switch checked={p.rt} onChange={(v) => set("rt", v)} label="Ray tracing" />
         </div>
         <div className={row}>
-          <div>
-            <div className="font-medium text-strong">{tr("Frame generation (DLSS 2x)")}</div>
-            <div className="text-xs text-muted">LARP_FRAME_GENERATION</div>
-          </div>
-          <Switch checked={p.frameGen} onChange={(v) => set("frameGen", v)} label="Frame generation (DLSS 2x)" />
+          {label("Output resolution", "LARP_RESOLUTION")}
+          {select("resolution", resolutions)}
         </div>
+        <div className={row}>
+          {label("Upscaler", "LARP_UPSCALER")}
+          {select("upscaler", UPSCALERS)}
+        </div>
+        <div className={row}>
+          {label("Render scale", "LARP_UPSCALER_SCALE")}
+          {select("upscalerScale", scales)}
+        </div>
+        <div className={row}>
+          {label("Sharpening", "LARP_SHARPENING")}
+          {select("sharpening", SHARPENING)}
+        </div>
+        <div className="flex items-center justify-between gap-4 py-1">
+          {label("HDR", "LARP_HDR")}
+          <Switch checked={p.hdr} onChange={(v) => set("hdr", v)} label="HDR" />
+        </div>
+      </section>
+      <section className="space-y-2">
+        <h3 className="label-micro text-white/60">{tr("Frames")}</h3>
+        <div className={row}>
+          {label("Frame generation", "LARP_FRAME_GENERATION")}
+          {select("frameGeneration", FRAME_GEN)}
+        </div>
+        <div className={row}>
+          {label("Frame generator", "LARP_FRAME_GENERATOR")}
+          {select("frameGenerator", GENERATORS)}
+        </div>
+        <div className={row}>
+          {label("Game frame-rate cap", "LARP_FRAME_RATE")}
+          {select("frameRate", [
+            ["30", "30"],
+            ["40", "40"],
+            ["60", "60"],
+          ])}
+        </div>
+        <div className={row}>
+          {label("NVIDIA Reflex", "LARP_REFLEX")}
+          {select("reflex", REFLEX)}
+        </div>
+        <p className="text-[12px] text-muted">
+          {p.frameGeneration !== "off"
+            ? tr("You see about {0} fps: the game's {1} times {2}.", p.frameRate * Number.parseInt(p.frameGeneration, 10), p.frameRate, p.frameGeneration)
+            : tr("Frame generation is off: you see the game's own frames, up to {0} fps.", p.frameRate)}
+        </p>
+      </section>
+      <section className="space-y-2">
+        <h3 className="label-micro text-white/60">{tr("Game")}</h3>
+        <div className={row}>
+          {label("Console", "--console")}
+          {select("console", [
+            ["series-s", "Series S"],
+            ["series-x", "Series X"],
+          ])}
+        </div>
+        <div className={row}>
+          {label("Controls", "LARP_CONTROLS")}
+          {select("controls", CONTROLS)}
+        </div>
+      </section>
+      <section className="space-y-2">
+        <h3 className="label-micro text-white/60">{tr("Paths")}</h3>
         <label className={row}>
-          <span className="font-medium text-strong">{tr("Console")}</span>
-          <select className={cn(field, "w-44")} value={p.console} onChange={(e) => set("console", e.target.value as AstraPrefs["console"])}>
-            <option value="series-s">Series S</option>
-            <option value="series-x">Series X</option>
-          </select>
+          <span className="text-[13px] text-soft">larp.exe</span>
+          <input className={field} value={p.exe} onChange={(e) => set("exe", e.target.value)} placeholder={info.exe} />
         </label>
         <label className={row}>
-          <span className="font-medium text-strong">{tr("Output resolution")}</span>
-          <input className={cn(field, "w-44")} value={p.resolution} onChange={(e) => set("resolution", e.target.value)} placeholder="1920x1080" />
-        </label>
-        <label className={row}>
-          <span className="font-medium text-strong">{tr("DLSS render scale")}</span>
-          <select className={cn(field, "w-44")} value={p.upscalerScale} onChange={(e) => set("upscalerScale", e.target.value)}>
-            {SCALES.map(([v, l]) => (
-              <option key={v} value={v}>
-                {tr(l)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className={row}>
-          <span className="font-medium text-strong">{tr("Title frame rate")}</span>
-          <select className={cn(field, "w-44")} value={p.frameRate} onChange={(e) => set("frameRate", Number(e.target.value))}>
-            {[30, 40, 60].map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 py-2">
-          <span className="font-medium text-strong">{tr("Game exe")}</span>
+          <span className="text-[13px] text-soft">game_scarlett_master.exe</span>
           <input className={field} value={p.gameExe} onChange={(e) => set("gameExe", e.target.value)} placeholder={info.gameExe} />
         </label>
-        <label className="flex flex-col gap-1 py-2">
-          <span className="font-medium text-strong">{tr("Folder (cache, saves, logs)")}</span>
+        <label className={row}>
+          <span className="text-[13px] text-soft">{tr("Cache, saves, logs")}</span>
           <input className={field} value={p.root} onChange={(e) => set("root", e.target.value)} placeholder={info.root} />
         </label>
-        <div className="mt-1 space-y-0.5 text-xs text-muted">
+        <div className="space-y-0.5 pt-1 text-xs text-muted">
           <div>{info.agilityOk ? tr("Agility SDK: found next to larp.exe.") : tr("Agility SDK missing: D3D12\\D3D12Core.dll must sit next to larp.exe.")}</div>
-          <div>{info.dlssDir ? tr("DLSS: {0}", info.dlssDir) : tr("DLSS: no Streamline folder found (download HIGH once).")}</div>
+          <div>{info.dlssDir ? tr("DLSS: {0}", info.dlssDir) : tr("DLSS: no Streamline folder found (download ASTRA or HIGH).")}</div>
           <div>{tr("The FurrVI mod menu does not load under larp.")}</div>
         </div>
+      </section>
+    </div>
+  );
+  const buttons = (
+    <>
+      {onCancel ? (
+        <Button variant="ghost" onClick={onCancel}>
+          {tr("Cancel")}
+        </Button>
+      ) : (
+        <Button variant="ghost" disabled={!dirty} onClick={() => setP(normalized(info.prefs))}>
+          {tr("Undo changes")}
+        </Button>
+      )}
+      <Button variant="primary" loading={busy} disabled={inline && !dirty} onClick={() => void submit()}>
+        {tr("Save")}
+      </Button>
+    </>
+  );
+  if (inline)
+    return (
+      <div>
+        {body}
+        <div className="mt-4 flex justify-end gap-2">{buttons}</div>
       </div>
+    );
+  return (
+    <Dialog
+      open
+      wide
+      onOpenChange={(o) => !o && onCancel?.()}
+      title={tr("ASTRA options (larp)")}
+      description={<span className="text-[12.5px]">{tr("Set as LARP_ variables at every start and pre-compile; they win over larp's own settings.ini.")}</span>}
+      footer={buttons}
+    >
+      <div className="max-h-[62vh] overflow-y-auto pr-1">{body}</div>
     </Dialog>
   );
+}
+
+function AstraOptions({ info, onClose }: { info: AstraInfo; onClose: () => void }) {
+  return <AstraSettingsForm info={info} onDone={onClose} onCancel={onClose} />;
+}
+
+/** ASTRA's settings on the Graphics page (the same as its card's ⋯ → Options). */
+export function AstraGraphicsPanel() {
+  const info = useAstraInfo();
+  if (!info) return <p className="text-sm text-muted">{tr("Loading…")}</p>;
+  return <AstraSettingsForm info={info} inline />;
 }

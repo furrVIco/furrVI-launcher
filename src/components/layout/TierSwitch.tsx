@@ -1,44 +1,58 @@
 import { Lock } from "lucide-react";
 import type { Tier } from "@/types/api";
 import { cn } from "@/lib/cn";
-import { useApp } from "@/stores/app";
-import { themedArt } from "@/lib/themes";
 
 import { tr } from "@/lib/i18n";
-const TIERS: { id: Tier | "custom"; label: string; sub: string; img: string }[] = [
-  { id: "mid", label: "MID", sub: "Performance", img: "/assets/onboarding-mid.webp" },
-  { id: "high", label: "HIGH", sub: "Visuals", img: "/assets/onboarding-high.webp" },
-  { id: "custom", label: "Custom", sub: "Your builds", img: "/assets/onboarding-mid.webp" },
+
+export type BuildPick = Tier | "custom" | "max" | "astra";
+
+const TIERS: { id: BuildPick; label: string }[] = [
+  { id: "mid", label: "MID" },
+  { id: "high", label: "HIGH" },
+  { id: "max", label: "MAX" },
+  { id: "astra", label: "ASTRA" },
+  { id: "custom", label: "Custom" },
 ];
 
-/** Photo-chip tier picker. The chosen chip gets a plain white ring. */
-export function TierSwitch<T extends Tier | "custom" = Tier>({ value, onChange, highLocked, withCustom }: { value: T; onChange: (t: T) => void; highLocked?: boolean; withCustom?: boolean }) {
-  const theme = useApp((s) => s.config?.app.theme);
+/**
+ * Which build's settings: a plain segmented control (names only), quieter than the page tabs beside it so the two
+ * rows don't compete. `withBuilds`: MAX and ASTRA too (the Graphics tab); `noMid`: MID is left out (it is no longer
+ * offered on Launch).
+ */
+export function TierSwitch<T extends BuildPick = Tier>({
+  value,
+  onChange,
+  highLocked,
+  withCustom,
+  withBuilds,
+  noMid,
+}: {
+  value: T;
+  onChange: (t: T) => void;
+  highLocked?: boolean;
+  withCustom?: boolean;
+  withBuilds?: boolean;
+  noMid?: boolean;
+}) {
+  const shown = TIERS.filter((t) => (withCustom || t.id !== "custom") && (withBuilds || (t.id !== "max" && t.id !== "astra")) && !(noMid && t.id === "mid"));
   return (
-    <div role="radiogroup" aria-label={tr("Tier")} className="flex gap-2 p-0.5">
-      {TIERS.filter((t) => withCustom || t.id !== "custom").map((t) => {
+    <div role="radiogroup" aria-label={tr("Build")} className="flex gap-0.5 rounded-full bg-[rgb(var(--shade)/0.35)] p-1 ring-1 ring-inset ring-white/[0.10] backdrop-blur-xl">
+      {shown.map((t) => {
         const on = value === t.id;
-        const isHigh = t.id === "high";
         return (
           <button
             key={t.id}
+            type="button"
             role="radio"
             aria-checked={on}
             onClick={() => onChange(t.id as T)}
             className={cn(
-              "group relative h-[clamp(56px,6.2vh,68px)] w-[clamp(128px,11vw,164px)] cursor-pointer overflow-hidden rounded-2xl text-left transition-all",
-              on ? "ring-2 ring-white" : "opacity-60 ring-1 ring-white/15 hover:opacity-100",
+              "flex h-[clamp(34px,3.8vh,42px)] cursor-pointer items-center gap-1.5 rounded-full px-[clamp(14px,1.6vh,20px)] text-[clamp(13px,1.4vh,15px)] font-semibold tracking-[0.02em] transition-colors",
+              on ? "bg-white/[0.16] text-white ring-1 ring-inset ring-white/40" : "text-white/55 hover:bg-white/[0.06] hover:text-white",
             )}
           >
-            <img src={themedArt(theme, t.img)} alt="" draggable={false} className="theme-art absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/10" />
-            <div className="absolute bottom-[clamp(6px,0.8vh,9px)] left-[clamp(10px,1.1vh,13px)]">
-              <div className="flex items-center gap-1 text-[clamp(16px,1.8vh,20px)] font-semibold leading-none tracking-[-0.02em] text-white">
-                {tr(t.label)}
-                {isHigh && highLocked && <Lock className="h-3 w-3 text-white/60" />}
-              </div>
-              <div className="mt-1 text-[clamp(9px,0.95vh,10.5px)] font-semibold uppercase tracking-[0.14em] text-white/65">{tr(t.sub)}</div>
-            </div>
+            {tr(t.label)}
+            {t.id === "high" && highLocked && <Lock className="h-3 w-3 text-white/60" aria-label={tr("RTX only")} />}
           </button>
         );
       })}

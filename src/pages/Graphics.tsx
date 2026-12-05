@@ -12,7 +12,9 @@ import { BuildSettings } from "@/components/graphics/BuildSettings";
 import { GraphicsPresets } from "@/components/graphics/GraphicsPresets";
 import { SmoothMotionPreset } from "@/components/launcher/SmoothMotionPreset";
 import { LosslessButtons, LosslessOptions } from "@/components/launcher/LosslessScaling";
-import { TierSwitch } from "@/components/layout/TierSwitch";
+import { TierSwitch, type BuildPick } from "@/components/layout/TierSwitch";
+import { DarnerGraphicsPanel, useDarnerInfo } from "@/components/launcher/Darner";
+import { AstraGraphicsPanel, useAstraInfo } from "@/components/launcher/Astra";
 import { dlssOptions, FG_NOTE, FSR_LEVELS, SERIES_X_WARNING, smoothMotionAvailable } from "@/lib/graphicsRules";
 import { DEFAULT_GRAPHICS } from "@/lib/defaults";
 import { tierLabel, timeAgo } from "@/lib/format";
@@ -37,10 +39,16 @@ export function Graphics() {
   const screen = useApp((s) => s.screen);
   const go = useApp((s) => s.go);
   const detectedAt = useApp((s) => s.hardware?.report.detectedAt ?? null);
-  const selected = useApp((s) => s.config!.selectedTier);
-  // Custom builds have their own graphics settings (keybinds stay per tier)
-  const [sel, setSel] = useState<Tier | "custom">(selected);
-  const tier: Tier = sel === "custom" ? "mid" : sel;
+  const selectedTier = useApp((s) => s.config!.selectedTier);
+  const darner = useDarnerInfo();
+  const astra = useAstraInfo();
+  // the build chosen on Launch (MID is no longer offered there: HIGH)
+  const selected: BuildPick = astra?.prefs.selected ? "astra" : darner?.prefs.selected ? "max" : selectedTier === "mid" ? "high" : selectedTier;
+  // Custom builds have their own graphics settings (keybinds stay per tier); MAX and ASTRA have their builds' own
+  const [pick, setSel] = useState<BuildPick | null>(null);
+  const sel = pick ?? selected;
+  const build = sel === "max" || sel === "astra" ? sel : null;
+  const tier: Tier = sel === "custom" ? "mid" : sel === "max" || sel === "astra" ? "high" : sel;
   const tab = screen === "hardware" || screen === "keybinds" ? screen : "graphics";
   const update = useApp((s) => s.update);
   const caps = useApp((s) => s.hardware?.capabilities ?? null);
@@ -59,6 +67,10 @@ export function Graphics() {
             ? detectedAt
               ? tr("Your PC, detected {0} from Windows.", timeAgo(detectedAt))
               : tr("Your PC, as Windows reports it.")
+            : sel === "max"
+            ? tr("MAX (Darner): the same options as its card's ⋯ → Options, written into Darner's settings file.")
+            : sel === "astra"
+            ? tr("ASTRA (larp): ray tracing, resolution, upscaler, frame generation and the rest, passed to larp at every start.")
             : sel === "custom"
             ? tr("What every custom build takes: resolution, window, FSR, console, Smooth Motion and the game's own graphics options.")
             : tr("What the {0} launcher takes. Each tier keeps its own settings.", tierLabel(tier))
@@ -70,16 +82,33 @@ export function Graphics() {
             {tab !== "hardware" && (
               <>
                 <span aria-hidden className="mx-1 h-8 w-px bg-white/15" />
-                <TierSwitch<Tier | "custom"> value={tab === "keybinds" ? tier : sel} onChange={setSel} highLocked={highLocked} withCustom={tab === "graphics"} />
-                {tab === "graphics" && sel !== "custom" && <GraphicsPresets tier={tier} />}
-                <Button onClick={() => (tab === "keybinds" ? resetKeybinds(tier) : update((c) => void (c.graphics[sel] = structuredClone(DEFAULT_GRAPHICS[tier]))))}>
-                  <RotateCcw className="h-4 w-4" />{" "}{tr("Defaults")}</Button>
+                <TierSwitch<BuildPick>
+                  value={tab === "keybinds" ? tier : sel}
+                  onChange={setSel}
+                  highLocked={highLocked}
+                  withCustom={tab === "graphics"}
+                  withBuilds={tab === "graphics"}
+                  noMid
+                />
+                {tab === "graphics" && !build && sel !== "custom" && <GraphicsPresets tier={tier} />}
+                {(tab === "keybinds" || !build) && (
+                  <Button onClick={() => (tab === "keybinds" ? resetKeybinds(tier) : update((c) => void (c.graphics[sel as Tier | "custom"] = structuredClone(DEFAULT_GRAPHICS[tier]))))}>
+                    <RotateCcw className="h-4 w-4" />{" "}{tr("Defaults")}</Button>
+                )}
               </>
             )}
           </>
         }
       />
-      {tab === "hardware" ? <HardwareSection /> : tab === "keybinds" ? <KeybindsSection tier={tier} /> : <GraphicsSection tier={sel} />}
+      {tab === "hardware" ? (
+        <HardwareSection />
+      ) : tab === "keybinds" ? (
+        <KeybindsSection tier={tier} />
+      ) : build ? (
+        <Panel>{build === "max" ? <DarnerGraphicsPanel /> : <AstraGraphicsPanel />}</Panel>
+      ) : (
+        <GraphicsSection tier={sel as Tier | "custom"} />
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 // Darner (TrustNo1's VIctory fork) as a card beside HIGH: Play starts `darner.exe play <game exe>` with only
 // DARNER_CACHE_DIR set (src-tauri/src/darner.rs). Its ⋯ menu: Options (settings written into Darner's own
 // darner-settings.txt when "Override" is on), Locate darner.exe, Open in Explorer, Pre-compile shaders + pipelines.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
 import { Cpu, Download, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, MoreHorizontal, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
@@ -477,7 +477,8 @@ const EMPTY_VALUE = "__empty__";
 const field = "h-9 w-full rounded-lg bg-white/[0.06] px-3 text-[13px] text-strong ring-1 ring-inset ring-white/[0.12] outline-none focus:ring-white/40";
 
 /** Every F1 row plus any DARNER_ flag. Rows left at "Darner's choice" are not written; with Override on, the rest replace Darner's lines at every start. */
-function DarnerOptions({ info, onClose }: { info: DarnerInfo; onClose: () => void }) {
+function DarnerOptions({ info, onClose, inline }: { info: DarnerInfo; onClose: () => void; inline?: boolean }) {
+  const Shell = inline ? InlineShell : Dialog;
   const save = useDarner((s) => s.save);
   const fileMap = Object.fromEntries(info.file);
   const [p, setP] = useState<DarnerPrefs>(() => {
@@ -514,7 +515,7 @@ function DarnerOptions({ info, onClose }: { info: DarnerInfo; onClose: () => voi
     });
 
   return (
-    <Dialog
+    <Shell
       open
       onOpenChange={(o) => !o && onClose()}
       wide
@@ -556,7 +557,7 @@ function DarnerOptions({ info, onClose }: { info: DarnerInfo; onClose: () => voi
         <input
           className={cn(field, "w-full pl-9")}
           type="search"
-          autoFocus
+          autoFocus={!inline}
           value={query}
           placeholder={tr("Search settings…")}
           aria-label={tr("Search settings")}
@@ -710,6 +711,25 @@ function DarnerOptions({ info, onClose }: { info: DarnerInfo; onClose: () => voi
             ...DARNER_ITEMS.flatMap((it) => [it.label, it.key, ...it.values.map(([, l]) => l)]),
           ) && <p className="py-6 text-center text-[13px] text-soft">{tr('No settings match "{0}".', query)}</p>}
       </div>
-    </Dialog>
+    </Shell>
   );
+}
+
+/** The dialog's content on a page: its description, the rows, its buttons under them. */
+function InlineShell({ description, footer, children }: ComponentProps<typeof Dialog>) {
+  return (
+    <div>
+      {description && <div className="mb-3 text-soft">{description}</div>}
+      {children}
+      <div className="mt-4 flex justify-end gap-2">{footer}</div>
+    </div>
+  );
+}
+
+/** MAX's settings on the Graphics page (the same as its card's ⋯ → Options). Cancel and Save start it over from what is saved. */
+export function DarnerGraphicsPanel() {
+  const info = useDarnerInfo();
+  const [round, setRound] = useState(0);
+  if (!info) return <p className="text-sm text-muted">{tr("Loading…")}</p>;
+  return <DarnerOptions key={round} info={info} inline onClose={() => setRound((n) => n + 1)} />;
 }
