@@ -294,8 +294,45 @@ fn build_progress(log: &Path) -> Option<String> {
     Some(format!("Building with cargo: {} crates compiled, now {last}… (the last one, the host, takes longest)", compiled.len()))
 }
 
+/// larp's source (apps\larp, or a fork of it): built like any fork, played with ASTRA's settings (`astra::launch`).
+pub fn is_larp(dir: &Path) -> bool {
+    host_app(dir).is_some_and(|a| a.package == "larp" || a.bins.iter().any(|n| n == "larp"))
+}
+
+/// Microsoft's Agility SDK runtime (`D3D12\D3D12Core.dll`) beside a built larp.exe: larp's build exports
+/// D3D12SDKVersion 620, and without that folder Windows makes no D3D12 device. Not in its source: the nuget package
+/// `Microsoft.Direct3D.D3D12` 1.620.2 (redistributable), downloaded once into the build's target\release.
+pub fn ensure_agility(exe: &Path, log: &Path) -> Result<String, String> {
+    let d3d = exe.parent().ok_or("larp.exe has no folder")?.join("D3D12");
+    if d3d.join("D3D12Core.dll").is_file() {
+        return Ok("already there".into());
+    }
+    const URL: &str = "https://www.nuget.org/api/v2/package/Microsoft.Direct3D.D3D12/1.620.2";
+    let tmp = exe.parent().unwrap_or(Path::new(".")).join(".agility");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let pkg = tmp.join("d3d12.nupkg.zip");
+    let resp = crate::tierbuild::agent()?.get(URL).timeout(std::time::Duration::from_secs(600)).call().map_err(|e| format!("download failed: {e}"))?;
+    let mut out = std::fs::File::create(&pkg).map_err(|e| e.to_string())?;
+    std::io::copy(&mut resp.into_reader(), &mut out).map_err(|e| format!("download interrupted: {e}"))?;
+    drop(out);
+    let mut tar = Command::new(crate::tierbuild::tar_exe());
+    tar.arg("-xf").arg(&pkg).arg("-C").arg(&tmp).arg("build/native/bin/x64");
+    run_logged(&mut tar, log)?;
+    let bin = tmp.join(r"build\native\bin\x64");
+    std::fs::create_dir_all(&d3d).map_err(|e| e.to_string())?;
+    for f in ["D3D12Core.dll", "d3d12SDKLayers.dll"] {
+        let from = bin.join(f);
+        if from.is_file() {
+            std::fs::copy(&from, d3d.join(f)).map_err(|e| format!("could not copy {f}: {e}"))?;
+        }
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+    if d3d.join("D3D12Core.dll").is_file() { Ok(format!("downloaded into {}", d3d.display())) } else { Err("the package had no D3D12Core.dll".into()) }
+}
+
 /// Saves and logs live next to the clone, not in it: VIctory refuses game data inside its source tree.
-fn work_dir(b: &CustomBuild) -> PathBuf {
+pub fn work_dir(b: &CustomBuild) -> PathBuf {
     let dir = Path::new(&b.dir);
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| b.id.clone());
     dir.with_file_name(format!("{name}-furrvi"))
@@ -457,13 +494,19 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
                 return set(Step::Failed, &format!("Clone failed: {e}"));
             }
         }
-        match apply_trainer_loader(&dir) {
-            Ok(r) => note(&format!("trainer loader (VICTORY_LOAD_DLLS): {r}")),
-            Err(e) => note(&format!("trainer loader not added: {e}")),
-        }
-        match apply_window_fix(&dir) {
-            Ok(r) => note(&format!("window fix (mouse let go for resizing, Window modes): {r}")),
-            Err(e) => note(&format!("window fix not added: {e}")),
+        let larp = is_larp(&dir);
+        if larp {
+            // larp loads the FurrVI menu and handles its window itself (ASTRA's runner sets it up at Play)
+            note("larp source: built as it is, played with ASTRA's settings.");
+        } else {
+            match apply_trainer_loader(&dir) {
+                Ok(r) => note(&format!("trainer loader (VICTORY_LOAD_DLLS): {r}")),
+                Err(e) => note(&format!("trainer loader not added: {e}")),
+            }
+            match apply_window_fix(&dir) {
+                Ok(r) => note(&format!("window fix (mouse let go for resizing, Window modes): {r}")),
+                Err(e) => note(&format!("window fix not added: {e}")),
+            }
         }
         set(Step::Building, "Building with cargo (this takes several minutes)…");
         // only the host program: a workspace's tools and xtask aren't needed to play (and may not build here)
@@ -501,6 +544,16 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
             return set(Step::Failed, &format!("cargo finished but {} is from an earlier build.", exe.display()));
         }
         note(&format!("Built {}.", exe.display()));
+        if larp {
+            set(Step::Building, "Getting the D3D12 runtime larp needs…");
+            match ensure_agility(&exe, &log) {
+                Ok(r) => note(&format!("D3D12 Agility SDK 1.620.2: {r}")),
+                Err(e) => {
+                    note(&format!("D3D12 Agility SDK not added: {e}"));
+                    return set(Step::Failed, &format!("Built, but the D3D12 runtime larp needs could not be downloaded ({e}). Build again to retry."));
+                }
+            }
+        }
         note("Done.");
         set(Step::Done, "Built and ready to play.");
     });
@@ -712,6 +765,24 @@ mod tests {
         );
         assert_eq!(parse_github_ref("https://github.com/a/b/tree/feature/x/").unwrap().2.as_deref(), Some("feature/x"));
         assert_eq!(parse_github_ref("https://github.com/a/b").unwrap().2, None);
+    }
+
+    #[test]
+    fn larp_source_is_recognised() {
+        let t = tempfile::tempdir().unwrap();
+        let ws = t.path();
+        std::fs::write(ws.join("Cargo.toml"), "[workspace]\nmembers = [\"apps/larp\"]\n").unwrap();
+        std::fs::create_dir_all(ws.join(r"apps\larp")).unwrap();
+        std::fs::write(ws.join(r"apps\larp\Cargo.toml"), "[package]\nname = \"larp\"\nversion = \"1.1.3\"\n").unwrap();
+        assert!(local_source(&ws.display().to_string()).is_some());
+        assert!(is_larp(ws));
+        assert_eq!(exe_names(ws), vec!["larp".to_string()]);
+        std::fs::create_dir_all(ws.join(r"target\release")).unwrap();
+        std::fs::write(ws.join(r"target\release\larp.exe"), b"MZ").unwrap();
+        assert_eq!(find_exe(ws), Some(ws.join(r"target\release\larp.exe")));
+        // a VIctory fork is not larp
+        std::fs::write(ws.join(r"apps\larp\Cargo.toml"), "[package]\nname = \"victory\"\n").unwrap();
+        assert!(!is_larp(ws));
     }
 
     #[test]

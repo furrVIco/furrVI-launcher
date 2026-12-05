@@ -377,10 +377,21 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 /// folder; the originals are not touched.
 static SHADER_HEAP_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-fn command(state: &AppState, precompile: bool, menu: Option<&Menu>) -> Result<(Command, PathBuf, PathBuf), String> {
+/// A larp built from source as a custom build: its larp.exe, and the folder for its cache, data and logs.
+pub struct LarpBuild {
+    pub exe: PathBuf,
+    pub root: PathBuf,
+}
+
+fn command(state: &AppState, precompile: bool, menu: Option<&Menu>, build: Option<&LarpBuild>) -> Result<(Command, PathBuf, PathBuf), String> {
     let p = load(&state.config_dir);
     let cfg = state.cfg.lock().unwrap().clone();
-    let r = resolved(&p, &cfg);
+    let mut r = resolved(&p, &cfg);
+    // a custom build plays with ASTRA's settings, from its own larp.exe and folder
+    if let Some(b) = build {
+        r.exe = b.exe.clone();
+        r.root = b.root.clone();
+    }
     if !r.exe.is_file() {
         return Err(format!("larp.exe not found: {}. Build larp in GTA\\larp, or set it in the ASTRA card's ⋯ → Locate.", r.exe.display()));
     }
@@ -483,11 +494,16 @@ fn command(state: &AppState, precompile: bool, menu: Option<&Menu>) -> Result<(C
 /// The ASTRA pre-compile's command, its log and larp.exe (the marker's runtime).
 pub fn precompile_command(state: &AppState) -> Result<(Command, PathBuf, PathBuf), String> {
     // the plain title: the same build, so the same pipelines, without patching the menu in first
-    command(state, true, None)
+    command(state, true, None, None)
 }
 
 #[tauri::command]
 pub async fn astra_launch(state: State<'_, AppState>) -> Result<String, String> {
+    launch(state.inner(), None).await
+}
+
+/// Starts ASTRA, or a larp custom build with ASTRA's settings; the log's path.
+pub async fn launch(state: &AppState, build: Option<&LarpBuild>) -> Result<String, String> {
     if let Some(p) = crate::processes::list_game_processes().first() {
         return Err(format!("{} is running (pid {}). Close the game first.", p.name, p.pid));
     }
@@ -501,7 +517,7 @@ pub async fn astra_launch(state: State<'_, AppState>) -> Result<String, String> 
     } else {
         None
     };
-    let (mut cmd, log, exe) = command(&state, false, menu.as_ref())?;
+    let (mut cmd, log, exe) = command(state, false, menu.as_ref(), build)?;
     let out = std::fs::File::create(&log).map_err(|e| format!("Could not write {}: {e}", log.display()))?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
     cmd.stdin(Stdio::null()).stdout(out).stderr(err);
@@ -523,7 +539,7 @@ pub async fn astra_launch(state: State<'_, AppState>) -> Result<String, String> 
         cmd.creation_flags(0x0800_0000);
     }
     cmd.spawn().map_err(|e| format!("Could not start larp: {e}"))?;
-    crate::commands::queue_start_commands(&state);
+    crate::commands::queue_start_commands(state);
     Ok(log.display().to_string())
 }
 

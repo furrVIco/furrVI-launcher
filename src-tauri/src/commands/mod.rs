@@ -1779,6 +1779,12 @@ pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, n
     }
     let typed = url.trim().trim_matches('"');
     if !typed.starts_with("https://") && Path::new(typed).is_absolute() {
+        // a ready-to-run larp release (Larp\bin\larp.exe): nothing to build
+        if Path::new(typed).join(r"bin\larp.exe").is_file() || Path::new(typed).join("larp.exe").is_file() {
+            return Err(format!(
+                "{typed} is a ready-to-run larp release, not its source. To build larp here, add its GitHub link (https://github.com/gamingwithhomie/larp) or a folder with its source. To play this release as it is, pick its bin\\larp.exe in the ASTRA card's ⋯ → Locate."
+            ));
+        }
         return Err(format!("{typed} isn't a VIctory fork's source: it needs a workspace Cargo.toml and a host app under apps\\ (apps\\victory, or a renamed one like apps\\darner)."));
     }
     let (owner, repo, branch) = crate::custom::parse_github_ref(&url)?;
@@ -1892,6 +1898,12 @@ pub async fn custom_launch(state: State<'_, AppState>, id: String) -> Result<Str
     }
     if state.compiling_shaders() {
         return Err("Shaders are being pre-compiled. Wait for it to finish, or stop it, then play.".into());
+    }
+    // larp's source: plays with ASTRA's settings (and its menu set-up), from this build's larp.exe and its own folder
+    if crate::custom::is_larp(Path::new(&b.dir)) {
+        let exe = crate::custom::find_exe(Path::new(&b.dir)).ok_or("Build it first: there is no target\\release\\larp.exe yet.")?;
+        let larp = crate::astra::LarpBuild { exe, root: crate::custom::work_dir(&b) };
+        return crate::astra::launch(state.inner(), Some(&larp)).await;
     }
     let cfg = state.cfg.lock().unwrap().clone();
     let layout = layout_from(&cfg);
