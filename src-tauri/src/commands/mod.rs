@@ -1450,7 +1450,7 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
         crate::darner::SHADER_KEY => {
             let p = crate::darner::load(&state.config_dir);
             let (exe, _, _) = crate::darner::resolved(&p, &crate::darner::found(&cfg));
-            ("Darner".to_string(), exe.is_file().then_some(exe))
+            ("furrVI MAX".to_string(), exe.is_file().then_some(exe))
         }
         k => {
             let id = k.strip_prefix("custom:").ok_or("Unknown build.")?;
@@ -1459,7 +1459,7 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
         }
     };
     let reason = match &runtime {
-        None if key == crate::darner::SHADER_KEY => Some("darner.exe not found. Set it in the Darner card's ⋯ → Options.".to_string()),
+        None if key == crate::darner::SHADER_KEY => Some("darner.exe not found. Set it in the furrVI MAX card's ⋯ → Options.".to_string()),
         None if key.starts_with("custom:") => Some("Not built yet.".to_string()),
         None => Some("Not installed. Download it from the Launch page first.".to_string()),
         Some(r) if !r.is_file() => Some(format!("{} is missing.", r.display())),
@@ -1491,7 +1491,11 @@ pub async fn shader_targets(state: State<'_, AppState>) -> Result<Vec<ShaderTarg
 
 /// Pre-compiles one build's shaders in the background (below-normal priority). `jobs`: worker threads, 0 = all cores.
 #[tauri::command]
-pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<u32>) -> Result<(), String> {
+pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<u32>, all_pipelines: Option<bool>) -> Result<(), String> {
+    let all_pipelines = all_pipelines.unwrap_or(false);
+    if all_pipelines && key != crate::darner::SHADER_KEY {
+        return Err("Full pipeline precompile requires furrVI MAX.".into());
+    }
     if let Some(p) = processes::list_game_processes().first() {
         return Err(format!("{} is running (pid {}). Close the game first.", p.name, p.pid));
     }
@@ -1567,7 +1571,7 @@ pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<
     };
     let safe: String = key.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' }).collect();
     let log = state.logs_dir.join(format!("shaders-{safe}-{}.log", chrono::Local::now().format("%Y%m%d-%H%M%S")));
-    let job = crate::shaders::start(req, &key, &state.config_dir, log)?;
+    let job = crate::shaders::start(req, &key, &state.config_dir, log, all_pipelines)?;
     state.shader_jobs.lock().unwrap().insert(key, job.clone());
     // the third part of the one button: the driver keeps what is warmed (beside the run; a few ms)
     let driver = tauri::async_runtime::spawn_blocking(crate::nvidia_drs::ensure_shader_cache).await.unwrap_or_else(|e| format!("Driver shader cache: not checked ({e})."));

@@ -47,10 +47,10 @@ export function ShaderPrecompile() {
     return () => clearInterval(i);
   }, [running, refresh]);
 
-  const start = async (t: ShaderTarget) => {
+  const start = async (t: ShaderTarget, allPipelines = false) => {
     setBusyKey(t.key);
     try {
-      await api.shaderStart(t.key);
+      await api.shaderStart(t.key, undefined, allPipelines);
       seen.current[t.key] = "running";
       await refresh();
     } catch (e) {
@@ -69,7 +69,7 @@ export function ShaderPrecompile() {
       <PanelTitle
         icon={<Cpu className="h-4 w-4" />}
         title={tr("Pre-compile shaders")}
-        hint={tr("One button for all three: translates every shader of the game, warms the GPU pipelines your earlier starts used, and makes sure the NVIDIA driver's shader cache is big enough (Unlimited) to keep them. Then starts and new areas don't stutter. Once per build version: a few minutes, about 1 GB of disk. Run it again after playing to warm the new pipelines.")}
+        hint={tr("Pre-compile before playing. The standard run warms pipelines from earlier sessions. On furrVI MAX, you can also warm every known pipeline. A full run can take longer.")}
       />
       {targets === null ? (
         <div className="flex items-center gap-2 text-sm text-muted">
@@ -89,7 +89,7 @@ export function ShaderPrecompile() {
             else if (isRunning) status = job!.shaders > 0 ? tr("{0} shaders so far…", job!.shaders.toLocaleString()) + (pct !== null ? ` ${pct} %` : "") : tr("Starting…");
             else if (!t.supported) status = tr(t.reason ?? "Not available.");
             else if (job && job.step !== "done") status = tr(job.message);
-            else if (t.last && t.current) status = t.last.pipelines ? tr("Up to date · {0} shaders, {1} pipelines · {2}", t.last.shaders.toLocaleString(), t.last.pipelines.toLocaleString(), when(t.last.at)) : tr("Up to date · {0} shaders · {1}", t.last.shaders.toLocaleString(), when(t.last.at));
+            else if (t.last && t.current) status = t.last.pipelines ? tr("Up to date · {0} shaders, {1} pipelines warmed last run · {2}", t.last.shaders.toLocaleString(), t.last.pipelines.toLocaleString(), when(t.last.at)) : tr("Up to date · {0} shaders · {1}", t.last.shaders.toLocaleString(), when(t.last.at));
             else if (t.last) status = tr("The build changed since the last pre-compile ({0}). Pre-compile again.", when(t.last.at));
             else status = tr("Not pre-compiled yet.");
             return (
@@ -104,6 +104,13 @@ export function ShaderPrecompile() {
                     <div className={cn("mt-0.5 text-xs", !t.supported ? "text-muted" : job?.step === "failed" ? "text-bad" : t.last && !t.current && !isRunning ? "text-warn" : "text-muted")}>{status}</div>
                     {job?.driver && <div className="mt-0.5 text-xs text-muted">{tr(job.driver)}</div>}
                   </div>
+                  {t.key === "darner" && !isRunning && (
+                    <Button size="sm" disabled={!t.supported || running || gameRunning || busyKey !== null}
+                      title={gameRunning ? tr("Close the game first.") : undefined}
+                      onClick={() => void start(t, true)}>
+                      {tr("Pre-compile all known pipelines")}
+                    </Button>
+                  )}
                   {isRunning ? (
                     <Button size="sm" variant="ghost" onClick={() => void stop(t)}>
                       <Square className="h-3.5 w-3.5" /> {tr("Stop")}
@@ -112,7 +119,7 @@ export function ShaderPrecompile() {
                     <Button
                       size="sm"
                       variant={t.supported && !t.current ? "primary" : undefined}
-                      disabled={!t.supported || running || gameRunning}
+                      disabled={!t.supported || running || gameRunning || busyKey !== null}
                       loading={busyKey === t.key}
                       title={gameRunning ? tr("Close the game first.") : undefined}
                       onClick={() => void start(t)}

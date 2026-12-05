@@ -104,7 +104,7 @@ export const api = {
   shaderJobs: () => call<[string, ShaderJob][]>("shader_jobs"),
   smoothMotionSetUpDirect: () => call<SmoothMotionProfile[]>("smooth_motion_set_up_direct"),
   configGet: () => call<AppConfig>("config_get"),
-  shaderStart: (key: string, jobs?: number) => call<void>("shader_start", { key, jobs: jobs ?? null }),
+  shaderStart: (key: string, jobs?: number, allPipelines = false) => call<void>("shader_start", { key, jobs: jobs ?? null, allPipelines }),
   shaderStop: (key: string) => call<void>("shader_stop", { key }),
   customSettings: (id: string) => call<BuildSettings>("custom_settings", { id }),
   customSaveSettings: (id: string, values: Record<string, string>) => call<void>("custom_save_settings", { id, values }),

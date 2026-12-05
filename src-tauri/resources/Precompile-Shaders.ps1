@@ -14,7 +14,8 @@ param(
     # HIGH: its `play` command starts from its own defaults, the F1 menu's saved settings and the launcher's,
     # which the newest play log lists ("switches: ..."). The folder holding play-*.log and victory-settings.txt.
     [string]$PlayHome = '',
-    [ValidateRange(0, 256)][int]$Jobs = 0
+    [ValidateRange(0, 256)][int]$Jobs = 0,
+    [switch]$AllPipelines
 )
 $ErrorActionPreference = 'Stop'
 
@@ -67,13 +68,17 @@ $help = (& $Runtime help 2>$null) -join "`n"
 # while it loads stored in the pipeline library it starts with, in one command. It prints "Pipeline warm-up" when
 # the shaders are done; the launcher's progress reads the pipeline phase from the marker line written there.
 if ($help -match '(?m)^\s+preload\s') {
-    Write-Host "== FurrVI: $Runtime preload $($env:VICTORY_GAME_DIR)"
-    & $Runtime preload $env:VICTORY_GAME_DIR @jobsArg | ForEach-Object {
+    $scopeArg = @()
+    if ($AllPipelines) { $scopeArg = @('--all') }
+    Write-Host "== FurrVI: $Runtime preload $($env:VICTORY_GAME_DIR) $scopeArg"
+    & $Runtime preload $env:VICTORY_GAME_DIR @scopeArg @jobsArg | ForEach-Object {
         if ($_ -like 'Pipeline warm-up*') { Write-Host '== FurrVI: warming pipelines' }
         Write-Host $_
     }
     exit $LASTEXITCODE
 }
+
+if ($AllPipelines) { throw 'This MAX build does not support full preload.' }
 
 Write-Host "== FurrVI: $Runtime shaders $($env:VICTORY_GAME_DIR)"
 # no 2>&1: Windows PowerShell turns a program's stderr into errors; the launcher reads both streams itself

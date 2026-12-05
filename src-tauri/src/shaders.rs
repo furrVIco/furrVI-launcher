@@ -223,7 +223,7 @@ fn read_log(path: &Path) -> String {
 }
 
 /// Starts the pre-compile in the background. `key` names the build ("mid", "high", "custom-<id>").
-pub fn start(req: Request, key: &str, config_dir: &Path, log: PathBuf) -> Result<Job, String> {
+pub fn start(req: Request, key: &str, config_dir: &Path, log: PathBuf, all_pipelines: bool) -> Result<Job, String> {
     let scripts = config_dir.join("scripts");
     std::fs::create_dir_all(&scripts).map_err(|e| e.to_string())?;
     let wrapper = scripts.join("Precompile-Shaders.ps1");
@@ -245,6 +245,9 @@ pub fn start(req: Request, key: &str, config_dir: &Path, log: PathBuf) -> Result
         .arg("-Runtime")
         .arg(&req.runtime)
         .args(["-Jobs", &req.jobs.to_string()]);
+    if all_pipelines {
+        cmd.arg("-AllPipelines");
+    }
     if let Some(h) = &req.play_home {
         cmd.arg("-PlayHome").arg(h);
     }
@@ -473,7 +476,7 @@ mod live {
 
     fn run(req: Request, key: &str) -> JobState {
         let t = tempfile::tempdir().unwrap();
-        let job = start(req, key, t.path(), t.path().join("shaders.log")).unwrap();
+        let job = start(req, key, t.path(), t.path().join("shaders.log"), false).unwrap();
         for _ in 0..1800 {
             if job.lock().unwrap().step != Step::Running {
                 break;
