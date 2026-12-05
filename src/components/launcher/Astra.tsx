@@ -52,6 +52,10 @@ export interface AstraInfo {
   astraDir: string | null;
   astraVersion: string | null;
   astraJob: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
+  /** AMD's FidelityFX runtime beside larp.exe (binsr): FSR frame generation */
+  fsrOk?: boolean;
+  /** the card has DLSS frame generation (RTX 40 / 50); null before the hardware is read */
+  dlssFgCard?: boolean | null;
 }
 
 const EMPTY: AstraInfo = {
@@ -553,6 +557,20 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
           {label("Frame generator", "LARP_FRAME_GENERATOR")}
           {select("frameGenerator", GENERATORS)}
         </div>
+        {info.dlssFgCard === false && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white/[0.04] px-3 py-2 text-[12.5px] text-soft">
+            <span className="min-w-0 flex-1">
+              {info.fsrOk
+                ? tr("This card has no DLSS frame generation (RTX 40 and 50 only): with frame generation on, ASTRA uses AMD FSR frame generation instead.")
+                : tr("This card has no DLSS frame generation (RTX 40 and 50 only). AMD FSR frame generation works on it and comes with ASTRA's latest release.")}
+            </span>
+            {!info.fsrOk && isTauri && (
+              <Button size="sm" variant="primary" disabled={!!info.astraJob?.running} onClick={() => void useAstra.getState().install()}>
+                <Download className="h-3.5 w-3.5" /> {tr("Download FSR frame generation")}
+              </Button>
+            )}
+          </div>
+        )}
         <div className={row}>
           {label("Game frame-rate cap", "LARP_FRAME_RATE")}
           {select("frameRate", [

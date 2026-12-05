@@ -40,9 +40,11 @@ export function SmoothMotionPreset({ nvpiFound }: { nvpiFound: boolean }) {
     setBusy(true);
     setBusyFor(builds?.join(",") ?? "all");
     try {
-      // a .nip through NVIDIA Profile Inspector when it is there; else the launcher writes the profiles into the driver itself
+      // written into the driver by the launcher itself: an executable already in a profile of its own (larp's
+      // "Larp (shader heap)") gets the settings there; a .nip through Profile Inspector made a second profile the
+      // driver could not attach the executable to, so Smooth Motion never turned on
       const list = builds ?? TIERS.map(([, , k]) => k);
-      setProfiles(nvpiFound ? await api.nvpiApplyPreset(true, list) : await api.smoothMotionSetUpDirect(list));
+      setProfiles(await api.smoothMotionSetUpDirect(list));
       toast({ kind: "ok", title: label ? tr("Smooth Motion on for {0}", label) : tr("Smooth Motion preset applied"), body: tr("Smooth Motion on, every API, no edge bars. Used from the next start.") });
     } catch (e) {
       toast({ kind: "error", title: tr("Preset not applied"), body: err(e) });
@@ -135,7 +137,7 @@ export function SmoothMotionPreset({ nvpiFound }: { nvpiFound: boolean }) {
           >
             <FileUp className="h-3.5 w-3.5" />{" "}{tr("Import profile")}</Button>
           {profiles != null && !allReady && (
-            <Button size="sm" variant="primary" disabled={busy || !isTauri} loading={busyFor === "all"} onClick={() => void apply()} title={nvpiFound ? tr("Runs NVIDIA Profile Inspector (asks for administrator rights)") : tr("Writes FurrVI's profiles into the NVIDIA driver (needs the launcher running as administrator)")}>
+            <Button size="sm" variant="primary" disabled={busy || !isTauri} loading={busyFor === "all"} onClick={() => void apply()} title={tr("Writes FurrVI's profiles into the NVIDIA driver (needs the launcher running as administrator)")}>
               <ShieldCheck className="h-3.5 w-3.5" />{" "}{tr("Set up")}</Button>
           )}
         </div>
@@ -237,7 +239,8 @@ export function SmoothMotionOneClick({ build }: { build: "high" | "max" | "astra
   const set = async (on: boolean) => {
     setBusy(true);
     try {
-      setProfiles(on && !nvpi ? await api.smoothMotionSetUpDirect([build]) : await api.nvpiApplyPreset(on, [build]));
+      // on: straight into the driver (see SmoothMotionPreset's apply); off: Profile Inspector
+      setProfiles(on ? await api.smoothMotionSetUpDirect([build]) : await api.nvpiApplyPreset(on, [build]));
       toast({ kind: "ok", title: on ? tr("Smooth Motion on for {0}", label) : tr("Smooth Motion off for {0}", label), body: tr("Used from the next start.") });
     } catch (e) {
       toast({ kind: "error", title: tr("Preset not applied"), body: err(e) });

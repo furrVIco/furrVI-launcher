@@ -99,6 +99,11 @@ pub struct Info {
     pub astra_dir: Option<String>,
     pub astra_version: Option<String>,
     pub astra_job: Option<crate::darner::MaxJob>,
+    /// AMD's FidelityFX runtime beside larp.exe (`binsr`, in releases from v1.0.2): FSR, and frame generation on
+    /// cards without DLSS's (RTX 30 and older), where larp picks FSR's by itself
+    pub fsr_ok: bool,
+    /// whether the card has DLSS frame generation (RTX 40 / 50); None before the hardware is read
+    pub dlss_fg_card: Option<bool>,
 }
 
 /// `<builds folder>\astra`, else `%LOCALAPPDATA%\FurrVI\astra`.
@@ -109,6 +114,12 @@ pub fn astra_dir(cfg: &crate::config::AppConfig) -> Option<PathBuf> {
         .filter(|b| !b.trim().is_empty())
         .map(|b| Path::new(b).join("astra"))
         .or_else(|| std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("FurrVI").join("astra")))
+}
+
+/// AMD's FidelityFX runtime ASTRA's release carries beside larp.exe (`binsr`).
+fn fsr_dir(exe: &Path) -> Option<PathBuf> {
+    let d = exe.parent()?.join("fsr");
+    d.join("amd_fidelityfx_loader_dx12.dll").is_file().then_some(d)
 }
 
 fn astra_version(dir: &Path) -> Option<String> {
@@ -188,6 +199,8 @@ fn info(state: &AppState) -> Info {
         exe_ok: r.exe.is_file(),
         game_ok: r.game.is_file(),
         agility_ok: agility_ok(&r.exe),
+        fsr_ok: fsr_dir(&r.exe).is_some(),
+        dlss_fg_card: state.hw.lock().unwrap().as_ref().map(|h| crate::hardware::rules::capabilities(h, &cfg.hardware_overrides).smooth_motion),
         dlss_dir: dlss_dir(&cfg, &r.gta_root, &r.exe).map(|d| d.display().to_string()),
         exe: r.exe.display().to_string(),
         game_exe: r.game.display().to_string(),
@@ -307,8 +320,8 @@ fn command(state: &AppState, precompile: bool, menu: Option<&Menu>) -> Result<(C
     if let Some(d) = dlss_dir(&cfg, &r.gta_root, &r.exe) {
         cmd.env("LARP_DLSS_PATH", d);
     }
-    let fsr = r.gta_root.join(r"downloads\dlss-unlocked\extracted\OptiScaler");
-    if fsr.is_dir() {
+    // FSR (and its frame generation, which larp uses by itself where DLSS's isn't there): the release's binsr
+    if let Some(fsr) = fsr_dir(&r.exe) {
         cmd.env("LARP_FSR_PATH", fsr);
     }
     let fg = if p.frame_generation.trim().is_empty() { if p.frame_gen { "2x" } else { "off" } } else { p.frame_generation.trim() };

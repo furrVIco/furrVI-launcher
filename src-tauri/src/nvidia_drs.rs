@@ -421,6 +421,8 @@ mod windows_drs {
                 value.setting_type = 0;
                 value.current.dword = v;
                 let st = set(session, profile, &mut value);
+                // drivers without a separate Smooth Motion switch (the API mask decides) don't know SM_ENABLE
+                if st != 0 && id == super::SM_ENABLE { continue; }
                 if st != 0 { return Err(format!("The NVIDIA driver refused setting 0x{id:08X} ({st}).")); }
             }
             let st = save(session);
