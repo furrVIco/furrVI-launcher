@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 static ANSI: Lazy<Regex> = Lazy::new(|| Regex::new(r"\x1b\[[0-9;?]*[ -/]*[@-~]").unwrap());
 static HOST: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
-        r"^(?:(\S+)\s+)?(?:[A-Z]+\s+)?victory_gpu::host:\s+([0-9]+(?:\.[0-9]+)?) fps, ([0-9]+(?:\.[0-9]+)?) ms/frame(?: \(([0-9.]+) preparing(?:.*?; ([0-9.]+) on the GPU)?(?:.*?; ([0-9.]+) copying back)?[^)]*\))?(?:, ([0-9]+) draws/frame)?",
+        r"^(?:(\S+)\s+)?(?:[A-Z]+\s+)?(?:victory|darner|larp)_gpu::host:\s+([0-9]+(?:\.[0-9]+)?) fps, ([0-9]+(?:\.[0-9]+)?) ms/frame(?: \(([0-9.]+) preparing(?:.*?; ([0-9.]+) on the GPU)?(?:.*?; ([0-9.]+) copying back)?[^)]*\))?(?:, ([0-9]+) draws/frame)?",
     )
     .unwrap()
 });
@@ -228,6 +228,10 @@ pub fn summarize(samples: &[PerfSample]) -> PerfSummary {
 // rate here is the rendered rate times each frame generator that is known to be running.
 
 static FG_SWITCH: Lazy<Regex> = Lazy::new(|| Regex::new(r"DLSS Frame Generation switched.*?\bon=(true|false)\b.*?\btimes=([0-9]+)").unwrap());
+/// Darner (MAX), about once a second: what its Streamline presents did, counted.
+static FG_COUNTED: Lazy<Regex> = Lazy::new(|| Regex::new(r"DLSS Frame Generation: ([0-9]+) presents with it on, ([0-9]+) off, ([0-9]+) frames shown by it").unwrap());
+/// larp (ASTRA): frame generation switched on, by DLSS or FSR, and how many frames it adds to each.
+static FG_LARP_ON: Lazy<Regex> = Lazy::new(|| Regex::new(r"\b(DLSS|FSR) frame generation: on, ([0-9]+) generated to each frame").unwrap());
 
 /// What the log has said about DLSS Frame Generation, read incrementally.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -237,6 +241,10 @@ pub struct FrameGenScan {
     pub dlss_times: Option<u32>,
     /// The host said frame generation cannot run here.
     pub unsupported: bool,
+    /// Which frame generator (DLSS or FSR), when the log names it.
+    pub generator: Option<String>,
+    /// Counted by the host (MAX): (frames the game presented, frames frame generation added) over the last second.
+    pub counted: Option<(u32, u32)>,
 }
 
 /// Continues `prev` over what was appended to `path` (whole lines only; a replaced file restarts).
@@ -247,6 +255,11 @@ pub fn scan_framegen(path: &Path, prev: &FrameGenScan) -> FrameGenScan {
     if out.offset > size {
         out = FrameGenScan::default();
     }
+    // A long log (MAX writes ~1 GB over a session) is read from its last 64 MB the first time: its counts come
+    // every second, so the newest ones are what matters.
+    if out.offset == 0 {
+        out.offset = size.saturating_sub(64 * 1024 * 1024);
+    }
     // At most 64 MB per call; the rest is read on the next poll.
     let len = (size - out.offset).min(64 * 1024 * 1024);
     if len == 0 || f.seek(SeekFrom::Start(out.offset)).is_err() {
@@ -256,11 +269,25 @@ pub fn scan_framegen(path: &Path, prev: &FrameGenScan) -> FrameGenScan {
     let _ = f.take(len).read_to_end(&mut buf);
     let consumed = buf.iter().rposition(|&b| b == b'\n').map(|p| p + 1).unwrap_or(0);
     for line in buf[..consumed].split(|&b| b == b'\n') {
-        if !line.windows(16).any(|w| w == b"Frame Generation") {
+        if !line.windows(16).any(|w| w.eq_ignore_ascii_case(b"Frame Generation")) {
             continue;
         }
         let line = strip_ansi(&String::from_utf8_lossy(line));
-        if let Some(c) = FG_SWITCH.captures(&line) {
+        if let Some(c) = FG_COUNTED.captures(&line) {
+            let n = |i: usize| c[i].parse::<u32>().unwrap_or(0);
+            let (with, without, shown) = (n(1), n(2), n(3));
+            if with + without > 0 {
+                out.counted = Some((with + without, shown));
+                out.generator = Some("DLSS".into());
+                out.unsupported = false;
+            }
+        } else if let Some(c) = FG_LARP_ON.captures(&line) {
+            out.dlss_times = Some(c[2].parse::<u32>().unwrap_or(0) + 1);
+            out.generator = Some(c[1].to_string());
+            out.unsupported = false;
+        } else if line.contains("frame generation: off;") {
+            out.dlss_times = Some(1);
+        } else if let Some(c) = FG_SWITCH.captures(&line) {
             let on = &c[1] == "true";
             let times = c[2].parse::<u32>().unwrap_or(1).max(1);
             out.dlss_times = Some(if on { times } else { 1 });
@@ -306,8 +333,15 @@ pub fn on_screen(fg: &FrameGenScan, smooth_motion_setting: bool, lossless: Optio
     let mut factors = Vec::new();
     let mut notes = Vec::new();
     let mut adaptive_target = None;
-    match fg.dlss_times {
-        Some(t) if t > 1 => factors.push(FrameFactor { name: "DLSS Frame Generation".into(), times: t as f64, source: format!("game log: switched on, {t}X") }),
+    let gen = fg.generator.as_deref().unwrap_or("DLSS");
+    match (fg.counted, fg.dlss_times) {
+        // counted by the host: the frames it really presented, not a setting
+        (Some((real, added)), _) if added > 0 => factors.push(FrameFactor {
+            name: format!("{gen} Frame Generation"),
+            times: (real + added) as f64 / real as f64,
+            source: format!("game log, measured: {real} game frames + {added} generated in the last second"),
+        }),
+        (_, Some(t)) if t > 1 => factors.push(FrameFactor { name: format!("{gen} Frame Generation"), times: t as f64, source: format!("game log: switched on, {t}X") }),
         _ => {
             if fg.unsupported {
                 notes.push("DLSS Frame Generation cannot run with this build (the game log says so).".into());
@@ -333,7 +367,11 @@ pub fn on_screen(fg: &FrameGenScan, smooth_motion_setting: bool, lossless: Optio
             }
         }
     }
-    notes.push("On screen is worked out from the rendered rate in the game log times each frame generator. Real presented frames are only visible to administrator tools (PresentMon, FrameView), and your monitor's refresh rate can cap what you see.".into());
+    notes.push(if fg.counted.is_some_and(|(_, a)| a > 0) {
+        "On screen is the rendered rate in the game log times the frames frame generation added, as the host counted them. Your monitor's refresh rate can cap what you see.".into()
+    } else {
+        "On screen is worked out from the rendered rate in the game log times each frame generator. Real presented frames are only visible to administrator tools (PresentMon, FrameView), and your monitor's refresh rate can cap what you see.".into()
+    });
     let multiplier = factors.iter().map(|f| f.times).product();
     OnScreen { multiplier, adaptive_target, factors, notes }
 }
@@ -435,8 +473,36 @@ mod tests {
     }
 
     #[test]
+    fn max_and_astra_logs() {
+        let max = "2026-12-05T06:18:02.929962Z  INFO darner_gpu::host: 60.0 fps, 16.7 ms/frame (0.1 preparing: copies 0.0 ms 0.0 MB, textures 0.0 ms 0.0 MB; 0.0 on the GPU; 0.0 copying back 0.0 MB), 11 draws/frame, dropped 0";
+        let s = parse_host_line(max).expect("darner line");
+        assert_eq!((s.fps, s.frame_ms, s.draws), (60.0, 16.7, Some(11)));
+        let astra = "2026-12-05T19:05:03.991488Z  INFO larp_gpu::host: 73.8 fps, 13.6 ms/frame (0.1 ms preparing: copies 0.0 ms 0.0 MB; 0.0 ms on the GPU; 0.0 ms copying back 0.0 MB), 11 draws/frame; dropped";
+        assert_eq!(parse_host_line(astra).map(|s| s.fps), Some(73.8));
+        let dir = std::env::temp_dir().join(format!("furrvi-fg-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("darner-play-x.log");
+        std::fs::write(&log, "a INFO darner_gpu::streamline: DLSS Frame Generation: 20 presents with it on, 0 off, 20 frames shown by it (status 0x0)
+").unwrap();
+        let fg = scan_framegen(&log, &FrameGenScan::default());
+        assert_eq!(fg.counted, Some((20, 20)));
+        let on = on_screen(&fg, true, None);
+        assert_eq!(on.multiplier, 2.0, "measured, and Smooth Motion is left out while frame generation runs");
+        let log = dir.join("astra-x.log");
+        std::fs::write(&log, "a INFO larp_gpu::dlssfg: DLSS frame generation: on, 2 generated to each frame of the title (3x) generated_each=2
+").unwrap();
+        let fg = scan_framegen(&log, &FrameGenScan::default());
+        assert_eq!(fg.dlss_times, Some(3));
+        std::fs::write(&log, "a INFO larp_gpu::dlssfg: DLSS frame generation: on, 1 generated to each frame of the title (2x) generated_each=1
+b INFO larp_gpu::dlssfg: frame generation: off; the title's frames are presented as they are
+").unwrap();
+        assert_eq!(scan_framegen(&log, &FrameGenScan::default()).dlss_times, Some(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn on_screen_factors() {
-        let dlss = FrameGenScan { offset: 0, dlss_times: Some(3), unsupported: false };
+        let dlss = FrameGenScan { offset: 0, dlss_times: Some(3), unsupported: false, ..Default::default() };
         assert_eq!(on_screen(&dlss, true, None).multiplier, 3.0, "Smooth Motion does not stack on DLSS FG");
         let o = on_screen(&FrameGenScan::default(), true, Some(LosslessNow { frame_generation: "LSFG3", mode: "FIXED", multiplier: 2.0, target: 120.0 }));
         assert_eq!(o.multiplier, 4.0);

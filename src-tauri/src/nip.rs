@@ -14,7 +14,7 @@ use regex::Regex;
 use serde::Serialize;
 
 /// FurrVI's executables and the tier each one is.
-pub const EXECUTABLES: [(&str, &str); 3] = [("furrvi-mid.exe", "MID"), ("furrvi-high.exe", "HIGH"), ("furrvi-custom.exe", "CUSTOM")];
+pub const EXECUTABLES: [(&str, &str); 5] = [("furrvi-mid.exe", "MID"), ("furrvi-high.exe", "HIGH"), ("furrvi-custom.exe", "CUSTOM"), ("darner.exe", "MAX"), ("larp.exe", "ASTRA")];
 const MAX_BYTES: usize = 512 * 1024;
 const MAX_SETTINGS: usize = 400;
 

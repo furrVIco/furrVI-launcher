@@ -10,7 +10,7 @@ import { SettingRow } from "@/components/settings/SettingRow";
 import { AdvancedTuning } from "@/components/graphics/AdvancedTuning";
 import { BuildSettings } from "@/components/graphics/BuildSettings";
 import { GraphicsPresets } from "@/components/graphics/GraphicsPresets";
-import { SmoothMotionPreset } from "@/components/launcher/SmoothMotionPreset";
+import { SmoothMotionOneClick, SmoothMotionPreset } from "@/components/launcher/SmoothMotionPreset";
 import { LosslessButtons, LosslessOptions } from "@/components/launcher/LosslessScaling";
 import { TierSwitch, type BuildPick } from "@/components/layout/TierSwitch";
 import { DarnerGraphicsPanel, useDarnerInfo } from "@/components/launcher/Darner";
@@ -105,7 +105,10 @@ export function Graphics() {
       ) : tab === "keybinds" ? (
         <KeybindsSection tier={tier} />
       ) : build ? (
-        <Panel>{build === "max" ? <DarnerGraphicsPanel /> : <AstraGraphicsPanel />}</Panel>
+        <div className="space-y-[clamp(12px,1.5vh,18px)]">
+          <SmoothMotionOneClick build={build} />
+          <Panel>{build === "max" ? <DarnerGraphicsPanel /> : <AstraGraphicsPanel />}</Panel>
+        </div>
       ) : (
         <GraphicsSection tier={sel as Tier | "custom"} />
       )}

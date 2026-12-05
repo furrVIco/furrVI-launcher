@@ -669,7 +669,54 @@ fn resolve_log(state: &AppState, tier: Tier) -> (Option<PathBuf>, String) {
             }
         }
     }
-    latest_log(&state.layout(), &state.logs_dir, tier)
+    let (p, source) = latest_log(&state.layout(), &state.logs_dir, tier);
+    // MAX and ASTRA write their own logs: the newest of all is the game played last (or running now)
+    let others = [(newest_max_log(), "latest MAX play log"), (newest_astra_log(state), "latest ASTRA play log")];
+    let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut best = (p.clone(), source, p.as_deref().and_then(mtime));
+    for (o, label) in others {
+        if let Some(o) = o {
+            let t = mtime(&o);
+            if t > best.2 {
+                best = (Some(o), label.to_string(), t);
+            }
+        }
+    }
+    (best.0, best.1)
+}
+
+/// MAX's (Darner's) newest play log: `<darner home>\logs\darner-play-*.log`.
+fn newest_max_log() -> Option<PathBuf> {
+    crate::report::logs_in(&crate::darner::home().join("logs"), "darner-play-").into_iter().next()
+}
+
+/// ASTRA's (larp's) newest play log, `<root>\logs\astra-*.log`; pre-compile runs are left out.
+fn newest_astra_log(state: &AppState) -> Option<PathBuf> {
+    let cfg = state.cfg.lock().unwrap().clone();
+    let root = crate::astra::resolved(&crate::astra::load(&state.config_dir), &cfg).root;
+    crate::report::logs_in(&root.join("logs"), "astra-").into_iter().find(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("astra-precompile")))
+}
+
+/// Which build wrote a log, from its name: "max", "astra", or None for MID / HIGH / custom builds.
+fn log_build(log: &Path) -> Option<&'static str> {
+    let name = log.file_name()?.to_string_lossy().to_ascii_lowercase();
+    if name.starts_with("darner-play-") {
+        Some("max")
+    } else if name.starts_with("astra-") {
+        Some("astra")
+    } else {
+        None
+    }
+}
+
+/// Whether the driver has Smooth Motion on for a build's executable (read at most every 30 s).
+fn driver_smooth_motion(build: &str) -> bool {
+    static CACHE: once_cell::sync::Lazy<std::sync::Mutex<Option<(std::time::Instant, Vec<crate::nvidia_drs::SmoothMotionProfile>)>>> = once_cell::sync::Lazy::new(Default::default);
+    let mut c = CACHE.lock().unwrap();
+    if c.as_ref().is_none_or(|(t, _)| t.elapsed() > std::time::Duration::from_secs(30)) {
+        *c = Some((std::time::Instant::now(), crate::nvidia_drs::inspect_profiles()));
+    }
+    c.as_ref().is_some_and(|(_, v)| v.iter().any(|p| p.tier.eq_ignore_ascii_case(build) && p.smooth_motion_enabled == Some(true)))
 }
 
 /// Whether a running custom build is stalling the GPU badly enough to freeze the desktop.
@@ -855,6 +902,11 @@ fn on_screen_for(state: &AppState, tier: Tier, log: Option<&Path>) -> monitoring
         let cfg = state.cfg.lock().unwrap();
         let g = if tier == Tier::High { &cfg.graphics.high } else { &cfg.graphics.mid };
         (g.smooth_motion, cfg.lossless.clone(), cfg.hardware_overrides.clone())
+    };
+    // MAX and ASTRA have no Graphics switch for it: the driver profile of their executable says
+    let sm_setting = match log.and_then(log_build) {
+        Some(build) => driver_smooth_motion(build),
+        None => sm_setting,
     };
     // Smooth Motion runs only on cards that have it (RTX 40/50).
     let sm_card = state.hw.lock().unwrap().as_ref().map(|r| rules::capabilities(r, &ov).smooth_motion).unwrap_or(false);
@@ -1057,6 +1109,11 @@ pub fn open_nvidia_profile_inspector(path: String) -> Result<(), String> {
 /// FurrVI's Smooth Motion preset as an NVIDIA Profile Inspector import: per build exe, Smooth
 /// Motion on/off, all APIs (DX12, DX11, Vulkan) and the debug bars off (no edge flicker).
 pub fn smooth_motion_nip(on: bool) -> String {
+    smooth_motion_nip_for(on, &crate::nvidia_drs::BUILD_EXES)
+}
+
+/// The preset for some builds: (key, executable) pairs.
+pub fn smooth_motion_nip_for(on: bool, builds: &[(&str, &str)]) -> String {
     let profile = |tier: &str, exe: &str| {
         format!(
             "  <Profile>\r\n    <ProfileName>FurrVI {tier} - Smooth Motion No Edge Bars</ProfileName>\r\n    <Executeables>\r\n      <string>{exe}</string>\r\n    </Executeables>\r\n    <Settings>\r\n{}    </Settings>\r\n  </Profile>\r\n",
@@ -1067,25 +1124,25 @@ pub fn smooth_motion_nip(on: bool) -> String {
         )
     };
     format!(
-        "<?xml version=\"1.0\" encoding=\"utf-16\"?>\r\n<ArrayOfProfile>\r\n{}{}{}</ArrayOfProfile>\r\n",
-        profile("MID", "furrvi-mid.exe"),
-        profile("HIGH", "furrvi-high.exe"),
-        profile("CUSTOM", "furrvi-custom.exe")
+        "<?xml version=\"1.0\" encoding=\"utf-16\"?>\r\n<ArrayOfProfile>\r\n{}</ArrayOfProfile>\r\n",
+        builds.iter().map(|(key, exe)| profile(&key.to_uppercase(), exe)).collect::<String>()
     )
 }
 
 /// Imports the preset through NVPI (Windows asks for administrator rights once), waits for it,
 /// then reads the driver profiles back so the result shows what the driver kept.
 #[tauri::command]
-pub async fn nvpi_apply_preset(state: State<'_, AppState>, on: bool) -> Result<Vec<crate::nvidia_drs::SmoothMotionProfile>, String> {
+pub async fn nvpi_apply_preset(state: State<'_, AppState>, on: bool, builds: Option<Vec<String>>) -> Result<Vec<crate::nvidia_drs::SmoothMotionProfile>, String> {
+    let builds = chosen_builds(builds)?;
     let nvpi = match saved_nvpi_path(&state) {
         Some(p) => p,
         None => tauri::async_runtime::spawn_blocking(find_nvpi_executable).await.map_err(|e| e.to_string())?.ok_or("NVIDIA Profile Inspector was not found. Use Locate.")?,
     };
     let dir = state.config_dir.join("nvpi");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let nip = dir.join(format!("FurrVI-SmoothMotion-{}.nip", if on { "ON" } else { "OFF" }));
-    let text = smooth_motion_nip(on);
+    let names: Vec<&str> = builds.iter().map(|(k, _)| *k).collect();
+    let nip = dir.join(format!("FurrVI-SmoothMotion-{}-{}.nip", names.join("-").to_uppercase(), if on { "ON" } else { "OFF" }));
+    let text = smooth_motion_nip_for(on, &builds);
     let mut bytes = vec![0xFF, 0xFE];
     bytes.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
     std::fs::write(&nip, bytes).map_err(|e| format!("Could not write {}: {e}", nip.display()))?;
@@ -1096,15 +1153,25 @@ pub async fn nvpi_apply_preset(state: State<'_, AppState>, on: bool) -> Result<V
 /// Smooth Motion set up without NVIDIA Profile Inspector: FurrVI's profile for MID, HIGH and custom builds
 /// written straight into the driver: Smooth Motion on, every API allowed, edge bars off.
 #[tauri::command]
-pub async fn smooth_motion_set_up_direct() -> Result<Vec<crate::nvidia_drs::SmoothMotionProfile>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        for (tier, exe) in [("mid", "furrvi-mid.exe"), ("high", "furrvi-high.exe"), ("custom", "furrvi-custom.exe")] {
+pub async fn smooth_motion_set_up_direct(builds: Option<Vec<String>>) -> Result<Vec<crate::nvidia_drs::SmoothMotionProfile>, String> {
+    let builds = chosen_builds(builds)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        for (tier, exe) in builds {
             crate::nvidia_drs::set_up_smooth_motion(tier, exe, Some(true))?;
         }
         Ok::<_, String>(crate::nvidia_drs::inspect_profiles())
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The builds a Smooth Motion preset is for: the ones named (high, max, astra, custom, mid), or every build.
+fn chosen_builds(builds: Option<Vec<String>>) -> Result<Vec<(&'static str, &'static str)>, String> {
+    let Some(names) = builds.filter(|b| !b.is_empty()) else { return Ok(crate::nvidia_drs::BUILD_EXES.to_vec()) };
+    names
+        .iter()
+        .map(|n| crate::nvidia_drs::BUILD_EXES.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).copied().ok_or_else(|| format!("Unknown build: {n}")))
+        .collect()
 }
 
 /// Merges a .nip into the driver through NVPI, silently, and waits for it (30 s at most).

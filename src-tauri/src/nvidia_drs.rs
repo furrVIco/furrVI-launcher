@@ -19,9 +19,17 @@ pub struct SmoothMotionProfile {
     pub diagnostics: Vec<String>,
 }
 
+/// Every build's game executable, by the key FurrVI uses for it: MAX is Darner (darner.exe), ASTRA is larp (larp.exe).
+pub const BUILD_EXES: [(&str, &str); 5] = [("mid", "furrvi-mid.exe"), ("high", "furrvi-high.exe"), ("custom", "furrvi-custom.exe"), ("max", "darner.exe"), ("astra", "larp.exe")];
+
+/// The executable of a build key, if FurrVI knows it.
+pub fn build_exe(key: &str) -> Option<&'static str> {
+    BUILD_EXES.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, e)| *e)
+}
+
 #[cfg(not(windows))]
 pub fn inspect_profiles() -> Vec<SmoothMotionProfile> {
-    [("mid", "furrvi-mid.exe"), ("high", "furrvi-high.exe"), ("custom", "furrvi-custom.exe")]
+    BUILD_EXES
         .into_iter()
         .map(|(tier, executable)| SmoothMotionProfile {
             tier: tier.into(), executable: executable.into(), profile_name: None,
@@ -506,10 +514,10 @@ mod windows_drs {
             match start() {
                 Ok((guard, query, _init, _create, _load, find, info, get)) => {
                     let session = guard.session;
-                    [inspect_one(session, find, info, get, query, "mid", "furrvi-mid.exe"), inspect_one(session, find, info, get, query, "high", "furrvi-high.exe"), inspect_one(session, find, info, get, query, "custom", "furrvi-custom.exe")].into_iter().collect()
+                    super::BUILD_EXES.iter().map(|(tier, exe)| inspect_one(session, find, info, get, query, tier, exe)).collect()
                 }
-                Err(error) => ["mid", "high", "custom"].into_iter().map(|tier| SmoothMotionProfile {
-                    tier: tier.into(), executable: format!("furrvi-{tier}.exe"), profile_name: None,
+                Err(error) => super::BUILD_EXES.into_iter().map(|(tier, exe)| SmoothMotionProfile {
+                    tier: tier.into(), executable: exe.into(), profile_name: None,
                     state: "unavailable".into(), smooth_motion_enabled: None, dx12_allowed: None,
                     debug_bars_disabled: None, note: error.clone(), diagnostics: vec![format!("NVAPI initialization/session error: {error}")],
                 }).collect(),
