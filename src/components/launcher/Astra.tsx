@@ -56,6 +56,8 @@ export interface AstraInfo {
   fsrOk?: boolean;
   /** the card has DLSS frame generation (RTX 40 / 50); null before the hardware is read */
   dlssFgCard?: boolean | null;
+  /** the FSR runtime's download (by itself on such cards, or from the button) */
+  fsrJob?: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
 }
 
 const EMPTY: AstraInfo = {
@@ -99,6 +101,8 @@ interface AstraStore {
   select: (on: boolean) => Promise<void>;
   /** downloads the latest furrVI-astra release and follows it until it ends */
   install: () => Promise<void>;
+  /** downloads AMD's FSR runtime into ASTRA's bin\fsr and follows it until it ends */
+  installFsr: () => Promise<void>;
 }
 
 export const useAstra = create<AstraStore>((set, get) => ({
@@ -142,6 +146,24 @@ export const useAstra = create<AstraStore>((set, get) => ({
       await new Promise((r) => setTimeout(r, 1000));
     }
   },
+  installFsr: async () => {
+    const toast = useApp.getState().toast;
+    try {
+      if (isTauri) await invoke("astra_install_fsr");
+    } catch (e) {
+      toast({ kind: "error", title: tr("FSR download failed"), body: errText(e) });
+      return;
+    }
+    for (;;) {
+      await get().refresh();
+      const j = get().info?.fsrJob;
+      if (!j?.running) {
+        if (j) toast({ kind: j.failed ? "error" : "ok", title: tr("FSR frame generation"), body: j.message });
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  },
   select: async (on) => {
     const i = get().info;
     if (!i || i.prefs.selected === on) return;
@@ -154,6 +176,18 @@ export function useAstraInfo() {
   const refresh = useAstra((s) => s.refresh);
   useEffect(() => {
     if (!info) void refresh();
+  }, [info, refresh]);
+  // follows the FSR runtime's download the launcher starts by itself, and asks again while the card is not known yet
+  const asks = useRef(0);
+  useEffect(() => {
+    if (!info || !isTauri) return;
+    const busy = !!info.fsrJob?.running;
+    if (!busy && (info.dlssFgCard != null || asks.current >= 10)) return;
+    const t = setTimeout(() => {
+      if (!busy) asks.current += 1;
+      void refresh();
+    }, busy ? 1000 : 3000);
+    return () => clearTimeout(t);
   }, [info, refresh]);
   return info;
 }
@@ -562,19 +596,21 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
             <span className="min-w-0 flex-1">
               {info.fsrOk
                 ? tr("This card has no DLSS frame generation (RTX 40 and 50 only): with frame generation on, ASTRA uses AMD FSR frame generation instead.")
-                : tr("This card has no DLSS frame generation (RTX 40 and 50 only). AMD FSR frame generation works on it and comes with ASTRA's latest release.")}
+                : tr("This card has no DLSS frame generation (RTX 40 and 50 only; DLSS upscaling still works). AMD FSR frame generation works on it: the launcher downloads it by itself.")}
             </span>
             {!info.fsrOk && isTauri && (
-              <Button size="sm" variant="primary" disabled={!!info.astraJob?.running} onClick={() => void useAstra.getState().install()}>
-                {info.astraJob?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
-                {info.astraJob?.running
-                  ? tr("Downloading") + (info.astraJob.total > 0 ? ` ${Math.floor((info.astraJob.received * 100) / info.astraJob.total)}%` : "…")
-                  : tr("Download FSR frame generation")}
+              <Button size="sm" variant="primary" disabled={!!info.fsrJob?.running} onClick={() => void useAstra.getState().installFsr()}>
+                {info.fsrJob?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
+                {info.fsrJob?.running
+                  ? tr("Downloading") + (info.fsrJob.total > 0 ? ` ${Math.floor((info.fsrJob.received * 100) / info.fsrJob.total)}%` : "…")
+                  : info.fsrJob?.failed
+                    ? tr("Try again")
+                    : tr("Download FSR frame generation")}
               </Button>
             )}
-            {/* how the download went: it runs in the background, so its progress and a failure show here too */}
-            {!info.fsrOk && info.astraJob && (info.astraJob.running || info.astraJob.failed) && (
-              <span className={cn("basis-full text-[12px]", info.astraJob.failed ? "text-red-300" : "text-white/50")}>{info.astraJob.message}</span>
+            {/* the launcher downloads it by itself on these cards; its progress and a failure show here */}
+            {!info.fsrOk && info.fsrJob && (info.fsrJob.running || info.fsrJob.failed) && (
+              <span className={cn("basis-full text-[12px]", info.fsrJob.failed ? "text-red-300" : "text-white/50")}>{info.fsrJob.message}</span>
             )}
           </div>
         )}

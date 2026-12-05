@@ -104,6 +104,8 @@ pub struct Info {
     pub fsr_ok: bool,
     /// whether the card has DLSS frame generation (RTX 40 / 50); None before the hardware is read
     pub dlss_fg_card: Option<bool>,
+    /// the FSR runtime's download (by itself on such cards, or from the button)
+    pub fsr_job: Option<crate::darner::MaxJob>,
 }
 
 /// `<builds folder>\astra`, else `%LOCALAPPDATA%\FurrVI\astra`.
@@ -200,6 +202,7 @@ fn info(state: &AppState) -> Info {
         game_ok: r.game.is_file(),
         agility_ok: agility_ok(&r.exe),
         fsr_ok: fsr_dir(&r.exe).is_some(),
+        fsr_job: FSR_JOB.lock().unwrap().clone(),
         dlss_fg_card: state.hw.lock().unwrap().as_ref().map(|h| crate::hardware::rules::capabilities(h, &cfg.hardware_overrides).smooth_motion),
         dlss_dir: dlss_dir(&cfg, &r.gta_root, &r.exe).map(|d| d.display().to_string()),
         exe: r.exe.display().to_string(),
@@ -211,7 +214,111 @@ fn info(state: &AppState) -> Info {
 
 #[tauri::command]
 pub fn astra_get(state: State<AppState>) -> Info {
-    info(&state)
+    let i = info(&state);
+    // a card without DLSS frame generation gets AMD's FSR runtime by itself (once a session): nothing to click
+    if i.dlss_fg_card == Some(false) && !i.fsr_ok && i.exe_ok && !FSR_TRIED.swap(true, std::sync::atomic::Ordering::SeqCst) && start_fsr(&state).is_ok() {
+        return info(&state);
+    }
+    i
+}
+
+// ---- FSR frame generation: AMD's FidelityFX runtime, for cards without DLSS frame generation ----------------
+
+/// The runtime's zip (AMD FidelityFX SDK v2.4.0's signed DLLs and AMD's licence, flat) on a prerelease of
+/// furrVI-astra of its own, so it is never the latest ASTRA build. It goes into `bin\fsr` beside larp.exe.
+const FSR_URL: &str = "https://github.com/furrVIco/furrVI-astra/releases/download/fsr-2.4.0/furrVI-astra-fsr-2.4.0.zip";
+static FSR_JOB: std::sync::Mutex<Option<crate::darner::MaxJob>> = std::sync::Mutex::new(None);
+static FSR_TRIED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn set_fsr_job(f: impl FnOnce(&mut crate::darner::MaxJob)) {
+    let mut g = FSR_JOB.lock().unwrap();
+    f(g.get_or_insert_with(Default::default));
+}
+
+/// Starts the runtime's download in the background (Info.fsrJob shows how it goes).
+fn start_fsr(state: &AppState) -> Result<(), String> {
+    if FSR_JOB.lock().unwrap().as_ref().is_some_and(|j| j.running) {
+        return Ok(());
+    }
+    let exe = {
+        let cfg = state.cfg.lock().unwrap().clone();
+        resolved(&load(&state.config_dir), &cfg).exe
+    };
+    if !exe.is_file() {
+        return Err("ASTRA is not installed yet.".into());
+    }
+    if crate::processes::list_game_processes().iter().any(|p| p.name.eq_ignore_ascii_case("larp.exe")) {
+        return Err("Close ASTRA first.".into());
+    }
+    *FSR_JOB.lock().unwrap() = Some(crate::darner::MaxJob { running: true, message: "Downloading FSR frame generation…".into(), ..Default::default() });
+    std::thread::spawn(move || {
+        let r = install_fsr(&exe);
+        set_fsr_job(|j| {
+            j.running = false;
+            match r {
+                Ok(m) => j.message = m,
+                Err(e) => {
+                    j.failed = true;
+                    j.message = e;
+                }
+            }
+        });
+    });
+    Ok(())
+}
+
+fn install_fsr(exe: &Path) -> Result<String, String> {
+    use std::io::{Read, Write};
+    let bin = exe.parent().ok_or("larp.exe has no folder.")?;
+    let resp = crate::tierbuild::agent()?.get(FSR_URL).timeout(std::time::Duration::from_secs(1800)).call().map_err(|e| format!("Download failed: {e}"))?;
+    let size: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
+    set_fsr_job(|j| j.total = size);
+    let zip = bin.join(".fsr-download.zip");
+    let mut reader = resp.into_reader();
+    let mut out = std::fs::File::create(&zip).map_err(|e| format!("Cannot write {}: {e}", zip.display()))?;
+    let (mut buf, mut got) = (vec![0u8; 1 << 20], 0u64);
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| format!("Download interrupted: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        got += n as u64;
+        set_fsr_job(|j| j.received = got);
+    }
+    drop(out);
+    if size > 0 && got != size {
+        let _ = std::fs::remove_file(&zip);
+        return Err(format!("The download stopped early ({got} of {size} bytes)."));
+    }
+    // unpacked beside, then put in place in one move: larp never sees half a folder
+    let staging = bin.join(".fsr.new");
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let mut tar = Command::new(crate::tierbuild::tar_exe());
+    tar.arg("-xf").arg(&zip).arg("-C").arg(&staging).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        tar.creation_flags(0x0800_0000);
+    }
+    let o = tar.output().map_err(|e| format!("Could not start tar: {e}"));
+    let _ = std::fs::remove_file(&zip);
+    let o = o?;
+    if !o.status.success() || !staging.join("amd_fidelityfx_loader_dx12.dll").is_file() {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("Unpacking the FSR runtime failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    let dir = bin.join("fsr");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::rename(&staging, &dir).map_err(|e| format!("Cannot place {}: {e}", dir.display()))?;
+    Ok("FSR frame generation installed: ASTRA uses it when frame generation is on.".into())
+}
+
+/// The FSR runtime's download, from the button in ASTRA's options.
+#[tauri::command]
+pub fn astra_install_fsr(state: State<AppState>) -> Result<(), String> {
+    start_fsr(&state)
 }
 
 #[tauri::command]
