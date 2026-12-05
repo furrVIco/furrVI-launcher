@@ -1,6 +1,6 @@
 [package]
 name = "furrvi-launcher"
-version = "1.0.37"
+version = "1.0.38"
 description = "FurrVI desktop launcher"
 edition = "2021"
 publish = false
