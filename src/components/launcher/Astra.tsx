@@ -38,6 +38,8 @@ export interface AstraPrefs {
   resolution: string;
   upscalerScale: string;
   frameRate: number;
+  /** more LARP_ settings for test runs, `LARP_NAME=value; …` */
+  extraEnv?: string;
 }
 
 export interface AstraInfo {
@@ -499,6 +501,20 @@ const SHARPENING: [string, string][] = [
 ];
 
 /** Prefs from before frame generation had its own mode: the old on/off as 2x / off. */
+/** One of larp's untested settings, as its settings.ini lists it (`[untested]`). */
+interface UntestedItem {
+  key: string;
+  label: string;
+  desc: string;
+  values: string[];
+  value: string;
+  when: string;
+}
+interface UntestedList {
+  path: string | null;
+  items: UntestedItem[];
+}
+
 function normalized(p: AstraPrefs): AstraPrefs {
   return {
     ...p,
@@ -521,10 +537,31 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
   const [p, setP] = useState<AstraPrefs>(() => normalized(info.prefs));
   const [busy, setBusy] = useState(false);
   useEffect(() => setP(normalized(info.prefs)), [info.prefs]);
+  // larp's untested settings: read from (and written to) its settings.ini, not the launcher's prefs
+  const [ut, setUt] = useState<UntestedList | null>(null);
+  const [utEdits, setUtEdits] = useState<Record<string, string>>({});
+  const [utOpen, setUtOpen] = useState(false);
+  useEffect(() => {
+    if (!isTauri) return;
+    invoke<UntestedList>("astra_untested_get")
+      .then(setUt)
+      .catch(() => setUt({ path: null, items: [] }));
+  }, [info.prefs]);
+  const utChanged = Object.keys(utEdits).length;
   const set = <K extends keyof AstraPrefs>(k: K, v: AstraPrefs[K]) => setP((x) => ({ ...x, [k]: v }));
-  const dirty = JSON.stringify(p) !== JSON.stringify(normalized(info.prefs));
+  const dirty = JSON.stringify(p) !== JSON.stringify(normalized(info.prefs)) || utChanged > 0;
   const submit = async () => {
     setBusy(true);
+    if (utChanged) {
+      try {
+        setUt(await invoke<UntestedList>("astra_untested_set", { values: utEdits }));
+        setUtEdits({});
+      } catch (e) {
+        setBusy(false);
+        useApp.getState().toast({ kind: "error", title: tr("Untested settings not saved"), body: String(e) });
+        return;
+      }
+    }
     const ok = await save({ ...p, frameGen: p.frameGeneration !== "off" });
     setBusy(false);
     if (ok) {
@@ -647,6 +684,59 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
         </div>
       </section>
       <section className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="label-micro text-white/60">{tr("Untested game settings")}</h3>
+          {ut && ut.items.length > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => setUtOpen((o) => !o)}>
+              {utOpen ? tr("Hide") : tr("Show {0}", ut.items.length)}
+            </Button>
+          )}
+        </div>
+        <p className="text-[12px] text-muted">
+          {ut?.path
+            ? tr("The game's own settings that larp's F10 → Untested lists; their effect on PC isn't known. Saved into larp's settings.ini, used from the next start (same as F10). {0} changed from default.", ut.items.filter((i) => (utEdits[i.key] ?? i.value) !== "default").length)
+            : tr("Start ASTRA once: larp writes its settings.ini, and these show here.")}
+        </p>
+        {utOpen &&
+          ut?.items.map((i) => {
+            const v = utEdits[i.key] ?? i.value;
+            const opts = i.values.includes(v) ? i.values : [v, ...i.values];
+            return (
+              <div key={i.key} className={row} title={[i.desc, i.when].filter(Boolean).join(" ")}>
+                <span className={cn("text-[13px]", v !== "default" ? "text-strong" : "text-soft")}>
+                  {i.label} <span className="text-[11px] text-white/35">{i.key}</span>
+                </span>
+                <select
+                  className={field}
+                  value={v}
+                  onChange={(e) =>
+                    setUtEdits((x) => {
+                      const n = { ...x };
+                      if (e.target.value === i.value) delete n[i.key];
+                      else n[i.key] = e.target.value;
+                      return n;
+                    })
+                  }
+                >
+                  {opts.map((o) => (
+                    <option key={o} value={o}>
+                      {o === "default" ? tr("Default (the game's)") : o}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            );
+          })}
+      </section>
+      <section className="space-y-2">
+        <h3 className="label-micro text-white/60">{tr("Test settings")}</h3>
+        <label className={row}>
+          <span className="text-[13px] text-soft">{tr("Extra larp settings")}</span>
+          <input className={field} value={p.extraEnv ?? ""} onChange={(e) => set("extraEnv", e.target.value)} placeholder="LARP_RT_WHOLE=1; LARP_RT_POSITIONS_MB=1024" spellCheck={false} />
+        </label>
+        <p className="text-[12px] text-muted">{tr("For test runs: LARP_ names only, they win over the settings above and show in the log's name. Pre-compile leaves them out.")}</p>
+      </section>
+      <section className="space-y-2">
         <h3 className="label-micro text-white/60">{tr("Paths")}</h3>
         <label className={row}>
           <span className="text-[13px] text-soft">larp.exe</span>
@@ -675,7 +765,14 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
           {tr("Cancel")}
         </Button>
       ) : (
-        <Button variant="ghost" disabled={!dirty} onClick={() => setP(normalized(info.prefs))}>
+        <Button
+          variant="ghost"
+          disabled={!dirty}
+          onClick={() => {
+            setP(normalized(info.prefs));
+            setUtEdits({});
+          }}
+        >
           {tr("Undo changes")}
         </Button>
       )}

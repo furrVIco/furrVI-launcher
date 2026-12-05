@@ -73,6 +73,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             astra::astra_get,
             astra::astra_save,
+            astra::astra_untested_get,
+            astra::astra_untested_set,
             astra::astra_launch,
             astra::astra_install,
             astra::astra_install_fsr,

@@ -56,6 +56,9 @@ pub struct Prefs {
     pub upscaler_scale: String,
     /// LARP_FRAME_RATE: 30, 40 or 60
     pub frame_rate: u32,
+    /// More larp settings for a start, `LARP_NAME=value` separated by `;` or new lines (test runs such as
+    /// LARP_RT_WHOLE=1); only LARP_ names, and they win over the ones above. Not used by pre-compile.
+    pub extra_env: String,
 }
 
 impl Default for Prefs {
@@ -78,6 +81,7 @@ impl Default for Prefs {
             resolution: "1920x1080".into(),
             upscaler_scale: "0.667".into(),
             frame_rate: 60,
+            extra_env: String::new(),
         }
     }
 }
@@ -354,8 +358,142 @@ pub fn astra_save(state: State<AppState>, prefs: Prefs) -> Result<Info, String> 
     if !res.split_once('x').is_some_and(|(w, h)| w.parse::<u32>().is_ok() && h.parse::<u32>().is_ok()) {
         p.resolution = "1920x1080".into();
     }
+    p.extra_env = extra_env(&p.extra_env).iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ");
     store(&state.config_dir, &p)?;
     Ok(info(&state))
+}
+
+// ---- larp's untested settings: the `[untested]` section of `<root>\data\<title id>\settings.ini` -----------------
+
+/// One of larp's untested settings, as its settings.ini describes it: `; Label. Description.`, `; Values: a, b. When.`
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Untested {
+    pub key: String,
+    pub label: String,
+    pub desc: String,
+    pub values: Vec<String>,
+    pub value: String,
+    pub when: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UntestedList {
+    /// settings.ini read (none before larp's first start: it writes the file)
+    pub path: Option<String>,
+    pub items: Vec<Untested>,
+}
+
+/// larp's settings.ini under ASTRA's root: `data\<title id>\settings.ini`, the newest if there are several.
+fn settings_ini(root: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(root.join("data"))
+        .ok()?
+        .flatten()
+        .map(|d| d.path().join("settings.ini"))
+        .filter(|f| f.is_file())
+        .max_by_key(|f| f.metadata().and_then(|m| m.modified()).ok())
+}
+
+fn is_section(line: &str) -> bool {
+    let t = line.trim();
+    t.starts_with('[') && t.ends_with(']')
+}
+
+fn parse_untested(text: &str) -> Vec<Untested> {
+    let (mut inside, mut notes, mut items) = (false, Vec::<String>::new(), Vec::new());
+    for line in text.lines() {
+        let t = line.trim();
+        if is_section(t) {
+            inside = t.eq_ignore_ascii_case("[untested]");
+            notes.clear();
+        } else if !inside {
+        } else if let Some(n) = t.strip_prefix(';') {
+            notes.push(n.trim().to_string());
+        } else if let Some((k, v)) = t.split_once('=') {
+            let (mut label, mut desc, mut values, mut when) = (k.trim().to_string(), String::new(), Vec::new(), String::new());
+            for n in &notes {
+                if let Some(rest) = n.strip_prefix("Values:") {
+                    let (list, after) = rest.split_once(". ").unwrap_or((rest.trim_end_matches('.'), ""));
+                    values = list.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+                    when = after.trim().to_string();
+                } else if desc.is_empty() && label == k.trim() {
+                    let (l, d) = n.split_once(". ").unwrap_or((n.trim_end_matches('.'), ""));
+                    label = l.trim().to_string();
+                    desc = d.trim().to_string();
+                }
+            }
+            items.push(Untested { key: k.trim().to_string(), label, desc, values, value: v.trim().to_string(), when });
+            notes.clear();
+        } else if t.is_empty() {
+            notes.clear();
+        }
+    }
+    items
+}
+
+#[tauri::command]
+pub fn astra_untested_get(state: State<AppState>) -> UntestedList {
+    let cfg = state.cfg.lock().unwrap().clone();
+    let root = resolved(&load(&state.config_dir), &cfg).root;
+    let Some(path) = settings_ini(&root) else {
+        return UntestedList { path: None, items: vec![] };
+    };
+    let items = std::fs::read_to_string(&path).map(|t| parse_untested(&t)).unwrap_or_default();
+    UntestedList { path: Some(path.display().to_string()), items }
+}
+
+/// Writes changed untested settings into settings.ini, each only to one of the values its comment lists. larp
+/// reads the file at a start (and writes it from its F10 menu), so not while the game runs.
+#[tauri::command]
+pub fn astra_untested_set(state: State<AppState>, values: std::collections::HashMap<String, String>) -> Result<UntestedList, String> {
+    if let Some(p) = crate::processes::list_game_processes().first() {
+        return Err(format!("{} is running (pid {}). Close the game first: larp keeps its own copy of these settings.", p.name, p.pid));
+    }
+    let cfg = state.cfg.lock().unwrap().clone();
+    let root = resolved(&load(&state.config_dir), &cfg).root;
+    let path = settings_ini(&root).ok_or("larp's settings.ini is not there yet: start ASTRA once and it writes it.")?;
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+    let known = parse_untested(&text);
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut inside = false;
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let t = line.trim();
+        if is_section(t) {
+            inside = t.eq_ignore_ascii_case("[untested]");
+        } else if inside && !t.starts_with(';') {
+            if let Some((k, _)) = t.split_once('=') {
+                let k = k.trim();
+                if let (Some(v), Some(item)) = (values.get(k), known.iter().find(|i| i.key == k)) {
+                    if !item.values.iter().any(|x| x == v) {
+                        return Err(format!("{}: \"{v}\" is not one of {}", item.label, item.values.join(", ")));
+                    }
+                    out.push(format!("{k} = {v}"));
+                    continue;
+                }
+            }
+        }
+        out.push(line.to_string());
+    }
+    let mut new = out.join(nl);
+    if text.ends_with('\n') {
+        new.push_str(nl);
+    }
+    std::fs::write(&path, new).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
+    Ok(UntestedList { path: Some(path.display().to_string()), items: parse_untested(&std::fs::read_to_string(&path).unwrap_or_default()) })
+}
+
+/// The extra settings' pairs: `LARP_NAME=value`, a name of capitals, digits and `_`, a value on one line.
+pub fn extra_env(text: &str) -> Vec<(String, String)> {
+    text.split([';', '\n', '\r'])
+        .filter_map(|part| {
+            let (k, v) = part.trim().split_once('=')?;
+            let k = k.trim().to_ascii_uppercase();
+            let ok = k.len() > 5 && k.starts_with("LARP_") && k.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_');
+            ok.then(|| (k, v.trim().to_string()))
+        })
+        .collect()
 }
 
 /// Copies a folder's files and subfolders into `to` (made as needed).
@@ -487,8 +625,20 @@ fn command(state: &AppState, precompile: bool, menu: Option<&Menu>, build: Optio
     if precompile {
         cmd.env("LARP_PRECOMPILE", "1");
     }
+    // test settings, named in the log's file name so runs can be told apart
+    let extra = if precompile { vec![] } else { extra_env(&p.extra_env) };
+    for (k, v) in &extra {
+        cmd.env(k, v);
+    }
+    let tag: String = extra
+        .iter()
+        .map(|(k, v)| format!("-{}{}", k.trim_start_matches("LARP_").to_ascii_lowercase().replace('_', ""), if v == "1" { String::new() } else { v.chars().filter(|c| c.is_ascii_alphanumeric()).collect() }))
+        .collect::<String>()
+        .chars()
+        .take(60)
+        .collect();
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let log = logs.join(format!("astra-{}{stamp}-rt{}.log", if precompile { "precompile-" } else { "" }, if p.rt { 1 } else { 0 }));
+    let log = logs.join(format!("astra-{}{stamp}-rt{}{tag}.log", if precompile { "precompile-" } else { "" }, if p.rt { 1 } else { 0 }));
     Ok((cmd, log, r.exe))
 }
 
@@ -695,3 +845,21 @@ async fn prepare_menu(cfg: &crate::config::AppConfig, game: &Path) -> Result<Men
     Ok(Menu { title, core })
 }
 
+
+#[cfg(test)]
+mod untested_tests {
+    use super::parse_untested;
+
+    #[test]
+    fn reads_larps_untested_section() {
+        let ini = "; Sync interval.\r\n; Values: default, 1, 2.\r\nsync_interval = default\r\n\r\n; Untested: settings.\r\n; low, medium.\r\n[untested]\r\n\r\n; Object detail distance. Distance scale of object detail.\r\n; Values: default, 0.25, 0.5, 0.75, 1. Takes effect at once.\r\nlod_scale = 0.75\r\n\r\n; Ray-traced sun shadows. Ray-traced shadows of the sun.\r\n; Values: default, low, medium, high, ultra. Takes effect at once: the title makes its renderer's resources again.\r\nrt_directional_shadows = default\r\n";
+        let items = parse_untested(ini);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].key, "lod_scale");
+        assert_eq!(items[0].label, "Object detail distance");
+        assert_eq!(items[0].values, ["default", "0.25", "0.5", "0.75", "1"]);
+        assert_eq!(items[0].value, "0.75");
+        assert_eq!(items[1].label, "Ray-traced sun shadows");
+        assert_eq!(items[1].values.last().unwrap(), "ultra");
+    }
+}
