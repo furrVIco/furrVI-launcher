@@ -22,7 +22,7 @@ const KEEP_LINES: usize = 20_000;
 #[serde(rename_all = "camelCase")]
 pub struct RunInfo {
     pub path: String,
-    /// "mid", "high" or "custom".
+    /// "mid", "high", "max", "astra" or "custom".
     pub tier: String,
     /// "MID", "HIGH" or the custom build's name.
     pub label: String,
@@ -130,7 +130,8 @@ pub struct Report {
 static HEAD: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s+([A-Z]+)\s+([A-Za-z0-9_:]+):\s?(.*)$").unwrap());
 static FRAME: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
-        r"^([\d.]+) fps, ([\d.]+) ms/frame \(([\d.]+) preparing(?:: copies ([\d.]+) ms ([\d.]+) MB, textures ([\d.]+) ms ([\d.]+) MB)?(?:; ([\d.]+) on the GPU)?(?:; ([\d.]+) copying back ([\d.]+) MB)?[^)]*\)(?:, (\d+) draws/frame)?",
+        // MID / HIGH / MAX: "(0.8 preparing: copies .., textures ..; 0.0 on the GPU; ..)"; ASTRA: "(0.2 ms preparing: copies ..; 0.0 ms on the GPU; ..)"
+        r"^([\d.]+) fps, ([\d.]+) ms/frame \(([\d.]+)(?: ms)? preparing(?:: copies ([\d.]+) ms ([\d.]+) MB(?:, textures ([\d.]+) ms ([\d.]+) MB)?)?(?:; ([\d.]+)(?: ms)? on the GPU)?(?:; ([\d.]+)(?: ms)? copying back ([\d.]+) MB)?[^)]*\)(?:, (\d+) draws/frame)?",
     )
     .unwrap()
 });
@@ -266,7 +267,8 @@ fn read_log(path: &Path, full: bool) -> Result<Report, String> {
         let t = abs - start.unwrap_or(abs);
         last_t = last_t.max(t);
         let (level, module, msg) = (&c[2], &c[3], &c[4]);
-        if module == "victory_gpu::host" {
+        // MID / HIGH (victory), MAX (darner) and ASTRA (larp) hosts write the same frame lines
+        if matches!(module, "victory_gpu::host" | "darner_gpu::host" | "larp_gpu::host") {
             if let Some(s) = frame(msg, t) {
                 samples.push(s);
                 continue;
@@ -392,6 +394,14 @@ pub fn info(path: &Path, tier: &str, label: &str) -> RunInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn max_and_astra_frame_lines() {
+        let max = frame("60.0 fps, 16.7 ms/frame (0.8 preparing: copies 0.0 ms 0.0 MB, textures 0.3 ms 6.4 MB; 0.0 on the GPU; 0.0 copying back 0.0 MB), 7185 draws/frame, dropped 0", 0.0).expect("MAX");
+        assert_eq!((max.fps, max.tex_mb, max.draws), (60.0, 6.4, 7185.0));
+        let astra = frame("73.8 fps, 13.6 ms/frame (0.2 ms preparing: copies 0.1 ms 2.0 MB; 0.4 ms on the GPU; 0.3 ms copying back 1.0 MB), 6900 draws/frame; dropped per frame: 0", 0.0).expect("ASTRA");
+        assert_eq!((astra.fps, astra.prep, astra.copy_mb, astra.back_mb, astra.draws), (73.8, 0.2, 2.0, 1.0, 6900.0));
+    }
 
     const LOG: &str = "# console=series-s build=release switches: VICTORY_AMBIENT=0.8 VICTORY_BVH_BUILDER=1\n\
 2026-11-29T14:58:31.000000Z  INFO victory_gpu::host: 30.0 fps, 33.3 ms/frame (0.2 preparing: copies 0.0 ms 0.0 MB, textures 0.0 ms 0.0 MB; 0.0 on the GPU; 0.0 copying back 0.0 MB), 10 draws/frame, dropped 0; heap buffers 0.0 passes 0.0 ms;\n\

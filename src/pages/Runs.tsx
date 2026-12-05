@@ -13,7 +13,7 @@ import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 import { tr } from "@/lib/i18n";
-const TIER_TONE: Record<RunInfo["tier"], "brand" | "cyan" | "muted"> = { mid: "brand", high: "brand", custom: "muted" };
+const TIER_TONE: Record<RunInfo["tier"], "brand" | "cyan" | "muted"> = { mid: "brand", high: "brand", max: "cyan", astra: "cyan", custom: "muted" };
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const mb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 

@@ -791,8 +791,8 @@ fn created(p: &Path) -> Option<std::time::SystemTime> {
 }
 
 /// The HIGH host writes its frame lines to `<$run>\profile\victory\logs\play-*.log`, not the console.
-/// Every run FurrVI can report on, newest first: MID runs (`runtime.log`), HIGH play logs and
-/// each custom build's runtime logs (up to 15 of each).
+/// Every run FurrVI can report on, newest first: MID runs (`runtime.log`), HIGH play logs, MAX and ASTRA
+/// play logs and each custom build's runtime logs (up to 15 of each).
 fn all_runs(state: &AppState) -> Vec<crate::report::RunInfo> {
     use crate::report::{info, logs_in};
     let layout = state.layout();
@@ -831,6 +831,19 @@ fn all_runs(state: &AppState) -> Vec<crate::report::RunInfo> {
         }
         out.extend(logs.into_iter().take(15).map(|p| info(&p, key, label)));
     }
+    // MAX (Darner) and ASTRA (larp) write their own play logs
+    out.extend(crate::report::logs_in(&crate::darner::home().join("logs"), "darner-play-").into_iter().take(15).map(|p| info(&p, "max", "MAX")));
+    let astra_root = {
+        let cfg = state.cfg.lock().unwrap().clone();
+        crate::astra::resolved(&crate::astra::load(&state.config_dir), &cfg).root
+    };
+    out.extend(
+        crate::report::logs_in(&astra_root.join("logs"), "astra-")
+            .into_iter()
+            .filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("astra-precompile")))
+            .take(15)
+            .map(|p| info(&p, "astra", "ASTRA")),
+    );
     let builds = state.cfg.lock().unwrap().custom_builds.clone();
     for b in &builds {
         out.extend(logs_in(&crate::custom::logs_dir(b), "runtime-").into_iter().take(15).map(|p| info(&p, "custom", &b.name)));
