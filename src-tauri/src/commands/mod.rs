@@ -1452,6 +1452,10 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
             let (exe, _, _) = crate::darner::resolved(&p, &crate::darner::found(&cfg));
             ("furrVI MAX".to_string(), exe.is_file().then_some(exe))
         }
+        crate::astra::SHADER_KEY => {
+            let r = crate::astra::resolved(&crate::astra::load(&state.config_dir), &cfg);
+            ("furrVI ASTRA".to_string(), r.exe.is_file().then_some(r.exe))
+        }
         k => {
             let id = k.strip_prefix("custom:").ok_or("Unknown build.")?;
             let b = cfg.custom_builds.iter().find(|b| b.id == id).ok_or("Unknown custom build.")?;
@@ -1460,6 +1464,9 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
     };
     let reason = match &runtime {
         None if key == crate::darner::SHADER_KEY => Some("darner.exe not found. Set it in the furrVI MAX card's ⋯ → Options.".to_string()),
+        None if key == crate::astra::SHADER_KEY => Some("larp.exe not found. Build larp in GTA\\larp, or set it in the ASTRA card's ⋯ → Locate.".to_string()),
+        // larp has no `shaders` command: its pre-compile is the start's pipeline warm-up (LARP_PRECOMPILE)
+        Some(r) if key == crate::astra::SHADER_KEY && r.is_file() => None,
         None if key.starts_with("custom:") => Some("Not built yet.".to_string()),
         None => Some("Not installed. Download it from the Launch page first.".to_string()),
         Some(r) if !r.is_file() => Some(format!("{} is missing.", r.display())),
@@ -1473,7 +1480,8 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
 /// MID, HIGH and every custom build, with whether shaders can be pre-compiled and the last pre-compile.
 #[tauri::command]
 pub async fn shader_targets(state: State<'_, AppState>) -> Result<Vec<ShaderTarget>, String> {
-    let mut keys = vec!["mid".to_string(), "high".to_string(), crate::darner::SHADER_KEY.to_string()];
+    // MID is not offered on the Launch page any more: HIGH, MAX and ASTRA (and custom builds)
+    let mut keys = vec!["high".to_string(), crate::darner::SHADER_KEY.to_string(), crate::astra::SHADER_KEY.to_string()];
     keys.extend(state.cfg.lock().unwrap().custom_builds.iter().map(|b| format!("custom:{}", b.id)));
     let mut out = Vec::new();
     for key in keys {
@@ -1510,6 +1518,14 @@ pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<
         return Err(r);
     }
     let runtime = runtime.ok_or("No host executable.")?;
+    if key == crate::astra::SHADER_KEY {
+        let (cmd, log, exe) = crate::astra::precompile_command(&state)?;
+        let job = crate::shaders::start_larp(cmd, &key, &state.config_dir, log, exe)?;
+        state.shader_jobs.lock().unwrap().insert(key, job.clone());
+        let driver = tauri::async_runtime::spawn_blocking(crate::nvidia_drs::ensure_shader_cache).await.unwrap_or_else(|e| format!("Driver shader cache: not checked ({e})."));
+        job.lock().unwrap().driver = Some(driver);
+        return Ok(());
+    }
     let jobs = jobs.unwrap_or(0).min(256);
     let req = match key.as_str() {
         "mid" | "high" => {

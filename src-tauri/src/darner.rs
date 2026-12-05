@@ -142,10 +142,15 @@ fn max_version(dir: &Path) -> Option<String> {
 
 /// The latest release's build zip: (tag, asset name, url, size).
 fn latest_max() -> Result<(String, String, String, u64), String> {
-    let url = format!("https://api.github.com/repos/{REPO_MAX}/releases/latest");
+    latest_release(REPO_MAX)
+}
+
+/// The latest release of `repo` (owner/name) and its build zip: (tag, asset name, url, size).
+pub(crate) fn latest_release(repo: &str) -> Result<(String, String, String, u64), String> {
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let resp = match crate::tierbuild::agent()?.get(&url).set("Accept", "application/vnd.github+json").timeout(std::time::Duration::from_secs(30)).call() {
         Ok(r) => r,
-        Err(ureq::Error::Status(404, _)) => return Err(format!("No release is published on github.com/{REPO_MAX} yet.")),
+        Err(ureq::Error::Status(404, _)) => return Err(format!("No release is published on github.com/{repo} yet.")),
         Err(ureq::Error::Status(403, _)) => return Err("GitHub refused the request (rate limit). Try again in a few minutes.".into()),
         Err(e) => return Err(format!("Could not reach GitHub: {e}")),
     };
@@ -162,7 +167,7 @@ fn latest_max() -> Result<(String, String, String, u64), String> {
                 }))
                 .cloned()
         })
-        .ok_or_else(|| format!("The latest release on github.com/{REPO_MAX} has no build zip."))?;
+        .ok_or_else(|| format!("The latest release on github.com/{repo} has no build zip."))?;
     let s = |k: &str| a.get(k).and_then(|x| x.as_str()).unwrap_or_default().to_string();
     Ok((tag, s("name"), s("browser_download_url"), a.get("size").and_then(|x| x.as_u64()).unwrap_or(0)))
 }
@@ -232,7 +237,7 @@ fn install_max(target: &Path) -> Result<String, String> {
 }
 
 /// The release's files over the folder (anything else in it stays).
-fn copy_over(src: &Path, dst: &Path) -> Result<(), String> {
+pub(crate) fn copy_over(src: &Path, dst: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dst).map_err(|e| format!("Cannot create {}: {e}", dst.display()))?;
     for e in std::fs::read_dir(src).map_err(|e| e.to_string())?.flatten() {
         let (s, d) = (e.path(), dst.join(e.file_name()));

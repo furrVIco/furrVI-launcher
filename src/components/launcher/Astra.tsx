@@ -1,0 +1,477 @@
+// ASTRA: the larp build (github.com/gamingwithhomie/larp) as a card beside MAX. Play starts
+// `larp.exe run <game exe> --execute --console …` with the LARP_* settings (src-tauri/src/astra.rs); its output
+// goes to a log in ASTRA's folder. Its ⋯ menu: Options, Locate larp.exe, Open in Explorer, Pre-compile pipelines.
+import { useEffect, useRef, useState } from "react";
+import { create } from "zustand";
+import { invoke } from "@tauri-apps/api/core";
+import { Cpu, Download, FolderOpen, FolderSearch, Loader2, MoreHorizontal, SlidersHorizontal } from "lucide-react";
+import { api, isTauri } from "@/services/api";
+import { useApp } from "@/stores/app";
+import { precompileOnly } from "@/components/launcher/GameControls";
+import { newer } from "@/components/launcher/Darner";
+import { PlayGlyph } from "@/components/ui/play-glyph";
+import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { Switch } from "@/components/ui/controls";
+import { themedArt } from "@/lib/themes";
+import { cn } from "@/lib/cn";
+import { tr } from "@/lib/i18n";
+
+export interface AstraPrefs {
+  exe: string;
+  gameExe: string;
+  root: string;
+  selected: boolean;
+  rt: boolean;
+  frameGen: boolean;
+  console: "series-s" | "series-x";
+  resolution: string;
+  upscalerScale: string;
+  frameRate: number;
+}
+
+export interface AstraInfo {
+  prefs: AstraPrefs;
+  exe: string;
+  gameExe: string;
+  root: string;
+  exeOk: boolean;
+  gameOk: boolean;
+  agilityOk: boolean;
+  dlssDir: string | null;
+  astraDir: string | null;
+  astraVersion: string | null;
+  astraJob: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
+}
+
+const EMPTY: AstraInfo = {
+  prefs: {
+    exe: "",
+    gameExe: "",
+    root: "",
+    selected: false,
+    rt: true,
+    frameGen: true,
+    console: "series-s",
+    resolution: "1920x1080",
+    upscalerScale: "0.667",
+    frameRate: 60,
+  },
+  exe: "",
+  gameExe: "",
+  root: "",
+  exeOk: false,
+  gameOk: false,
+  agilityOk: false,
+  dlssDir: null,
+  astraDir: null,
+  astraVersion: null,
+  astraJob: null,
+};
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+interface AstraStore {
+  info: AstraInfo | null;
+  refresh: () => Promise<void>;
+  save: (p: AstraPrefs) => Promise<boolean>;
+  select: (on: boolean) => Promise<void>;
+  /** downloads the latest furrVI-astra release and follows it until it ends */
+  install: () => Promise<void>;
+}
+
+export const useAstra = create<AstraStore>((set, get) => ({
+  info: null,
+  refresh: async () => {
+    if (!isTauri) return set({ info: EMPTY });
+    try {
+      set({ info: await invoke<AstraInfo>("astra_get") });
+    } catch {
+      set({ info: EMPTY });
+    }
+  },
+  save: async (prefs) => {
+    if (!isTauri) {
+      set({ info: { ...(get().info ?? EMPTY), prefs } });
+      return true;
+    }
+    try {
+      set({ info: await invoke<AstraInfo>("astra_save", { prefs }) });
+      return true;
+    } catch (e) {
+      useApp.getState().toast({ kind: "error", title: tr("ASTRA settings not saved"), body: errText(e) });
+      return false;
+    }
+  },
+  install: async () => {
+    const toast = useApp.getState().toast;
+    try {
+      if (isTauri) await invoke("astra_install");
+    } catch (e) {
+      toast({ kind: "error", title: tr("ASTRA download failed"), body: errText(e) });
+      return;
+    }
+    for (;;) {
+      await get().refresh();
+      const j = get().info?.astraJob;
+      if (!j?.running) {
+        if (j) toast({ kind: j.failed ? "error" : "ok", title: tr("ASTRA"), body: j.message });
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  },
+  select: async (on) => {
+    const i = get().info;
+    if (!i || i.prefs.selected === on) return;
+    await get().save({ ...i.prefs, selected: on });
+  },
+}));
+
+export function useAstraInfo() {
+  const info = useAstra((s) => s.info);
+  const refresh = useAstra((s) => s.refresh);
+  useEffect(() => {
+    if (!info) void refresh();
+  }, [info, refresh]);
+  return info;
+}
+
+const pill =
+  "inline-flex h-[var(--fv-play-h,48px)] w-fit shrink-0 cursor-pointer select-none items-center gap-[calc(var(--fv-play-h,48px)*0.25)] " +
+  "rounded-full pl-[calc((var(--fv-play-h,48px)_-_var(--fv-play-disc,36px))/2)] pr-[calc(var(--fv-play-h,48px)*0.5)] font-display " +
+  "text-[length:var(--fv-play-t,15px)] font-semibold uppercase tracking-[0.08em] " +
+  "transition-[background-color,opacity,transform] duration-200 active:scale-[0.98]";
+const disc = "flex size-[var(--fv-play-disc,36px)] shrink-0 items-center justify-center rounded-full";
+const discIcon = "size-[var(--fv-play-icon,16px)]";
+
+/** PLAY for ASTRA (Home shows the shared PlayButton's Close while any game runs). */
+export function AstraPlayButton({ className }: { className?: string }) {
+  const info = useAstraInfo();
+  const install = useAstra((s) => s.install);
+  const toast = useApp((s) => s.toast);
+  const refresh = useApp((s) => s.refreshRuntime);
+  const minimize = useApp((s) => s.config?.app.minimize);
+  const [busy, setBusy] = useState(false);
+  const play = async () => {
+    setBusy(true);
+    try {
+      const log = isTauri ? await invoke<string>("astra_launch") : "";
+      toast({
+        kind: "info",
+        title: tr("ASTRA is starting"),
+        body: tr("larp's output goes to {0}. The first start of a session holds at the menu while its pipelines are made.", log),
+      });
+      if (minimize === "minimize-on-launch") {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        void getCurrentWindow().minimize();
+      }
+    } catch (e) {
+      toast({ kind: "error", title: tr("Launch failed"), body: errText(e) });
+    } finally {
+      setTimeout(() => {
+        setBusy(false);
+        void refresh();
+      }, 4000);
+    }
+  };
+  const job = info?.astraJob;
+  if (info && (!info.exeOk || job?.running)) {
+    const pct = job?.running && job.total > 0 ? ` ${Math.floor((job.received * 100) / job.total)}%` : "";
+    return (
+      <button
+        onClick={() => void install()}
+        disabled={!!job?.running}
+        title={tr("Downloads ASTRA from github.com/furrVIco/furrVI-astra")}
+        className={cn(pill, "bg-white text-ink hover:bg-white/90 disabled:cursor-wait disabled:opacity-90", className)}
+      >
+        <span className={cn(disc, "bg-ink text-white")}>
+          {job?.running ? <Loader2 className={cn(discIcon, "animate-spin")} aria-label={tr("Working")} /> : <Download className={discIcon} strokeWidth={2.25} />}
+        </span>
+        {job?.running ? tr("Downloading") + pct : tr("Download")}
+      </button>
+    );
+  }
+  return (
+    <button onClick={() => void play()} disabled={busy} className={cn(pill, "bg-white text-ink hover:bg-white/90 disabled:cursor-wait disabled:opacity-80", className)}>
+      <span className={cn(disc, "bg-ink text-white")}>
+        {busy ? <Loader2 className={cn(discIcon, "animate-spin")} aria-label={tr("Working")} /> : <PlayGlyph className={cn(discIcon, "scale-[1.15]")} />}
+      </span>
+      {busy ? tr("Starting") : tr("Play")}
+    </button>
+  );
+}
+
+/** The ASTRA photo card (same look as the others). */
+export function AstraCard({ selected, onSelect }: { selected: boolean; onSelect: () => void }) {
+  const theme = useApp((s) => s.config?.app.theme);
+  const themed = !!theme && theme !== "night";
+  const info = useAstraInfo();
+  const [failed, setFailed] = useState(false);
+  const notSet = !!info && !info.exeOk;
+  return (
+    <div className="group relative h-[var(--fv-card-h)] min-w-0 max-w-[var(--fv-card-w)] flex-1">
+      <button
+        onClick={onSelect}
+        aria-pressed={selected}
+        title={notSet ? tr("Not downloaded yet: select it, then Download") : undefined}
+        className={cn(
+          "relative h-full w-full cursor-pointer overflow-hidden rounded-[var(--fv-card-r)] text-left outline-none",
+          "transition-shadow focus-visible:ring-2 focus-visible:ring-white",
+          selected ? "ring-2 ring-white" : "ring-1 ring-white/10 hover:ring-white/40",
+        )}
+      >
+        {!failed ? (
+          <img
+            src={themedArt(theme, "/assets/onboarding-high.webp")}
+            alt=""
+            draggable={false}
+            onError={() => setFailed(true)}
+            style={{ filter: (themed ? "var(--art-filter) brightness(1.4) saturate(1.1) " : "") + "hue-rotate(260deg)" }}
+            className={cn("theme-art absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]", notSet && "opacity-70")}
+          />
+        ) : (
+          <span className="absolute inset-0 bg-white/[0.04]" />
+        )}
+        {themed ? (
+          <span className="absolute inset-0 bg-gradient-to-r from-black/85 from-5% via-black/50 via-45% to-black/0" />
+        ) : (
+          <span className="absolute inset-0 bg-gradient-to-t from-black/95 from-15% via-black/65 via-50% to-black/0" />
+        )}
+        <span className={cn("absolute inset-0 bg-black transition-opacity", selected ? "opacity-0" : "opacity-25 group-hover:opacity-10")} />
+        {notSet && (
+          <span className="absolute left-[var(--fv-card-pad)] top-[var(--fv-card-pad)] rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/85 ring-1 ring-white/15">
+            {tr("Not downloaded")}
+          </span>
+        )}
+        <span className="absolute inset-x-0 bottom-0 flex flex-col p-[var(--fv-card-pad)]">
+          <span className="flex items-baseline gap-[0.6em]">
+            <span className="font-display text-[length:var(--fv-name)] font-semibold leading-none tracking-[-0.02em] text-white">ASTRA</span>
+            <span className="label-micro truncate text-[length:var(--fv-label)] text-white/65">{tr("larp · DLSS + frame gen")}</span>
+          </span>
+          <span className="mt-[0.5em] line-clamp-2 text-[length:var(--fv-desc)] leading-snug text-white/70">{tr("The larp build: copy-queue heap feed, ray tracing on.")}</span>
+        </span>
+      </button>
+      <AstraMenu className="absolute right-[0.7em] top-[0.7em] z-10" />
+    </div>
+  );
+}
+
+async function pickExe(title: string, defaultPath?: string): Promise<string | null> {
+  if (!isTauri) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const r = await open({ title, multiple: false, defaultPath, filters: [{ name: "exe", extensions: ["exe"] }] });
+  return typeof r === "string" ? r : null;
+}
+
+function AstraMenu({ className }: { className?: string }) {
+  const info = useAstraInfo();
+  const save = useAstra((s) => s.save);
+  const [open, setOpen] = useState(false);
+  // the latest furrVI-astra release, asked when the menu opens: "Update ASTRA" only when the installed one is behind it
+  const [latest, setLatest] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open || !isTauri) return;
+    let live = true;
+    invoke<string | null>("astra_latest").then(
+      (t) => live && setLatest(t ?? null),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [open]);
+  const behind = !!(info?.astraVersion && latest && newer(latest, info.astraVersion));
+  const [options, setOptions] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", esc);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  const item = "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-white/85 transition-colors hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-40";
+  const act = (f: () => void) => (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setOpen(false);
+    f();
+  };
+  return (
+    <div ref={ref} className={cn("relative", className)}>
+      <button
+        type="button"
+        aria-label={tr("{0} build options", "ASTRA")}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+        className="flex size-[var(--fv-check,26px)] items-center justify-center rounded-full bg-black/55 text-white/85 ring-1 ring-white/15 backdrop-blur transition-colors hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+      >
+        <MoreHorizontal className="size-[60%]" />
+      </button>
+      {open && (
+        <div role="menu" className="absolute bottom-[calc(100%+6px)] right-0 z-30 w-60 rounded-xl bg-[#14111c]/95 p-1 shadow-2xl ring-1 ring-white/10 backdrop-blur-xl">
+          <button role="menuitem" type="button" className={item} onClick={act(() => setOptions(true))}>
+            <SlidersHorizontal className="size-4 text-white/60" />
+            {tr("Options…")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            title={tr("Pick larp.exe")}
+            onClick={act(async () => {
+              const p = await pickExe(tr("Locate larp.exe"), info?.exe || undefined);
+              if (p && info) await save({ ...info.prefs, exe: p });
+            })}
+          >
+            <FolderSearch className="size-4 text-white/60" />
+            {tr("Locate…")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            disabled={!info?.exeOk}
+            onClick={act(() => info && void api.openPath(info.exe).catch((err) => useApp.getState().toast({ kind: "error", title: tr("Could not open the folder"), body: errText(err) })))}
+          >
+            <FolderOpen className="size-4 text-white/60" />
+            {tr("Open in Explorer")}
+          </button>
+          {(!info?.astraVersion || behind) && (
+            <button
+              role="menuitem"
+              type="button"
+              className={item}
+              disabled={!!info?.astraJob?.running}
+              title={tr("Downloads the latest release of github.com/furrVIco/furrVI-astra")}
+              onClick={act(() => void useAstra.getState().install())}
+            >
+              <Download className="size-4 text-white/60" />
+              {info?.astraVersion ? tr("Update ASTRA ({0} → {1})", info.astraVersion, latest ?? "") : tr("Download ASTRA")}
+            </button>
+          )}
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            disabled={!info?.exeOk}
+            title={tr("larp's start warm-up on its own: every pipeline your runs listed is made and written to the cache, then the game closes")}
+            onClick={act(() => void precompileOnly("astra", "ASTRA"))}
+          >
+            <Cpu className="size-4 text-white/60" />
+            {tr("Pre-compile shaders + pipelines")}
+          </button>
+        </div>
+      )}
+      {options && info && <AstraOptions info={info} onClose={() => setOptions(false)} />}
+    </div>
+  );
+}
+
+const field = "h-9 w-full rounded-lg bg-white/[0.06] px-3 text-[13px] text-strong ring-1 ring-inset ring-white/[0.12] outline-none focus:ring-white/40";
+
+const SCALES: [string, string][] = [
+  ["0.5", "Performance (0.5)"],
+  ["0.58", "Balanced (0.58)"],
+  ["0.667", "Quality (0.667)"],
+  ["1.0", "DLAA (1.0)"],
+];
+
+function AstraOptions({ info, onClose }: { info: AstraInfo; onClose: () => void }) {
+  const save = useAstra((s) => s.save);
+  const [p, setP] = useState<AstraPrefs>(info.prefs);
+  const set = <K extends keyof AstraPrefs>(k: K, v: AstraPrefs[K]) => setP((x) => ({ ...x, [k]: v }));
+  const row = "flex items-center justify-between gap-4 py-2";
+  return (
+    <Dialog
+      open
+      onOpenChange={(o) => !o && onClose()}
+      title={tr("ASTRA options (larp)")}
+      description={<span className="text-[12.5px]">{tr("Set as LARP_ variables at every start and pre-compile; they win over larp's own settings.ini.")}</span>}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {tr("Cancel")}
+          </Button>
+          <Button
+            variant="primary"
+            onClick={async () => {
+              if (await save(p)) onClose();
+            }}
+          >
+            {tr("Save")}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-1 text-[13px]">
+        <div className={row}>
+          <div>
+            <div className="font-medium text-strong">{tr("Ray tracing")}</div>
+            <div className="text-xs text-muted">LARP_RT</div>
+          </div>
+          <Switch checked={p.rt} onChange={(v) => set("rt", v)} label="Ray tracing" />
+        </div>
+        <div className={row}>
+          <div>
+            <div className="font-medium text-strong">{tr("Frame generation (DLSS 2x)")}</div>
+            <div className="text-xs text-muted">LARP_FRAME_GENERATION</div>
+          </div>
+          <Switch checked={p.frameGen} onChange={(v) => set("frameGen", v)} label="Frame generation (DLSS 2x)" />
+        </div>
+        <label className={row}>
+          <span className="font-medium text-strong">{tr("Console")}</span>
+          <select className={cn(field, "w-44")} value={p.console} onChange={(e) => set("console", e.target.value as AstraPrefs["console"])}>
+            <option value="series-s">Series S</option>
+            <option value="series-x">Series X</option>
+          </select>
+        </label>
+        <label className={row}>
+          <span className="font-medium text-strong">{tr("Output resolution")}</span>
+          <input className={cn(field, "w-44")} value={p.resolution} onChange={(e) => set("resolution", e.target.value)} placeholder="1920x1080" />
+        </label>
+        <label className={row}>
+          <span className="font-medium text-strong">{tr("DLSS render scale")}</span>
+          <select className={cn(field, "w-44")} value={p.upscalerScale} onChange={(e) => set("upscalerScale", e.target.value)}>
+            {SCALES.map(([v, l]) => (
+              <option key={v} value={v}>
+                {tr(l)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className={row}>
+          <span className="font-medium text-strong">{tr("Title frame rate")}</span>
+          <select className={cn(field, "w-44")} value={p.frameRate} onChange={(e) => set("frameRate", Number(e.target.value))}>
+            {[30, 40, 60].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1 py-2">
+          <span className="font-medium text-strong">{tr("Game exe")}</span>
+          <input className={field} value={p.gameExe} onChange={(e) => set("gameExe", e.target.value)} placeholder={info.gameExe} />
+        </label>
+        <label className="flex flex-col gap-1 py-2">
+          <span className="font-medium text-strong">{tr("Folder (cache, saves, logs)")}</span>
+          <input className={field} value={p.root} onChange={(e) => set("root", e.target.value)} placeholder={info.root} />
+        </label>
+        <div className="mt-1 space-y-0.5 text-xs text-muted">
+          <div>{info.agilityOk ? tr("Agility SDK: found next to larp.exe.") : tr("Agility SDK missing: D3D12\\D3D12Core.dll must sit next to larp.exe.")}</div>
+          <div>{info.dlssDir ? tr("DLSS: {0}", info.dlssDir) : tr("DLSS: no Streamline folder found (download HIGH once).")}</div>
+          <div>{tr("The FurrVI mod menu does not load under larp.")}</div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}

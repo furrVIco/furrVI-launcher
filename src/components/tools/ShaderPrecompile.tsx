@@ -14,8 +14,9 @@ const when = (iso: string) => {
 };
 
 /**
- * Pre-compile shaders: every shader of the game translated into a build's shader cache ahead of playing, for MID,
- * HIGH and each custom build. One build at a time; the game can't start meanwhile.
+ * Pre-compile shaders: every shader of the game translated into a build's shader cache ahead of playing, for HIGH,
+ * MAX, ASTRA and each custom build. One build at a time; the game can't start meanwhile. ASTRA (larp) has no offline
+ * shader pass: its pre-compile is larp's start warm-up on its own (the listed pipelines made, then the game closes).
  */
 export function ShaderPrecompile() {
   const toast = useApp((s) => s.toast);
@@ -69,7 +70,7 @@ export function ShaderPrecompile() {
       <PanelTitle
         icon={<Cpu className="h-4 w-4" />}
         title={tr("Pre-compile shaders")}
-        hint={tr("Pre-compile before playing. The standard run warms pipelines from earlier sessions. On furrVI MAX, you can also warm every known pipeline. A full run can take longer.")}
+        hint={tr("Pre-compile before playing. The standard run warms pipelines from earlier sessions. On furrVI MAX, you can also warm every known pipeline. On ASTRA it runs larp's start warm-up on its own. A full run can take longer.")}
       />
       {targets === null ? (
         <div className="flex items-center gap-2 text-sm text-muted">
@@ -89,8 +90,10 @@ export function ShaderPrecompile() {
             else if (isRunning) status = job!.shaders > 0 ? tr("{0} shaders so far…", job!.shaders.toLocaleString()) + (pct !== null ? ` ${pct} %` : "") : tr("Starting…");
             else if (!t.supported) status = tr(t.reason ?? "Not available.");
             else if (job && job.step !== "done") status = tr(job.message);
+            else if (t.last && t.current && t.key === "astra") status = tr("Up to date · {0} pipelines warmed last run · {1}", (t.last.pipelines ?? 0).toLocaleString(), when(t.last.at));
             else if (t.last && t.current) status = t.last.pipelines ? tr("Up to date · {0} shaders, {1} pipelines warmed last run · {2}", t.last.shaders.toLocaleString(), t.last.pipelines.toLocaleString(), when(t.last.at)) : tr("Up to date · {0} shaders · {1}", t.last.shaders.toLocaleString(), when(t.last.at));
             else if (t.last) status = tr("The build changed since the last pre-compile ({0}). Pre-compile again.", when(t.last.at));
+            else if (t.key === "astra") status = tr("Not pre-compiled yet. Opens the game, makes every pipeline your earlier runs met, then closes it.");
             else status = tr("Not pre-compiled yet.");
             return (
               <li key={t.key} className="px-4 py-3">

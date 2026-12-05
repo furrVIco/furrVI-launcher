@@ -367,6 +367,142 @@ fn watch(mut child: Child, job: Job, log: &Path, marker: &Path, runtime: &Path) 
     }
 }
 
+// ---- ASTRA (larp): the start's pipeline warm-up, run on its own ----------------------------------------------
+
+/// `key=value` of a larp log line (tracing's fields), as a number.
+fn field(line: &str, key: &str) -> Option<u64> {
+    line.split_whitespace().find_map(|t| t.strip_prefix(key)?.strip_prefix('=')?.trim_matches(|c: char| !c.is_ascii_digit()).parse().ok())
+}
+
+/// What a larp pre-compile's log says: (pipelines made, of how many, finished, listed at the end).
+/// Lines: "pipelines: those of the title's creations in earlier runs are queued listed=… queued=…",
+/// "pipelines: precompile progress made=… of=…", "pipelines: precompile done, exiting made=… listed=…".
+pub fn parse_larp(text: &str) -> (u64, u64, bool, Option<u64>) {
+    let (mut made, mut of, mut done, mut listed) = (0, 0, false, None);
+    for line in text.lines() {
+        let line = crate::monitoring::strip_ansi(line);
+        if line.contains("pipelines: precompile progress") {
+            made = field(&line, "made").unwrap_or(made);
+            of = field(&line, "of").unwrap_or(of);
+        } else if line.contains("are queued") && line.contains("pipelines: those of the title's creations") {
+            of = of.max(field(&line, "queued").unwrap_or(0));
+        } else if line.contains("pipelines: precompile done") {
+            made = field(&line, "made").unwrap_or(made);
+            of = of.max(made);
+            listed = field(&line, "listed");
+            done = true;
+        }
+    }
+    (made, of, done, listed)
+}
+
+/// Starts an ASTRA pre-compile: larp's start with LARP_PRECOMPILE=1 (`cmd`), which exits once the listed
+/// pipelines are made and written. `runtime` (larp.exe) is what the marker is kept for.
+pub fn start_larp(mut cmd: Command, key: &str, config_dir: &Path, log: PathBuf, runtime: PathBuf) -> Result<Job, String> {
+    if let Some(p) = log.parent() {
+        let _ = std::fs::create_dir_all(p);
+    }
+    let out = std::fs::File::create(&log).map_err(|e| e.to_string())?;
+    let err = out.try_clone().map_err(|e| e.to_string())?;
+    cmd.stdin(Stdio::null()).stdout(out).stderr(err);
+    no_window(&mut cmd);
+    let child = cmd.spawn().map_err(|e| format!("Could not start larp: {e}"))?;
+    let job: Job = Arc::new(Mutex::new(JobState {
+        step: Step::Running,
+        message: "Starting the game to warm its pipelines…".into(),
+        log: log.display().to_string(),
+        shaders: 0,
+        failed: 0,
+        percent: None,
+        phase: "pipelines".into(),
+        pipelines: 0,
+        pipelines_total: 0,
+        driver: None,
+        started_at: chrono::Local::now().to_rfc3339(),
+        pid: Some(child.id()),
+    }));
+    let (j, marker) = (job.clone(), marker_path(config_dir, key));
+    std::thread::spawn(move || watch_larp(child, j, &log, &marker, &runtime));
+    Ok(job)
+}
+
+fn watch_larp(mut child: Child, job: Job, log: &Path, marker: &Path, runtime: &Path) {
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break Some(s),
+            Ok(None) => {}
+            Err(_) => break None,
+        }
+        let (made, of, done, _) = parse_larp(&read_log(log));
+        {
+            let mut s = job.lock().unwrap();
+            s.pipelines = made;
+            s.pipelines_total = of;
+            s.percent = (of > 0).then(|| ((made * 100 / of).min(99)) as u8);
+            s.message = if done { "Writing the pipelines to the cache…".into() } else { "Warming pipelines…".into() };
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+    };
+    let text = read_log(log);
+    let (made, _, done, listed) = parse_larp(&text);
+    let mut s = job.lock().unwrap();
+    s.pipelines = made;
+    s.percent = None;
+    s.pid = None;
+    if s.step == Step::Stopped {
+        s.message = format!("Stopped. {made} pipelines were made; what was written stays in the cache.");
+        return;
+    }
+    let took = chrono::DateTime::parse_from_rfc3339(&s.started_at)
+        .map(|t| (chrono::Local::now().fixed_offset() - t).num_milliseconds() as f64 / 1e3)
+        .unwrap_or(0.0);
+    let code = status.and_then(|x| x.code());
+    // larp ends itself once the pipelines are written ("precompile done"): 0, or 3 when nothing was listed
+    match (done, listed.unwrap_or(made)) {
+        (true, n) if n > 0 => {
+            s.step = Step::Done;
+            s.message = format!("{made} pipelines warmed in {}. The next start finds them on disk.", human(took));
+            if let Some((len, modified)) = stamp(runtime) {
+                let m = Marker {
+                    runtime: runtime.display().to_string(),
+                    runtime_len: len,
+                    runtime_modified: modified,
+                    at: chrono::Local::now().to_rfc3339(),
+                    shaders: 0,
+                    failed: 0,
+                    seconds: took,
+                    pipelines: made,
+                };
+                if let Some(p) = marker.parent() {
+                    let _ = std::fs::create_dir_all(p);
+                }
+                let _ = std::fs::write(marker, serde_json::to_string_pretty(&m).unwrap_or_default());
+            }
+        }
+        (true, _) => {
+            s.step = Step::Failed;
+            s.message = format!(
+                "Nothing to warm yet ({} listed): play ASTRA once (the pipelines a run meets are listed), then pre-compile.",
+                listed.unwrap_or(0)
+            );
+        }
+        _ => {
+            s.step = Step::Failed;
+            let last = text
+                .lines()
+                .map(|l| crate::monitoring::strip_ansi(l.trim()))
+                .filter(|l| !l.is_empty() && (l.contains(" ERROR ") || l.contains(" WARN ") || l.contains("error")))
+                .last()
+                .unwrap_or_default();
+            s.message = if last.is_empty() {
+                format!("The game closed before the pipelines were made (exit code {}). See the log.", code.map_or("none".into(), |c| c.to_string()))
+            } else {
+                format!("Pre-compiling failed: {last}")
+            };
+        }
+    }
+}
+
 fn human(secs: f64) -> String {
     let s = secs.round() as u64;
     if s >= 60 { format!("{} min {} s", s / 60, s % 60) } else { format!("{s} s") }
@@ -393,6 +529,17 @@ pub fn stop(job: &Job) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn larp_lines() {
+        let t = "2026-12-05T12:00:01.000Z  INFO larp_gpu::pipeline::make: pipelines: those of the title's creations in earlier runs are queued listed=24000 queued=23950 quad_mask_variants=400\n\
+                 2026-12-05T12:00:03.000Z  INFO larp_gpu::pipeline::make: pipelines: precompile progress made=1200 of=24350\n";
+        assert_eq!(parse_larp(t), (1200, 24350, false, None));
+        let end = format!("{t}2026-12-05T12:09:00.000Z  INFO larp_gpu::pipeline::make: pipelines: precompile done, exiting made=24350 listed=24010 drain_ms=812\n");
+        assert_eq!(parse_larp(&end), (24350, 24350, true, Some(24010)));
+        // colour codes around the fields
+        assert_eq!(parse_larp("\u{1b}[32m INFO\u{1b}[0m pipelines: precompile progress \u{1b}[3mmade\u{1b}[0m\u{1b}[2m=\u{1b}[0m5 \u{1b}[3mof\u{1b}[0m\u{1b}[2m=\u{1b}[0m9\n"), (5, 9, false, None));
+    }
 
     #[test]
     fn library_lines() {

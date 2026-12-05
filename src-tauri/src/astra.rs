@@ -1,0 +1,436 @@
+//! ASTRA: the larp build (github.com/gamingwithhomie/larp, a separate VIctory fork) as its own card beside MAX.
+//! Started like `GTA\larp\Play-Larp.ps1`: `larp.exe run <game exe> --execute --console <console>` with the LARP_*
+//! settings in the environment (larp reads them over its own settings.ini), its console output in `<root>\logs`.
+//!
+//! Pre-compile (Tools, key "astra") runs the same start with `LARP_PRECOMPILE=1` (FurrVI's switch in the local larp
+//! build): larp makes every pipeline its earlier runs listed, as it does at a start while it holds the title at its
+//! menu, writes them to its cache and exits. A later start then finds them on disk.
+//!
+//! Download: releases of furrVIco/furrVI-astra, a zip with `bin\larp.exe` (and `bin\D3D12\D3D12Core.dll`, the
+//! build's `shader-replace\` beside `bin\`), unpacked into `<builds folder>\astra` (else %LOCALAPPDATA%\FurrVI\astra).
+
+use crate::commands::AppState;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use tauri::State;
+
+pub const SHADER_KEY: &str = "astra";
+pub const REPO_ASTRA: &str = "furrVIco/furrVI-astra";
+const ASTRA_MARKER: &str = "furrvi-build.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Prefs {
+    /// larp.exe (empty: `<GTA>\larp\target\release\larp.exe`, or a custom build's)
+    pub exe: String,
+    /// the game's game_scarlett_master.exe (empty: the package folder's)
+    pub game_exe: String,
+    /// cache, data (saves) and logs (empty: `<GTA>\larp-run` if there, else %LOCALAPPDATA%\FurrVI\astra)
+    pub root: String,
+    /// the Home page's chosen card
+    pub selected: bool,
+    /// LARP_RT: host ray tracing
+    pub rt: bool,
+    /// LARP_FRAME_GENERATION=2x (DLSS frame generation)
+    pub frame_gen: bool,
+    /// --console: series-s or series-x
+    pub console: String,
+    /// LARP_RESOLUTION
+    pub resolution: String,
+    /// LARP_UPSCALER_SCALE (DLSS render scale; 0.667 = Quality)
+    pub upscaler_scale: String,
+    /// LARP_FRAME_RATE: 30, 40 or 60
+    pub frame_rate: u32,
+}
+
+impl Default for Prefs {
+    fn default() -> Self {
+        Self {
+            exe: String::new(),
+            game_exe: String::new(),
+            root: String::new(),
+            selected: false,
+            rt: true,
+            frame_gen: true,
+            console: "series-s".into(),
+            resolution: "1920x1080".into(),
+            upscaler_scale: "0.667".into(),
+            frame_rate: 60,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Info {
+    pub prefs: Prefs,
+    pub exe: String,
+    pub game_exe: String,
+    pub root: String,
+    pub exe_ok: bool,
+    pub game_ok: bool,
+    /// D3D12\D3D12Core.dll (Agility SDK) next to larp.exe: without it larp gets no D3D12 device
+    pub agility_ok: bool,
+    /// the Streamline folder with nvngx_dlss.dll / nvngx_dlssg.dll larp gets as LARP_DLSS_PATH
+    pub dlss_dir: Option<String>,
+    /// ASTRA as downloaded (github.com/furrVIco/furrVI-astra): its folder, the release there, a download in progress
+    pub astra_dir: Option<String>,
+    pub astra_version: Option<String>,
+    pub astra_job: Option<crate::darner::MaxJob>,
+}
+
+/// `<builds folder>\astra`, else `%LOCALAPPDATA%\FurrVI\astra`.
+pub fn astra_dir(cfg: &crate::config::AppConfig) -> Option<PathBuf> {
+    cfg.paths
+        .builds_dir
+        .as_deref()
+        .filter(|b| !b.trim().is_empty())
+        .map(|b| Path::new(b).join("astra"))
+        .or_else(|| std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("FurrVI").join("astra")))
+}
+
+fn astra_version(dir: &Path) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join(ASTRA_MARKER)).ok()?).ok()?;
+    v.get("tag").and_then(|t| t.as_str()).map(str::to_owned)
+}
+
+fn prefs_path(config_dir: &Path) -> PathBuf {
+    config_dir.join("astra.json")
+}
+
+pub fn load(config_dir: &Path) -> Prefs {
+    std::fs::read_to_string(prefs_path(config_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn store(config_dir: &Path, p: &Prefs) -> Result<(), String> {
+    std::fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
+    std::fs::write(prefs_path(config_dir), serde_json::to_string_pretty(p).unwrap_or_default()).map_err(|e| e.to_string())
+}
+
+/// What a start uses: larp.exe, the game exe and the root folder (cache, data, logs).
+pub struct Resolved {
+    pub exe: PathBuf,
+    pub game: PathBuf,
+    pub root: PathBuf,
+    pub gta_root: PathBuf,
+}
+
+pub fn resolved(p: &Prefs, cfg: &crate::config::AppConfig) -> Resolved {
+    let layout = crate::commands::layout_from(cfg);
+    let gta = layout.gta_root.clone();
+    let exe = if !p.exe.trim().is_empty() {
+        PathBuf::from(p.exe.trim())
+    } else {
+        // ASTRA as downloaded first (as MAX does), then a local larp build
+        let mut dirs: Vec<PathBuf> = astra_dir(cfg).into_iter().collect();
+        dirs.push(gta.join("larp"));
+        dirs.extend(cfg.custom_builds.iter().map(|b| PathBuf::from(&b.dir)));
+        dirs.iter()
+            .flat_map(|d| [d.join("target").join("release").join("larp.exe"), d.join("bin").join("larp.exe"), d.join("larp.exe")])
+            .find(|x| x.is_file())
+            .unwrap_or_else(|| gta.join(r"larp\target\release\larp.exe"))
+    };
+    let game = if p.game_exe.trim().is_empty() { layout.package_dir.join("game_scarlett_master.exe") } else { PathBuf::from(p.game_exe.trim()) };
+    let root = if !p.root.trim().is_empty() {
+        PathBuf::from(p.root.trim())
+    } else if gta.join("larp-run").is_dir() {
+        gta.join("larp-run")
+    } else {
+        astra_dir(cfg).unwrap_or_default().join("run")
+    };
+    Resolved { exe, game, root, gta_root: gta }
+}
+
+/// A folder with nvngx_dlss.dll (and the frame generation model): HIGH's Streamline, as downloaded or built here.
+fn dlss_dir(cfg: &crate::config::AppConfig, gta: &Path, exe: &Path) -> Option<PathBuf> {
+    // the release's own (bin\streamline beside larp.exe) first
+    let mut dirs: Vec<PathBuf> = exe.parent().map(|d| d.join("streamline")).into_iter().collect();
+    dirs.extend(crate::tierbuild::downloaded(cfg, crate::config::Tier::High).into_iter().map(|d| d.join(r"bin\streamline")));
+    dirs.push(gta.join(r"FurrVI\release\out\furrVI-high\bin\streamline"));
+    dirs.into_iter().find(|d| d.join("nvngx_dlss.dll").is_file())
+}
+
+fn agility_ok(exe: &Path) -> bool {
+    exe.parent().is_some_and(|d| d.join(r"D3D12\D3D12Core.dll").is_file())
+}
+
+fn info(state: &AppState) -> Info {
+    let prefs = load(&state.config_dir);
+    let cfg = state.cfg.lock().unwrap().clone();
+    let r = resolved(&prefs, &cfg);
+    let dir = astra_dir(&cfg);
+    Info {
+        astra_version: dir.as_deref().and_then(astra_version),
+        astra_dir: dir.map(|d| d.display().to_string()),
+        astra_job: ASTRA_JOB.lock().unwrap().clone(),
+        exe_ok: r.exe.is_file(),
+        game_ok: r.game.is_file(),
+        agility_ok: agility_ok(&r.exe),
+        dlss_dir: dlss_dir(&cfg, &r.gta_root, &r.exe).map(|d| d.display().to_string()),
+        exe: r.exe.display().to_string(),
+        game_exe: r.game.display().to_string(),
+        root: r.root.display().to_string(),
+        prefs,
+    }
+}
+
+#[tauri::command]
+pub fn astra_get(state: State<AppState>) -> Info {
+    info(&state)
+}
+
+#[tauri::command]
+pub fn astra_save(state: State<AppState>, prefs: Prefs) -> Result<Info, String> {
+    let mut p = prefs;
+    if !matches!(p.console.as_str(), "series-s" | "series-x") {
+        p.console = "series-s".into();
+    }
+    if !matches!(p.frame_rate, 30 | 40 | 60) {
+        p.frame_rate = 60;
+    }
+    if p.upscaler_scale.trim().parse::<f64>().map_or(true, |s| !(0.3..=1.0).contains(&s)) {
+        p.upscaler_scale = "0.667".into();
+    }
+    let res = p.resolution.trim().to_ascii_lowercase();
+    if !res.split_once('x').is_some_and(|(w, h)| w.parse::<u32>().is_ok() && h.parse::<u32>().is_ok()) {
+        p.resolution = "1920x1080".into();
+    }
+    store(&state.config_dir, &p)?;
+    Ok(info(&state))
+}
+
+/// Copies a folder's files and subfolders into `to` (made as needed).
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let target = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir(&e.path(), &target)?;
+        } else {
+            std::fs::copy(e.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// The command a start (or a pre-compile) runs, every LARP_ setting in its environment, and the log it writes.
+/// Checks what larp needs first. The first start copies MAX's saves (Darner's data folder) into ASTRA's data
+/// folder; the originals are not touched.
+fn command(state: &AppState, precompile: bool) -> Result<(Command, PathBuf, PathBuf), String> {
+    let p = load(&state.config_dir);
+    let cfg = state.cfg.lock().unwrap().clone();
+    let r = resolved(&p, &cfg);
+    if !r.exe.is_file() {
+        return Err(format!("larp.exe not found: {}. Build larp in GTA\\larp, or set it in the ASTRA card's ⋯ → Locate.", r.exe.display()));
+    }
+    if !r.game.is_file() {
+        return Err(format!("Game not found: {}. Set it in the ASTRA card's ⋯ → Options.", r.game.display()));
+    }
+    if !agility_ok(&r.exe) {
+        return Err(format!(
+            "D3D12\\D3D12Core.dll (Agility SDK 1.620) is missing next to {}. larp gets no D3D12 device without it.",
+            r.exe.display()
+        ));
+    }
+    let exe_dir = r.exe.parent().map(Path::to_path_buf).unwrap_or_default();
+    // larp refuses a cache or data folder inside its source tree
+    if let Some(src) = exe_dir.ancestors().find(|d| d.join("Cargo.toml").is_file()) {
+        if r.root.starts_with(src) {
+            return Err(format!("ASTRA's folder {} is inside larp's source tree; larp refuses that. Pick another in Options.", r.root.display()));
+        }
+    }
+    let (cache, data, logs) = (r.root.join("cache"), r.root.join("data"), r.root.join("logs"));
+    for d in [&cache, &data, &logs] {
+        std::fs::create_dir_all(d).map_err(|e| format!("Could not make {}: {e}", d.display()))?;
+    }
+    let empty = std::fs::read_dir(&data).map(|mut d| d.next().is_none()).unwrap_or(true);
+    let max_data = crate::darner::home().join("data");
+    if empty && max_data.is_dir() {
+        copy_dir(&max_data, &data).map_err(|e| format!("Could not copy MAX's saves into {}: {e}", data.display()))?;
+    }
+    let mut cmd = Command::new(&r.exe);
+    cmd.arg("run").arg(&r.game).arg("--execute").args(["--console", &p.console]);
+    cmd.current_dir(&exe_dir);
+    for (k, _) in std::env::vars_os() {
+        let k = k.to_string_lossy().to_string();
+        if k.starts_with("LARP_") {
+            cmd.env_remove(k);
+        }
+    }
+    let game_dir = r.game.parent().map(Path::to_path_buf).unwrap_or_default();
+    cmd.env("LARP_GAME_DIR", &game_dir).env("LARP_CACHE_DIR", &cache).env("LARP_DATA_DIR", &data);
+    // the build's replacement shaders: <repo>\target\shader-replace beside target\release
+    if let Some(sr) = [exe_dir.join("shader-replace"), exe_dir.parent().map(|d| d.join("shader-replace")).unwrap_or_default()].into_iter().find(|d| d.is_dir()) {
+        cmd.env("LARP_SHADER_REPLACE", sr);
+    }
+    if let Some(d) = dlss_dir(&cfg, &r.gta_root, &r.exe) {
+        cmd.env("LARP_DLSS_PATH", d);
+    }
+    let fsr = r.gta_root.join(r"downloads\dlss-unlocked\extracted\OptiScaler");
+    if fsr.is_dir() {
+        cmd.env("LARP_FSR_PATH", fsr);
+    }
+    cmd.env("LARP_CONTROLS", "mnk")
+        .env("LARP_RESOLUTION", p.resolution.trim())
+        .env("LARP_UPSCALER", "dlss")
+        .env("LARP_UPSCALER_SCALE", p.upscaler_scale.trim())
+        .env("LARP_FRAME_RATE", p.frame_rate.to_string())
+        .env("LARP_FRAME_GENERATION", if p.frame_gen { "2x" } else { "off" })
+        .env("LARP_FRAME_GENERATOR", "dlss")
+        .env("LARP_REFLEX", "on")
+        .env("LARP_NO_MODS", "1")
+        .env("LARP_RT", if p.rt { "1" } else { "0" })
+        // plain log lines (no colour codes) for the log file and the pre-compile's progress
+        .env("NO_COLOR", "1");
+    if precompile {
+        cmd.env("LARP_PRECOMPILE", "1");
+    }
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let log = logs.join(format!("astra-{}{stamp}-rt{}.log", if precompile { "precompile-" } else { "" }, if p.rt { 1 } else { 0 }));
+    Ok((cmd, log, r.exe))
+}
+
+/// The ASTRA pre-compile's command, its log and larp.exe (the marker's runtime).
+pub fn precompile_command(state: &AppState) -> Result<(Command, PathBuf, PathBuf), String> {
+    command(state, true)
+}
+
+#[tauri::command]
+pub async fn astra_launch(state: State<'_, AppState>) -> Result<String, String> {
+    if let Some(p) = crate::processes::list_game_processes().first() {
+        return Err(format!("{} is running (pid {}). Close the game first.", p.name, p.pid));
+    }
+    if state.shader_jobs.lock().unwrap().values().any(|j| j.lock().unwrap().step == crate::shaders::Step::Running) {
+        return Err("Shaders are being pre-compiled. Play after that (or stop it in Tools).".into());
+    }
+    let (mut cmd, log, exe) = command(&state, false)?;
+    let out = std::fs::File::create(&log).map_err(|e| format!("Could not write {}: {e}", log.display()))?;
+    let err = out.try_clone().map_err(|e| e.to_string())?;
+    cmd.stdin(Stdio::null()).stdout(out).stderr(err);
+    let _ = std::fs::write(
+        state.config_dir.join("astra-launch.log"),
+        format!(
+            "FurrVI {}\n{} {}\n{}\nlog: {}\n",
+            env!("CARGO_PKG_VERSION"),
+            exe.display(),
+            cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" "),
+            cmd.get_envs().filter_map(|(k, v)| Some(format!("{}={}", k.to_string_lossy(), v?.to_string_lossy()))).collect::<Vec<_>>().join("\n"),
+            log.display()
+        ),
+    );
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // no console window: everything larp prints goes to the log
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd.spawn().map_err(|e| format!("Could not start larp: {e}"))?;
+    crate::commands::queue_start_commands(&state);
+    Ok(log.display().to_string())
+}
+
+// ---- download: releases of furrVIco/furrVI-astra -----------------------------------------------------------
+
+static ASTRA_JOB: std::sync::Mutex<Option<crate::darner::MaxJob>> = std::sync::Mutex::new(None);
+
+fn set_job(f: impl FnOnce(&mut crate::darner::MaxJob)) {
+    let mut g = ASTRA_JOB.lock().unwrap();
+    f(g.get_or_insert_with(Default::default));
+}
+
+fn install_astra(target: &Path) -> Result<String, String> {
+    use std::io::{Read, Write};
+    let (tag, name, url, size) = crate::darner::latest_release(REPO_ASTRA)?;
+    set_job(|j| {
+        j.message = format!("Downloading {name} ({tag})…");
+        j.total = size;
+    });
+    let parent = target.parent().ok_or("The ASTRA folder has no parent folder.")?;
+    std::fs::create_dir_all(parent).map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+    let zip = parent.join(".astra-download.zip");
+    let resp = crate::tierbuild::agent()?.get(&url).timeout(std::time::Duration::from_secs(3600)).call().map_err(|e| format!("Download failed: {e}"))?;
+    let mut reader = resp.into_reader();
+    let mut out = std::fs::File::create(&zip).map_err(|e| format!("Cannot write {}: {e}", zip.display()))?;
+    let (mut buf, mut got) = (vec![0u8; 1 << 20], 0u64);
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| format!("Download interrupted: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+        got += n as u64;
+        set_job(|j| j.received = got);
+    }
+    drop(out);
+    if size > 0 && got != size {
+        return Err(format!("The download stopped early ({got} of {size} bytes). Try again."));
+    }
+    set_job(|j| j.message = "Unpacking…".into());
+    let staging = parent.join(".astra.new");
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let mut tar = Command::new(crate::tierbuild::tar_exe());
+    tar.arg("-xf").arg(&zip).arg("-C").arg(&staging).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        tar.creation_flags(0x0800_0000);
+    }
+    let o = tar.output().map_err(|e| format!("Could not start tar: {e}"))?;
+    if !o.status.success() {
+        return Err(format!("Unpacking failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    // a zip of one top folder (furrVI-astra\): that folder is the build
+    let has_exe = |d: &Path| d.join("bin").join("larp.exe").is_file();
+    let mut root = staging.clone();
+    if !has_exe(&root) {
+        if let Some(inner) = std::fs::read_dir(&staging).ok().into_iter().flatten().flatten().map(|e| e.path()).find(|p| has_exe(p)) {
+            root = inner;
+        }
+    }
+    if !has_exe(&root) {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("{name} holds no bin\\larp.exe."));
+    }
+    if !crate::processes::list_game_processes().is_empty() && target.exists() {
+        return Err("Close the game before updating ASTRA.".into());
+    }
+    crate::darner::copy_over(&root, target)?;
+    let marker = serde_json::json!({ "repo": REPO_ASTRA, "tag": tag, "asset": name, "installedAt": chrono::Local::now().to_rfc3339() });
+    std::fs::write(target.join(ASTRA_MARKER), serde_json::to_vec_pretty(&marker).unwrap_or_default()).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&staging);
+    let _ = std::fs::remove_file(&zip);
+    Ok(tag)
+}
+
+/// The latest furrVI-astra release's tag (None when GitHub can't be reached or there is none).
+#[tauri::command]
+pub async fn astra_latest() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(|| crate::darner::latest_release(REPO_ASTRA).ok().map(|(tag, ..)| tag)).await.ok().flatten()
+}
+
+/// Downloads the latest ASTRA release into the ASTRA folder, in the background (Info.astraJob shows how it goes).
+#[tauri::command]
+pub fn astra_install(state: State<AppState>) -> Result<(), String> {
+    if ASTRA_JOB.lock().unwrap().as_ref().is_some_and(|j| j.running) {
+        return Ok(());
+    }
+    let target = astra_dir(&state.cfg.lock().unwrap()).ok_or("No folder for ASTRA (choose a builds folder in Settings → Paths).")?;
+    *ASTRA_JOB.lock().unwrap() = Some(crate::darner::MaxJob { running: true, message: "Looking for the latest release…".into(), ..Default::default() });
+    std::thread::spawn(move || {
+        let r = install_astra(&target);
+        set_job(|j| {
+            j.running = false;
+            match r {
+                Ok(tag) => j.message = format!("ASTRA {tag} installed."),
+                Err(e) => {
+                    j.failed = true;
+                    j.message = e;
+                }
+            }
+        });
+    });
+    Ok(())
+}

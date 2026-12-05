@@ -1,6 +1,7 @@
 //! FurrVI launcher backend.
 
 pub mod advanced;
+pub mod astra;
 pub mod autostart;
 pub mod chatbridge;
 pub mod commands;
@@ -70,6 +71,11 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            astra::astra_get,
+            astra::astra_save,
+            astra::astra_launch,
+            astra::astra_install,
+            astra::astra_latest,
             darner::darner_get,
             darner::darner_save,
             darner::darner_launch,
