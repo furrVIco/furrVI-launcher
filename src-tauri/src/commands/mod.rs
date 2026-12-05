@@ -1261,6 +1261,9 @@ fn save_target(state: &AppState, target: &str) -> Result<(PathBuf, String), Stri
     match target {
         "mid" => tier_save_data(state, Tier::Mid).map(|d| (d, "MID".into())).ok_or_else(|| "No MID build is installed.".into()),
         "high" => tier_save_data(state, Tier::High).map(|d| (d, "HIGH".into())).ok_or_else(|| "No HIGH build is installed.".into()),
+        // MAX (Darner) and ASTRA (larp) play from their own data folders, which carry over between sessions
+        "max" => Ok((crate::darner::home().join("data"), "MAX".into())),
+        "astra" => Ok((astra_save_data(state), "ASTRA".into())),
         t => {
             let id = t.strip_prefix("custom:").ok_or("Unknown save target.")?;
             let cfg = state.cfg.lock().unwrap();
@@ -1268,6 +1271,12 @@ fn save_target(state: &AppState, target: &str) -> Result<(PathBuf, String), Stri
             Ok((crate::custom::data_dir(b), b.name.clone()))
         }
     }
+}
+
+/// ASTRA's save folder: <its cache/saves/logs folder>\data (LARP_DATA_DIR).
+fn astra_save_data(state: &AppState) -> PathBuf {
+    let cfg = state.cfg.lock().unwrap().clone();
+    crate::astra::resolved(&crate::astra::load(&state.config_dir), &cfg).root.join("data")
 }
 
 /// A save location's data folder, including the read-only "last MID session" as a source.
@@ -1365,6 +1374,14 @@ pub fn saves_list(state: State<AppState>) -> Vec<crate::saves::SaveLocation> {
     let high = if installed(Tier::High) { player_data(Tier::High) } else { high_data(&layout) };
     if let Some(d) = high {
         v.push(location("high", "HIGH", "HIGH plays from this folder directly, so its progress carries over between sessions.", &d, true));
+    }
+    let max = crate::darner::home().join("data");
+    if max.is_dir() {
+        v.push(location("max", "MAX", "MAX plays from this folder directly, so its progress carries over between sessions.", &max, true));
+    }
+    let astra = astra_save_data(&state);
+    if astra.is_dir() {
+        v.push(location("astra", "ASTRA", "ASTRA plays from this folder directly; its first start copies MAX's save here.", &astra, true));
     }
     for b in state.cfg.lock().unwrap().custom_builds.iter() {
         v.push(location(&format!("custom:{}", b.id), &b.name, "Starts from MID's save on its first launch, then keeps its own progress.", &crate::custom::data_dir(b), true));

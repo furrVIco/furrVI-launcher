@@ -1,10 +1,11 @@
 // ASTRA: the larp build (github.com/gamingwithhomie/larp) as a card beside MAX. Play starts
 // `larp.exe run <game exe> --execute --console …` with the LARP_* settings (src-tauri/src/astra.rs); its output
-// goes to a log in ASTRA's folder. Its ⋯ menu: Options, Locate larp.exe, Open in Explorer, Pre-compile pipelines.
+// goes to a log in ASTRA's folder. Its ⋯ menu: Options, Locate larp.exe, Open in Explorer, Import/Export settings, Download/Update, Pre-compile pipelines.
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import { Cpu, Download, FolderOpen, FolderSearch, Loader2, MoreHorizontal, SlidersHorizontal } from "lucide-react";
+import { Cpu, Download, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, MoreHorizontal, SlidersHorizontal } from "lucide-react";
+import { exportAstraSettings, readAstraSettings } from "@/lib/settingsTransfer";
 import { api, isTauri } from "@/services/api";
 import { useApp } from "@/stores/app";
 import { precompileOnly } from "@/components/launcher/GameControls";
@@ -361,6 +362,32 @@ function AstraMenu({ className }: { className?: string }) {
             <FolderOpen className="size-4 text-white/60" />
             {tr("Open in Explorer")}
           </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            disabled={!info}
+            title={tr("ASTRA's options from a file (larp.exe, the game and the cache folder stay this PC's)")}
+            onClick={act(async () => {
+              const m = await readAstraSettings();
+              if (m && info && (await save({ ...info.prefs, ...m, frameGen: String(m.frameGeneration ?? info.prefs.frameGeneration) !== "off" } as AstraPrefs)))
+                useApp.getState().toast({ kind: "ok", title: tr("{0} settings imported", "ASTRA"), body: tr("Used from the next start and pre-compile.") });
+            })}
+          >
+            <FileDown className="size-4 text-white/60" />
+            {tr("Import settings…")}
+          </button>
+          <button
+            role="menuitem"
+            type="button"
+            className={item}
+            disabled={!info}
+            title={tr("Saves ASTRA's options to a file you can share (no paths)")}
+            onClick={act(() => info && void exportAstraSettings(info.prefs as unknown as Record<string, unknown>))}
+          >
+            <FileUp className="size-4 text-white/60" />
+            {tr("Export settings…")}
+          </button>
           {(!info?.astraVersion || behind) && (
             <button
               role="menuitem"
@@ -575,7 +602,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
         <div className="space-y-0.5 pt-1 text-xs text-muted">
           <div>{info.agilityOk ? tr("Agility SDK: found next to larp.exe.") : tr("Agility SDK missing: D3D12\\D3D12Core.dll must sit next to larp.exe.")}</div>
           <div>{info.dlssDir ? tr("DLSS: {0}", info.dlssDir) : tr("DLSS: no Streamline folder found (download ASTRA or HIGH).")}</div>
-          <div>{tr("The FurrVI mod menu does not load under larp.")}</div>
+          <div>{tr("The FurrVI mod menu loads when it is on (Mods page); press F4 in game.")}</div>
         </div>
       </section>
     </div>

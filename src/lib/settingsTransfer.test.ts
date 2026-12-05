@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseMaxSettings, perPc } from "./settingsTransfer";
+import { parseAstraSettings, parseMaxSettings, perPc } from "./settingsTransfer";
 
 describe("MAX settings files", () => {
   it("keeps Darner settings and leaves out what belongs to one PC", () => {
@@ -22,5 +22,21 @@ describe("MAX settings files", () => {
     expect(perPc("DARNER_ADAPTER", "x")).toBe(true);
     expect(perPc("DARNER_CACHE", "%LOCALAPPDATA%\darner")).toBe(true);
     expect(perPc("DARNER_MENU_RES", "1080to1440")).toBe(false);
+  });
+});
+
+describe("ASTRA settings files", () => {
+  it("keeps larp's choices and leaves out paths and bad values", () => {
+    const a = parseAstraSettings(
+      JSON.stringify({
+        format: "furrvi-astra-settings",
+        version: 1,
+        settings: { rt: true, frameGeneration: "3x", upscalerScale: "0.667", resolution: "2560x1440", frameRate: 40, sharpening: "0.3", reflex: "turbo", exe: String.raw`C:\larp\larp.exe`, root: "D:/x",frameRate2: 1 },
+      }),
+    );
+    expect(a).toEqual({ rt: true, frameGeneration: "3x", upscalerScale: "0.667", resolution: "2560x1440", frameRate: 40, sharpening: "0.3" });
+  });
+  it("refuses another file", () => {
+    expect(() => parseAstraSettings(JSON.stringify({ format: "furrvi-max-settings", settings: {} }))).toThrow();
   });
 });

@@ -225,7 +225,7 @@ export function ModMenu() {
                     <SettingRow
                       icon={<Power />}
                       title={tr("Mod menu")}
-                      description={menuOn ? tr("Loaded into every game you start: MID, HIGH and custom builds.") : tr("Off: games start untouched, with no mod menu and no chaos voting. Graphics settings still apply.")}
+                      description={menuOn ? tr("Loaded into every game you start: MID, HIGH, MAX, ASTRA and custom builds.") : tr("Off: games start untouched, with no mod menu and no chaos voting. Graphics settings still apply.")}
                       app={trainerApp}
                       control={<Switch label={tr("Mod menu")} checked={menuOn} onChange={(v) => update((c) => void (c.trainer.enabled = v))} />}
                     />

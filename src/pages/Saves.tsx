@@ -237,7 +237,7 @@ export function SavesSection() {
             const dest = locs?.find((l) => l.id === zone && l.importable);
             const path = p.paths[0];
             if (path && dest) open({ kind: "folder", source: path, sourceLabel: path, sourceId: null }, dest.id);
-            else if (path) toast({ kind: "warn", title: tr("Drop it on a build"), body: tr("Drop the save folder onto MID, HIGH or a custom build.") });
+            else if (path) toast({ kind: "warn", title: tr("Drop it on a build"), body: tr("Drop the save folder onto MID, HIGH, MAX, ASTRA or a custom build.") });
           }
         })
         .then((u) => (off = u)),

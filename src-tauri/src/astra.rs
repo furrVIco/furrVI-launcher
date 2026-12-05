@@ -255,7 +255,7 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 /// The command a start (or a pre-compile) runs, every LARP_ setting in its environment, and the log it writes.
 /// Checks what larp needs first. The first start copies MAX's saves (Darner's data folder) into ASTRA's data
 /// folder; the originals are not touched.
-fn command(state: &AppState, precompile: bool) -> Result<(Command, PathBuf, PathBuf), String> {
+fn command(state: &AppState, precompile: bool, menu: Option<&Menu>) -> Result<(Command, PathBuf, PathBuf), String> {
     let p = load(&state.config_dir);
     let cfg = state.cfg.lock().unwrap().clone();
     let r = resolved(&p, &cfg);
@@ -288,7 +288,9 @@ fn command(state: &AppState, precompile: bool) -> Result<(Command, PathBuf, Path
         copy_dir(&max_data, &data).map_err(|e| format!("Could not copy MAX's saves into {}: {e}", data.display()))?;
     }
     let mut cmd = Command::new(&r.exe);
-    cmd.arg("run").arg(&r.game).arg("--execute").args(["--console", &p.console]);
+    // the FurrVI menu: the menu-patched title (larp identifies it as the build it was patched from)
+    let title = menu.map_or(r.game.clone(), |m| m.title.clone());
+    cmd.arg("run").arg(&title).arg("--execute").args(["--console", &p.console]);
     cmd.current_dir(&exe_dir);
     for (k, _) in std::env::vars_os() {
         let k = k.to_string_lossy().to_string();
@@ -317,7 +319,13 @@ fn command(state: &AppState, precompile: bool) -> Result<(Command, PathBuf, Path
     if p.hdr {
         cmd.env("LARP_HDR", "1");
     }
-    cmd.env("LARP_CONTROLS", or(&p.controls, "mnk"))
+    if let Some(m) = menu {
+        // larp: the original the .viper was patched from (its hooks are per build); SHVI's hosted start
+        cmd.env("LARP_BUILD_OF", &r.game).env("VICTORY_LOAD_DLLS", &m.core).env("VICTORY_SHVI_CORE", &m.core);
+    }
+    // the menu reads F4 from the game's keyboard: a pad-only choice keeps the keyboard from it, so auto then
+    let controls = if menu.is_some() && p.controls.trim() == "pad" { "auto".to_string() } else { or(&p.controls, "mnk") };
+    cmd.env("LARP_CONTROLS", controls)
         .env("LARP_RESOLUTION", p.resolution.trim())
         .env("LARP_UPSCALER", or(&p.upscaler, "dlss"))
         .env("LARP_UPSCALER_SCALE", p.upscaler_scale.trim())
@@ -339,7 +347,8 @@ fn command(state: &AppState, precompile: bool) -> Result<(Command, PathBuf, Path
 
 /// The ASTRA pre-compile's command, its log and larp.exe (the marker's runtime).
 pub fn precompile_command(state: &AppState) -> Result<(Command, PathBuf, PathBuf), String> {
-    command(state, true)
+    // the plain title: the same build, so the same pipelines, without patching the menu in first
+    command(state, true, None)
 }
 
 #[tauri::command]
@@ -350,7 +359,14 @@ pub async fn astra_launch(state: State<'_, AppState>) -> Result<String, String> 
     if state.shader_jobs.lock().unwrap().values().any(|j| j.lock().unwrap().step == crate::shaders::Step::Running) {
         return Err("Shaders are being pre-compiled. Play after that (or stop it in Tools).".into());
     }
-    let (mut cmd, log, exe) = command(&state, false)?;
+    let cfg = state.cfg.lock().unwrap().clone();
+    let menu = if cfg.trainer.enabled {
+        let game = resolved(&load(&state.config_dir), &cfg).game;
+        Some(prepare_menu(&cfg, &game).await?)
+    } else {
+        None
+    };
+    let (mut cmd, log, exe) = command(&state, false, menu.as_ref())?;
     let out = std::fs::File::create(&log).map_err(|e| format!("Could not write {}: {e}", log.display()))?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
     cmd.stdin(Stdio::null()).stdout(out).stderr(err);
@@ -479,3 +495,51 @@ pub fn astra_install(state: State<AppState>) -> Result<(), String> {
     });
     Ok(())
 }
+
+// ---- the FurrVI mod menu (as MAX: the Mods page's switch) ---------------------------------------------------
+
+/// The menu-patched title and ScriptHook VI's core, for a start with the menu.
+pub struct Menu {
+    pub title: PathBuf,
+    pub core: PathBuf,
+}
+
+/// The menu staged into the game's folder and the game patched to load it (game_scarlett_master.viper), as MAX
+/// does; refuses when the patch did not run or is older than the menu.
+async fn prepare_menu(cfg: &crate::config::AppConfig, game: &Path) -> Result<Menu, String> {
+    let game_dir = game.parent().map(Path::to_path_buf).unwrap_or_default();
+    let base = crate::commands::layout_from(cfg);
+    let layout = crate::paths::InstallLayout::with_overrides(base.gta_root.clone(), Some(base.furrvi_dir.clone()), Some(game_dir.clone()));
+    let viper = crate::tierbuild::build_viper(cfg);
+    let l = layout.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || crate::trainer::sync(&l, viper)).await.map_err(|e| e.to_string())??;
+    let last = || r.output.lines().filter(|l| !l.trim().is_empty()).last().unwrap_or("").to_string();
+    if r.exit_code.is_some_and(|c| c != 0) {
+        return Err(format!(
+            "The FurrVI menu could not be patched into the game (the patcher stopped with code {}). Close the game and press Play again, or turn the Mod menu off on the Mods page to play ASTRA without it.\n{}",
+            r.exit_code.unwrap_or_default(),
+            last()
+        ));
+    }
+    let title = layout.package_viper();
+    if !title.is_file() {
+        return Err(format!("The FurrVI menu could not be patched into the game ({}). Turn the Mod menu off on the Mods page to play ASTRA without it.", last()));
+    }
+    let modified = |p: PathBuf| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    if let (Some(menu), Some(patched)) = (modified(game_dir.join(r"mods\viper_trainer.dll")), modified(title.clone())) {
+        if menu > patched {
+            return Err(format!("The new FurrVI menu could not be patched into the game, so it would start with the old one. Close the game and press Play again.\n{}", last()));
+        }
+    }
+    let core = layout.shvi_core();
+    if !core.is_file() {
+        return Err(format!("ScriptHook VI's core is missing: {}. Turn the Mod menu off on the Mods page to play ASTRA without it.", core.display()));
+    }
+    // the menu starts closed
+    let lock = game_dir.join("shvi").join("menulock.bin");
+    if lock.is_file() {
+        let _ = std::fs::write(&lock, [0u8]);
+    }
+    Ok(Menu { title, core })
+}
+

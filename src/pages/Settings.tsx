@@ -290,7 +290,7 @@ export function Settings() {
           <Panel>
             <KV k="Launcher" v={tr("Checked against GitHub releases (furrVIco/furrVI-launcher)")} />
             <KV k="Game builds" v={tr("Checked against GitHub releases")} />
-            <p className="mt-3 text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">{tr("The launcher and MID / HIGH all update from their GitHub releases, and FurrVI asks before each update. The menu and emotes come with this launcher and are put into the game each time you play.")}</p>
+            <p className="mt-3 text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">{tr("The launcher and HIGH, MAX and ASTRA all update from their GitHub releases, and FurrVI asks before each update. The menu and emotes come with this launcher and are put into the game each time you play.")}</p>
           </Panel>
           {manifest && (
             <Panel>

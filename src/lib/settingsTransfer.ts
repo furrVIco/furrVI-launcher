@@ -1,4 +1,4 @@
-// Import / export of one build's settings from its card's ⋯ menu (MID, HIGH, MAX).
+// Import / export of one build's settings from its card's ⋯ menu (MID, HIGH, MAX, ASTRA).
 // MID / HIGH: a graphics preset file (the Graphics page's Presets format) holding that build only; a file made for the
 // other build is taken as this one's. MAX: Darner's settings, Override and the FPS cap (never paths, which differ per PC).
 import type { Tier } from "@/types/api";
@@ -104,6 +104,66 @@ export async function readMaxSettings(): Promise<MaxPrefs | null> {
     const path = await pickOpen(tr("Import {0} settings", "MAX"));
     if (!path) return null;
     return parseMaxSettings(await api.presetRead(path));
+  } catch (e) {
+    toast({ kind: "error", title: tr("Settings not imported"), body: errText(e) });
+    return null;
+  }
+}
+
+// ---- ASTRA (larp): its Options, never its paths (larp.exe, the game, the cache folder differ per PC) ----------
+
+const ASTRA_FORMAT = "furrvi-astra-settings";
+/** The ASTRA options a file carries, with what each may hold. */
+const ASTRA_KEYS: Record<string, "bool" | "number" | RegExp> = {
+  rt: "bool",
+  frameGen: "bool",
+  hdr: "bool",
+  frameRate: "number",
+  frameGeneration: /^(off|2x|3x|4x)$/,
+  frameGenerator: /^(dlss|fsr)$/,
+  upscaler: /^(dlss|fsr|off)$/,
+  reflex: /^(off|on|boost)$/,
+  controls: /^(mnk|pad|auto)$/,
+  sharpening: /^(|0|1|0\.\d{1,3}|1\.0)$/,
+  console: /^series-(s|x)$/,
+  resolution: /^\d{3,5}x\d{3,5}$/,
+  upscalerScale: /^(0(\.\d{1,3})?|1(\.0{1,3})?)$/,
+};
+export type AstraSettings = Partial<Record<keyof typeof ASTRA_KEYS, string | number | boolean>>;
+
+export async function exportAstraSettings(prefs: Record<string, unknown>) {
+  try {
+    const path = await pickSave(tr("Export {0} settings", "ASTRA"), "furrvi-astra-settings.json");
+    if (!path) return;
+    const settings = Object.fromEntries(Object.keys(ASTRA_KEYS).filter((k) => k in prefs).map((k) => [k, prefs[k]]));
+    await api.presetWrite(path, JSON.stringify({ format: ASTRA_FORMAT, version: 1, settings }, null, 2) + "\n");
+    toast({ kind: "ok", title: tr("{0} settings exported", "ASTRA"), body: path });
+  } catch (e) {
+    toast({ kind: "error", title: tr("Settings not exported"), body: errText(e) });
+  }
+}
+
+/** The ASTRA settings in a file, checked against larp's choices; anything else is left out. */
+export function parseAstraSettings(text: string): AstraSettings {
+  const raw = JSON.parse(text) as Record<string, unknown>;
+  if (raw?.format !== ASTRA_FORMAT) throw new Error(tr("Not an ASTRA settings file."));
+  const out: AstraSettings = {};
+  for (const [k, v] of Object.entries((raw.settings as Record<string, unknown>) ?? {})) {
+    const rule = ASTRA_KEYS[k];
+    if (!rule) continue;
+    if (rule === "bool" && typeof v === "boolean") out[k] = v;
+    else if (rule === "number" && typeof v === "number" && [30, 40, 60].includes(v)) out[k] = v;
+    else if (rule instanceof RegExp && typeof v === "string" && rule.test(v.trim())) out[k] = v.trim();
+  }
+  return out;
+}
+
+/** The file's ASTRA settings, or null when nothing was picked (errors are shown). */
+export async function readAstraSettings(): Promise<AstraSettings | null> {
+  try {
+    const path = await pickOpen(tr("Import {0} settings", "ASTRA"));
+    if (!path) return null;
+    return parseAstraSettings(await api.presetRead(path));
   } catch (e) {
     toast({ kind: "error", title: tr("Settings not imported"), body: errText(e) });
     return null;

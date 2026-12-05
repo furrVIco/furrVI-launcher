@@ -31,7 +31,7 @@ export const MODS: ModInfo[] = [
     name: "FurrVI Trainer",
     kind: "Built in",
     description: "FurrVI's in-game menu and object spooner.",
-    details: "FurrVI's own in-game menu, with the object spooner. With the Mod menu switch on, every launch (MID, HIGH and custom builds) stages it into the game package; the menu stays closed until you press its key.",
+    details: "FurrVI's own in-game menu, with the object spooner. With the Mod menu switch on, every launch (MID, HIGH, MAX, ASTRA and custom builds) stages it into the game package; the menu stays closed until you press its key.",
     status: "installed",
     icon: Gamepad2,
     tones: ["#3a1670", "#140a26", "154 60 255"],
