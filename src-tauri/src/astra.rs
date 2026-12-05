@@ -375,12 +375,27 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 /// The command a start (or a pre-compile) runs, every LARP_ setting in its environment, and the log it writes.
 /// Checks what larp needs first. The first start copies MAX's saves (Darner's data folder) into ASTRA's data
 /// folder; the originals are not touched.
+static SHADER_HEAP_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 fn command(state: &AppState, precompile: bool, menu: Option<&Menu>) -> Result<(Command, PathBuf, PathBuf), String> {
     let p = load(&state.config_dir);
     let cfg = state.cfg.lock().unwrap().clone();
     let r = resolved(&p, &cfg);
     if !r.exe.is_file() {
         return Err(format!("larp.exe not found: {}. Build larp in GTA\\larp, or set it in the ASTRA card's ⋯ → Locate.", r.exe.display()));
+    }
+    // NVIDIA's shader heap: at the driver's default 512 MiB the GPU is lost after a while (0x887A0005, "device
+    // removed"). larp's own `nv-profile --mb 2048` sets it for larp.exe (the launcher runs as administrator, which it
+    // needs); once a session, and a failure (no NVIDIA card) leaves things as they were.
+    if !SHADER_HEAP_SET.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        let mut nv = Command::new(&r.exe);
+        nv.args(["nv-profile", "--mb", "2048"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            nv.creation_flags(0x0800_0000);
+        }
+        let _ = nv.status();
     }
     if !r.game.is_file() {
         return Err(format!("Game not found: {}. Set it in the ASTRA card's ⋯ → Options.", r.game.display()));
