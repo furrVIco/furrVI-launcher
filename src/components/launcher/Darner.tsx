@@ -253,7 +253,7 @@ export function DarnerCard({ selected, onSelect }: { selected: boolean; onSelect
       >
         {!failed ? (
           <img
-            src={themedArt(theme, "/assets/onboarding-high.webp")}
+            src={themedArt(theme, "/assets/onboarding-high.webp", "max")}
             alt=""
             draggable={false}
             onError={() => setFailed(true)}

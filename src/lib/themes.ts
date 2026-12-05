@@ -33,6 +33,9 @@ export const THEME_ART = {
   /** wide, bright frames cut for the MID and HIGH cards, one each so the two cards differ */
   tierMid: "/assets/themes/tier-mid.webp",
   tierHigh: "/assets/themes/tier-high.webp",
+  /** the MAX and ASTRA cards: the HIGH frame here; a theme with its own art gives each its own shade */
+  tierMax: "/assets/themes/tier-high.webp",
+  tierAstra: "/assets/themes/tier-high.webp",
 };
 
 /** Themes with art of their own (public/assets/themes/<id>/, the same five files) instead of the shared, tinted art. */
@@ -48,6 +51,8 @@ export function themeArt(theme: Theme | undefined): typeof THEME_ART {
     card: `${dir}/card.webp`,
     tierMid: `${dir}/tier-mid.webp`,
     tierHigh: `${dir}/tier-high.webp`,
+    tierMax: `${dir}/tier-max.webp`,
+    tierAstra: `${dir}/tier-astra.webp`,
   };
 }
 
@@ -70,12 +75,15 @@ export function rememberTheme(t: Theme) {
   }
 }
 
-/** The picture to show for `src` under `theme`: Default keeps it; the others swap in the theme art. */
-export function themedArt(theme: Theme | undefined, src: string): string {
+/** The picture to show for `src` under `theme`: Default keeps it; the others swap in the theme art. `card` names the
+ *  MAX or ASTRA card (they show the HIGH picture by default), so a theme can give each card its own shade. */
+export function themedArt(theme: Theme | undefined, src: string, card?: "max" | "astra"): string {
   if (!theme || theme === "night") return src;
   const art = themeArt(theme);
   if (src.includes("home-hero")) return art.hero;
   if (src.includes("onboarding-mid")) return art.tierMid;
+  if (card === "max") return art.tierMax;
+  if (card === "astra") return art.tierAstra;
   if (src.includes("onboarding-high")) return art.tierHigh;
   return art.backdrop;
 }

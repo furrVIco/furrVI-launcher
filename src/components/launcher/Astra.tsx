@@ -240,7 +240,7 @@ export function AstraCard({ selected, onSelect }: { selected: boolean; onSelect:
       >
         {!failed ? (
           <img
-            src={themedArt(theme, "/assets/onboarding-high.webp")}
+            src={themedArt(theme, "/assets/onboarding-high.webp", "astra")}
             alt=""
             draggable={false}
             onError={() => setFailed(true)}
