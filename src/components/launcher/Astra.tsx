@@ -566,8 +566,15 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
             </span>
             {!info.fsrOk && isTauri && (
               <Button size="sm" variant="primary" disabled={!!info.astraJob?.running} onClick={() => void useAstra.getState().install()}>
-                <Download className="h-3.5 w-3.5" /> {tr("Download FSR frame generation")}
+                {info.astraJob?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
+                {info.astraJob?.running
+                  ? tr("Downloading") + (info.astraJob.total > 0 ? ` ${Math.floor((info.astraJob.received * 100) / info.astraJob.total)}%` : "…")
+                  : tr("Download FSR frame generation")}
               </Button>
+            )}
+            {/* how the download went: it runs in the background, so its progress and a failure show here too */}
+            {!info.fsrOk && info.astraJob && (info.astraJob.running || info.astraJob.failed) && (
+              <span className={cn("basis-full text-[12px]", info.astraJob.failed ? "text-red-300" : "text-white/50")}>{info.astraJob.message}</span>
             )}
           </div>
         )}
