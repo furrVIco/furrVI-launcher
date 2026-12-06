@@ -756,7 +756,14 @@ pub const POTATO_PICKS: &[(&str, &str)] = &[
     ("decoration_resolution_shift", "2"),
     ("directional_screen_space_shadow_quality", "0"),
 ];
-const POTATO_PICKS_VERSION: u32 = 1;
+/// 2 (1.0.52): version 1 left `lod_scale` at 0.75, ASTRA's pick that POTATO's first start copies with ASTRA's data.
+const POTATO_PICKS_VERSION: u32 = 2;
+
+/// Whether a pick may go over a setting's current value: the game's default, or for POTATO also ASTRA's own pick
+/// (POTATO's first start copies ASTRA's data, so it holds ASTRA's picks the player never chose).
+fn pick_replaces(ed: Edition, key: &str, value: &str) -> bool {
+    value == "default" || (ed == Edition::Potato && PICKS.iter().any(|(k, v)| *k == key && *v == value))
+}
 
 fn picks(ed: Edition) -> &'static [(&'static str, &'static str)] {
     match ed {
@@ -787,7 +794,7 @@ fn apply_picks(state: &AppState, ed: Edition) {
     let known = std::fs::read_to_string(&path).map(|t| parse_untested(&t)).unwrap_or_default();
     let values: std::collections::HashMap<String, String> = picks(ed)
         .iter()
-        .filter(|(k, v)| known.iter().any(|i| i.key == *k && i.value == "default" && i.values.iter().any(|x| x == v)))
+        .filter(|(k, v)| known.iter().any(|i| i.key == *k && pick_replaces(ed, k, &i.value) && i.values.iter().any(|x| x == v)))
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
     if !values.is_empty() && write_untested(&path, &values).is_err() {
@@ -1206,6 +1213,26 @@ pub async fn launch(state: &AppState, build: Option<&LarpBuild>) -> Result<Strin
 }
 
 /// Starts ASTRA or POTATO (or a larp custom build with ASTRA's settings); the log's path.
+/// The launch record a run report shows ("Exact launch settings"): the command, the LARP_* variables, the card's
+/// Options and every larp setting (settings.ini's picture and untested pages) not left at its default.
+fn record_launch(state: &AppState, ed: Edition, cmd: &Command, cfg: &crate::config::AppConfig) {
+    let p = load(&state.config_dir, ed);
+    let mut rec = crate::launches::LaunchRecord::of_command(ed.key(), ed.label(), cmd);
+    rec.add_value(&format!("{} Options (launcher)", ed.label()), &p);
+    if let Some(path) = settings_ini(&resolved(&p, cfg, ed).root) {
+        let changed = std::fs::read_to_string(&path)
+            .map(|t| parse_untested(&t))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|i| i.value != "default")
+            .map(|i| (i.key, i.value))
+            .collect();
+        rec.add("larp settings.ini (not default)", changed);
+    }
+    crate::commands::record_common(&mut rec, state, cfg);
+    crate::launches::save(&state.config_dir, &rec);
+}
+
 pub async fn launch_edition(state: &AppState, ed: Edition, build: Option<&LarpBuild>) -> Result<String, String> {
     // a background pre-compile the launcher started by itself gives way to Play
     stop_auto_precompile(state);
@@ -1254,6 +1281,7 @@ pub async fn launch_edition(state: &AppState, ed: Edition, build: Option<&LarpBu
             log.display()
         ),
     );
+    record_launch(state, ed, &cmd, &cfg);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1441,6 +1469,9 @@ mod untested_tests {
         keys.dedup();
         assert_eq!(keys.len(), POTATO_PICKS.len(), "a POTATO pick named twice");
         assert_eq!(picks(Edition::Potato).len(), POTATO_PICKS.len());
+        // ASTRA's lod_scale pick, copied into POTATO's data, gives way to POTATO's; a player's own value stays
+        assert!(pick_replaces(Edition::Potato, "lod_scale", "0.75") && pick_replaces(Edition::Potato, "lod_scale", "default"));
+        assert!(!pick_replaces(Edition::Potato, "lod_scale", "1.0") && !pick_replaces(Edition::Astra, "lod_scale", "0.75"));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! Launch records: everything one Play press handed the game, kept so a run's report can show it.
 //!
-//! Every launch (MID, HIGH, custom build) writes `launches\<time>-<tier>.json` into the config folder: the
+//! Every launch (MID, HIGH, custom build, and from 1.0.52 MAX, ASTRA and POTATO) writes `launches\<time>-<tier>.json` into the config folder: the
 //! command and each script parameter, the environment the plan sets, how each launcher setting was applied,
 //! the launcher's own settings for that build (graphics, advanced game / host settings, trainer, Lossless
 //! Scaling, the custom build's gear settings) and the PC it ran on. A report finds the record whose time
@@ -53,6 +53,22 @@ impl LaunchRecord {
         if !rows.is_empty() {
             self.sections.push(Section { title: title.into(), rows });
         }
+    }
+
+    /// A record of a process about to start (MAX, ASTRA, POTATO): its whole command line and every variable the
+    /// launcher sets on it (one taken away is left out).
+    pub fn of_command(tier: &str, label: &str, cmd: &std::process::Command) -> Self {
+        let line = std::iter::once(cmd.get_program())
+            .chain(cmd.get_args())
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut rec = LaunchRecord::new(tier, label, line);
+        rec.add(
+            "Environment set by the launcher",
+            cmd.get_envs().filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_string_lossy().into_owned()))).collect(),
+        );
+        rec
     }
 
     /// Adds any serializable value, flattened to `a.b.c = value` rows.
@@ -241,6 +257,16 @@ pub fn parse_settings_xml(text: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn records_a_larp_command() {
+        let mut c = std::process::Command::new("larp.exe");
+        c.args(["run", "game.exe"]).env("LARP_RT", "1").env("LARP_UPSCALER_SCALE", "0.5").env_remove("LARP_GONE");
+        let r = LaunchRecord::of_command("potato", "POTATO", &c);
+        assert_eq!((r.tier.as_str(), r.command.as_str()), ("potato", "larp.exe run game.exe"));
+        let env = &r.sections[0];
+        assert!(env.rows.contains(&("LARP_UPSCALER_SCALE".into(), "0.5".into())) && !env.rows.iter().any(|(k, _)| k == "LARP_GONE"));
+    }
 
     #[test]
     fn params_and_flatten() {

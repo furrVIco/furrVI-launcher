@@ -552,6 +552,19 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
         // its own console (Darner minimises it once the game starts, and shows startup errors there)
         cmd.creation_flags(0x0000_0010);
     }
+    {
+        // the launch record a run report shows (the settings are the command's --set pairs)
+        let mut rec = crate::launches::LaunchRecord::of_command("max", "MAX", &cmd);
+        let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        rec.add(
+            "Darner settings (--set)",
+            args.windows(2).filter(|w| w[0] == "--set").filter_map(|w| w[1].split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        );
+        rec.add_value("MAX Options (launcher)", &p);
+        let cfg = state.cfg.lock().unwrap().clone();
+        crate::commands::record_common(&mut rec, &state, &cfg);
+        crate::launches::save(&state.config_dir, &rec);
+    }
     cmd.spawn().map(|_| ()).map_err(|e| format!("Could not start Darner: {e}"))?;
     crate::commands::queue_start_commands(&state);
     Ok(())

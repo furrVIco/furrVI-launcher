@@ -386,7 +386,7 @@ pub(crate) fn queue_start_commands(state: &AppState) {
 }
 
 /// The launcher's settings every launch record carries (see `launches`).
-fn record_common(rec: &mut crate::launches::LaunchRecord, state: &AppState, cfg: &crate::config::AppConfig) {
+pub(crate) fn record_common(rec: &mut crate::launches::LaunchRecord, state: &AppState, cfg: &crate::config::AppConfig) {
     rec.add_value("Trainer", &cfg.trainer);
     rec.add_value("Lossless Scaling", &cfg.lossless);
     rec.add_value("Hardware overrides", &cfg.hardware_overrides);
