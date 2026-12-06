@@ -80,6 +80,7 @@ pub fn run() {
             astra::astra_launch,
             astra::astra_install,
             astra::astra_install_fsr,
+            astra::astra_install_fg_files,
             astra::astra_latest,
             darner::darner_get,
             darner::darner_save,

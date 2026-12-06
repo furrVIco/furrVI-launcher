@@ -27,8 +27,14 @@ export interface AstraPrefs {
   frameGen: boolean;
   /** off, 2x, 3x, 4x */
   frameGeneration: string;
+  /** dlss, fsr, mvfg (larp's own, any card, up to 4x) or ditto (DittoSR's, 2x) */
   frameGenerator: string;
+  /** dlss, fsr, dittosr or off */
   upscaler: string;
+  /** DittoSR's sharpness, 0 to 1 ("" = 0.6) */
+  dittoSharpness?: string;
+  /** DittoSR's frame weight, 0.25 to 4 ("" = 2.0) */
+  dittoFrameWeight?: string;
   reflex: string;
   controls: string;
   /** "" = larp's default */
@@ -62,6 +68,10 @@ export interface AstraInfo {
   dlssFgCard?: boolean | null;
   /** the FSR runtime's download (by itself on such cards, or from the button) */
   fsrJob?: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
+  /** DittoSR in bin\dittosr beside larp.exe: the dittosr upscaler and the ditto frame generator */
+  dittoOk?: boolean;
+  /** the frame generator files' download (AMD FSR + DittoSR), from the button */
+  dittoJob?: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
 }
 
 const EMPTY: AstraInfo = {
@@ -107,6 +117,8 @@ interface AstraStore {
   install: () => Promise<void>;
   /** downloads AMD's FSR runtime into ASTRA's bin\fsr and follows it until it ends */
   installFsr: () => Promise<void>;
+  /** downloads every frame generator's files (AMD FSR if missing, DittoSR) and follows it until it ends */
+  installFgFiles: () => Promise<void>;
 }
 
 export const useAstra = create<AstraStore>((set, get) => ({
@@ -168,6 +180,24 @@ export const useAstra = create<AstraStore>((set, get) => ({
       await new Promise((r) => setTimeout(r, 1000));
     }
   },
+  installFgFiles: async () => {
+    const toast = useApp.getState().toast;
+    try {
+      if (isTauri) await invoke("astra_install_fg_files");
+    } catch (e) {
+      toast({ kind: "error", title: tr("Frame generator files not downloaded"), body: errText(e) });
+      return;
+    }
+    for (;;) {
+      await get().refresh();
+      const j = get().info?.dittoJob;
+      if (!j?.running) {
+        if (j) toast({ kind: j.failed ? "error" : "ok", title: tr("Frame generator files"), body: j.message });
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  },
   select: async (on) => {
     const i = get().info;
     if (!i || i.prefs.selected === on) return;
@@ -185,7 +215,7 @@ export function useAstraInfo() {
   const asks = useRef(0);
   useEffect(() => {
     if (!info || !isTauri) return;
-    const busy = !!info.fsrJob?.running;
+    const busy = !!info.fsrJob?.running || !!info.dittoJob?.running;
     if (!busy && (info.dlssFgCard != null || asks.current >= 10)) return;
     const t = setTimeout(() => {
       if (!busy) asks.current += 1;
@@ -475,6 +505,7 @@ const SCALES: [string, string][] = [
 const UPSCALERS: [string, string][] = [
   ["dlss", "DLSS"],
   ["fsr", "FSR"],
+  ["dittosr", "DittoSR"],
   ["off", "Off"],
 ];
 const FRAME_GEN: [string, string][] = [
@@ -484,8 +515,24 @@ const FRAME_GEN: [string, string][] = [
   ["4x", "4x"],
 ];
 const GENERATORS: [string, string][] = [
-  ["dlss", "DLSS"],
-  ["fsr", "FSR"],
+  ["dlss", "DLSS (RTX 40 / 50, up to 4x)"],
+  ["fsr", "AMD FSR (2x)"],
+  ["mvfg", "MVFG, larp's own (any card, up to 4x)"],
+  ["ditto", "DittoSR (2x)"],
+];
+/** How many frames each generator makes to one of the game's, at most (larp: FSR and DittoSR make one). */
+const GENERATOR_MOST: Record<string, number> = { dlss: 4, fsr: 2, mvfg: 4, ditto: 2 };
+const DITTO_SHARPNESS: [string, string][] = [
+  ["", "0.6 (DittoSR's default)"],
+  ...["0", "0.2", "0.4", "0.5", "0.7", "0.8", "1"].map((v) => [v, v] as [string, string]),
+];
+const DITTO_FRAME_WEIGHT: [string, string][] = [
+  ["", "2.0 (DittoSR's default)"],
+  ["0.5", "0.5 (steadiest, softer in motion)"],
+  ["1", "1.0 (steadier)"],
+  ["1.5", "1.5"],
+  ["3", "3.0 (crisper in motion, more shimmer)"],
+  ["4", "4.0 (sharpest motion, most shimmer)"],
 ];
 const REFLEX: [string, string][] = [
   ["off", "Off"],
@@ -534,6 +581,8 @@ function normalized(p: AstraPrefs): AstraPrefs {
     reflex: p.reflex || "on",
     controls: p.controls || "mnk",
     sharpening: p.sharpening ?? "",
+    dittoSharpness: p.dittoSharpness ?? "",
+    dittoFrameWeight: p.dittoFrameWeight ?? "",
     hdr: !!p.hdr,
   };
 }
@@ -638,6 +687,66 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
           {label("Frame generator", "LARP_FRAME_GENERATOR")}
           {select("frameGenerator", GENERATORS)}
         </div>
+        {(() => {
+          const ditto = p.frameGenerator === "ditto" || p.upscaler === "dittosr";
+          const most = GENERATOR_MOST[p.frameGenerator] ?? 4;
+          const asked = p.frameGeneration === "off" ? 1 : Number.parseInt(p.frameGeneration, 10);
+          const job = info.dittoJob;
+          const missing = !info.dittoOk || !info.fsrOk;
+          const note =
+            p.frameGenerator === "mvfg"
+              ? tr("MVFG is larp's own frame generation from the game's motion vectors: any card, 2x to 4x, no extra files. It needs an upscaler (DLSS, FSR or DittoSR).")
+              : p.frameGenerator === "ditto"
+                ? info.dittoOk
+                  ? tr("DittoSR makes one frame to each of the game's (2x). It needs an upscaler on; DittoSR's own upscaler works best with it.")
+                  : tr("DittoSR's files are not installed yet: use the button below, then start ASTRA.")
+                : p.frameGenerator === "fsr"
+                  ? info.fsrOk
+                    ? tr("AMD FSR makes one frame to each of the game's (2x).")
+                    : tr("AMD FSR's files are not installed yet: use the button below.")
+                  : null;
+          return (
+            <div className="space-y-2 rounded-xl bg-white/[0.04] px-3 py-2 text-[12.5px] text-soft">
+              {note && <div>{note}</div>}
+              {asked > most && (
+                <div className="text-amber-200">{tr("{0} makes at most {1}x: larp uses {1}x.", GENERATORS.find(([v]) => v === p.frameGenerator)?.[1] ?? p.frameGenerator, most)}</div>
+              )}
+              {p.upscaler === "dittosr" && !info.dittoOk && <div className="text-amber-200">{tr("The DittoSR upscaler needs DittoSR's files: use the button below.")}</div>}
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="min-w-0 flex-1 text-white/50">
+                  {missing
+                    ? tr("Frame generator files: AMD FSR {0}, DittoSR {1}. MVFG and DLSS need none.", info.fsrOk ? tr("installed") : tr("missing"), info.dittoOk ? tr("installed") : tr("missing"))
+                    : tr("Frame generator files installed: AMD FSR and DittoSR. MVFG and DLSS need none.")}
+                </span>
+                {isTauri && (
+                  <Button size="sm" variant={missing ? "primary" : "ghost"} disabled={!!job?.running || !!info.fsrJob?.running} onClick={() => void useAstra.getState().installFgFiles()}>
+                    {job?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
+                    {job?.running
+                      ? tr("Downloading") + (job.total > 0 ? ` ${Math.floor((job.received * 100) / job.total)}%` : "…")
+                      : job?.failed
+                        ? tr("Try again")
+                        : missing
+                          ? tr("Install frame generator files")
+                          : tr("Reinstall frame generator files")}
+                  </Button>
+                )}
+                {job && (job.running || job.failed) && <span className={cn("basis-full text-[12px]", job.failed ? "text-red-300" : "text-white/50")}>{job.message}</span>}
+              </div>
+              {ditto && (
+                <>
+                  <div className={row}>
+                    {label("DittoSR sharpness", "dittosr.ini")}
+                    {select("dittoSharpness", DITTO_SHARPNESS)}
+                  </div>
+                  <div className={row}>
+                    {label("DittoSR frame weight", "dittosr.ini")}
+                    {select("dittoFrameWeight", DITTO_FRAME_WEIGHT)}
+                  </div>
+                </>
+              )}
+            </div>
+          );
+        })()}
         {info.dlssFgCard === false && (
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white/[0.04] px-3 py-2 text-[12.5px] text-soft">
             <span className="min-w-0 flex-1">
@@ -675,7 +784,12 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
         </div>
         <p className="text-[12px] text-muted">
           {p.frameGeneration !== "off"
-            ? tr("You see about {0} fps: the game's {1} times {2}.", p.frameRate * Number.parseInt(p.frameGeneration, 10), p.frameRate, p.frameGeneration)
+            ? tr(
+                "You see about {0} fps: the game's {1} times {2}.",
+                p.frameRate * Math.min(Number.parseInt(p.frameGeneration, 10), GENERATOR_MOST[p.frameGenerator] ?? 4),
+                p.frameRate,
+                `${Math.min(Number.parseInt(p.frameGeneration, 10), GENERATOR_MOST[p.frameGenerator] ?? 4)}x`,
+              )
             : tr("Frame generation is off: you see the game's own frames, up to {0} fps.", p.frameRate)}
         </p>
       </section>

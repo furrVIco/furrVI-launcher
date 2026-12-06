@@ -36,10 +36,14 @@ pub struct Prefs {
     pub frame_gen: bool,
     /// LARP_FRAME_GENERATION: off, 2x, 3x or 4x (empty: `frame_gen`'s 2x / off)
     pub frame_generation: String,
-    /// LARP_FRAME_GENERATOR: dlss or fsr
+    /// LARP_FRAME_GENERATOR: dlss, fsr, mvfg (larp's own, any card, up to 4x) or ditto (DittoSR's, 2x)
     pub frame_generator: String,
-    /// LARP_UPSCALER: dlss, fsr or off
+    /// LARP_UPSCALER: dlss, fsr, dittosr or off
     pub upscaler: String,
+    /// DittoSR's `sharpness` in `bin\dittosr\dittosr.ini`, 0 to 1 (empty: 0.6)
+    pub ditto_sharpness: String,
+    /// DittoSR's `frame_weight`, 0.25 to 4 (empty: 2.0): lower steadier, higher crisper in motion
+    pub ditto_frame_weight: String,
     /// LARP_REFLEX: off, on or boost
     pub reflex: String,
     /// LARP_CONTROLS: mnk, pad or auto
@@ -77,6 +81,8 @@ impl Default for Prefs {
             frame_generation: "2x".into(),
             frame_generator: "dlss".into(),
             upscaler: "dlss".into(),
+            ditto_sharpness: String::new(),
+            ditto_frame_weight: String::new(),
             reflex: "on".into(),
             controls: "mnk".into(),
             sharpening: String::new(),
@@ -116,6 +122,10 @@ pub struct Info {
     pub dlss_fg_card: Option<bool>,
     /// the FSR runtime's download (by itself on such cards, or from the button)
     pub fsr_job: Option<crate::darner::MaxJob>,
+    /// DittoSR's DLL in `bin\dittosr` beside larp.exe: the `dittosr` upscaler and the `ditto` frame generator
+    pub ditto_ok: bool,
+    /// the frame generator files' download (FSR runtime and DittoSR, from the button)
+    pub ditto_job: Option<crate::darner::MaxJob>,
 }
 
 /// `<builds folder>\astra`, else `%LOCALAPPDATA%\FurrVI\astra`.
@@ -133,6 +143,14 @@ fn fsr_dir(exe: &Path) -> Option<PathBuf> {
     let here = exe.parent()?;
     // (a larp release's bin\fsr when this is FurrVI's build of it in bin\furrvi-menu)
     [here.join("fsr"), here.parent().map(|d| d.join("fsr")).unwrap_or_default()].into_iter().find(|d| d.join("amd_fidelityfx_loader_dx12.dll").is_file())
+}
+
+/// DittoSR beside larp.exe (`bin\dittosr`, from the frame generator files' download): its `amd_fidelityfx_dx12.dll`.
+fn ditto_dir(exe: &Path) -> Option<PathBuf> {
+    let here = exe.parent()?;
+    [here.join("dittosr"), here.parent().map(|d| d.join("dittosr")).unwrap_or_default()]
+        .into_iter()
+        .find(|d| d.join("amd_fidelityfx_dx12.dll").is_file())
 }
 
 fn astra_version(dir: &Path) -> Option<String> {
@@ -216,6 +234,8 @@ fn info(state: &AppState) -> Info {
         agility_ok: agility_ok(&r.exe),
         fsr_ok: fsr_dir(&r.exe).is_some(),
         fsr_job: FSR_JOB.lock().unwrap().clone(),
+        ditto_ok: ditto_dir(&r.exe).is_some(),
+        ditto_job: DITTO_JOB.lock().unwrap().clone(),
         dlss_fg_card: state.hw.lock().unwrap().as_ref().map(|h| crate::hardware::rules::capabilities(h, &cfg.hardware_overrides).smooth_motion),
         dlss_dir: dlss_dir(&cfg, &r.gta_root, &r.exe).map(|d| d.display().to_string()),
         exe: r.exe.display().to_string(),
@@ -281,12 +301,21 @@ fn start_fsr(state: &AppState) -> Result<(), String> {
 }
 
 fn install_fsr(exe: &Path) -> Result<String, String> {
+    install_runtime(exe, FSR_URL, "fsr", "amd_fidelityfx_loader_dx12.dll", &|f| set_fsr_job(f))?;
+    Ok("FSR frame generation installed: ASTRA uses it when frame generation is on.".into())
+}
+
+/// Downloads `url` (a flat zip) and puts it in `bin\<folder>` beside larp.exe in one move, once `must_have` is in it.
+fn install_runtime(exe: &Path, url: &str, folder: &str, must_have: &str, job: &dyn Fn(&dyn Fn(&mut crate::darner::MaxJob))) -> Result<(), String> {
     use std::io::{Read, Write};
     let bin = exe.parent().ok_or("larp.exe has no folder.")?;
-    let resp = crate::tierbuild::agent()?.get(FSR_URL).timeout(std::time::Duration::from_secs(1800)).call().map_err(|e| format!("Download failed: {e}"))?;
+    let resp = crate::tierbuild::agent()?.get(url).timeout(std::time::Duration::from_secs(1800)).call().map_err(|e| format!("Download failed: {e}"))?;
     let size: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
-    set_fsr_job(|j| j.total = size);
-    let zip = bin.join(".fsr-download.zip");
+    job(&|j| {
+        j.total = size;
+        j.received = 0;
+    });
+    let zip = bin.join(format!(".{folder}-download.zip"));
     let mut reader = resp.into_reader();
     let mut out = std::fs::File::create(&zip).map_err(|e| format!("Cannot write {}: {e}", zip.display()))?;
     let (mut buf, mut got) = (vec![0u8; 1 << 20], 0u64);
@@ -297,7 +326,7 @@ fn install_fsr(exe: &Path) -> Result<String, String> {
         }
         out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
         got += n as u64;
-        set_fsr_job(|j| j.received = got);
+        job(&|j| j.received = got);
     }
     drop(out);
     if size > 0 && got != size {
@@ -305,7 +334,7 @@ fn install_fsr(exe: &Path) -> Result<String, String> {
         return Err(format!("The download stopped early ({got} of {size} bytes)."));
     }
     // unpacked beside, then put in place in one move: larp never sees half a folder
-    let staging = bin.join(".fsr.new");
+    let staging = bin.join(format!(".{folder}.new"));
     let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
     let mut tar = Command::new(crate::tierbuild::tar_exe());
@@ -318,14 +347,103 @@ fn install_fsr(exe: &Path) -> Result<String, String> {
     let o = tar.output().map_err(|e| format!("Could not start tar: {e}"));
     let _ = std::fs::remove_file(&zip);
     let o = o?;
-    if !o.status.success() || !staging.join("amd_fidelityfx_loader_dx12.dll").is_file() {
+    if !o.status.success() || !staging.join(must_have).is_file() {
         let _ = std::fs::remove_dir_all(&staging);
-        return Err(format!("Unpacking the FSR runtime failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
+        return Err(format!("Unpacking {folder} failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
     }
-    let dir = bin.join("fsr");
+    let dir = bin.join(folder);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::rename(&staging, &dir).map_err(|e| format!("Cannot place {}: {e}", dir.display()))?;
-    Ok("FSR frame generation installed: ASTRA uses it when frame generation is on.".into())
+    Ok(())
+}
+
+// ---- DittoSR (MIT, github.com/Vancete/DittoSR): the `dittosr` upscaler and the `ditto` frame generator ----------
+
+/// DittoSR 0.7.0's DX12 provider (`amd_fidelityfx_dx12.dll`), its dittosr.ini, LICENSE, THIRD-PARTY-NOTICES.md and
+/// licenses\, flat, on a prerelease of furrVI-astra of its own (never the latest ASTRA build). Goes into `bin\dittosr`.
+const DITTO_URL: &str = "https://github.com/furrVIco/furrVI-astra/releases/download/dittosr-0.7.0/furrVI-astra-dittosr-0.7.0.zip";
+static DITTO_JOB: std::sync::Mutex<Option<crate::darner::MaxJob>> = std::sync::Mutex::new(None);
+
+fn set_ditto_job(f: &dyn Fn(&mut crate::darner::MaxJob)) {
+    let mut g = DITTO_JOB.lock().unwrap();
+    f(g.get_or_insert_with(Default::default));
+}
+
+/// Every frame generator's files, from the button in ASTRA's options: AMD's FSR runtime (if missing) and DittoSR.
+/// MVFG is larp's own and needs none. Info.dittoJob shows how it goes.
+#[tauri::command]
+pub fn astra_install_fg_files(state: State<AppState>) -> Result<(), String> {
+    if DITTO_JOB.lock().unwrap().as_ref().is_some_and(|j| j.running) || FSR_JOB.lock().unwrap().as_ref().is_some_and(|j| j.running) {
+        return Ok(());
+    }
+    let exe = {
+        let cfg = state.cfg.lock().unwrap().clone();
+        resolved(&load(&state.config_dir), &cfg).exe
+    };
+    if !exe.is_file() {
+        return Err("ASTRA is not installed yet.".into());
+    }
+    if crate::processes::list_game_processes().iter().any(|p| p.name.eq_ignore_ascii_case("larp.exe")) {
+        return Err("Close ASTRA first.".into());
+    }
+    *DITTO_JOB.lock().unwrap() = Some(crate::darner::MaxJob { running: true, message: "Downloading frame generator files…".into(), ..Default::default() });
+    std::thread::spawn(move || {
+        let r = (|| -> Result<String, String> {
+            let mut done = Vec::new();
+            if fsr_dir(&exe).is_none() {
+                set_ditto_job(&|j| j.message = "Downloading AMD FSR…".into());
+                install_runtime(&exe, FSR_URL, "fsr", "amd_fidelityfx_loader_dx12.dll", &set_ditto_job)?;
+                done.push("AMD FSR");
+            }
+            set_ditto_job(&|j| j.message = "Downloading DittoSR…".into());
+            install_runtime(&exe, DITTO_URL, "dittosr", "amd_fidelityfx_dx12.dll", &set_ditto_job)?;
+            done.push("DittoSR");
+            Ok(format!("{} installed. MVFG needs no files. Pick a frame generator and start ASTRA.", done.join(" and ")))
+        })();
+        set_ditto_job(&|j| {
+            j.running = false;
+            match &r {
+                Ok(m) => j.message = m.clone(),
+                Err(e) => {
+                    j.failed = true;
+                    j.message = e.clone();
+                }
+            }
+        });
+    });
+    Ok(())
+}
+
+/// A number from the form within `lo..=hi`, else `default`, as DittoSR's ini writes it.
+fn ini_number(v: &str, lo: f64, hi: f64, default: &str) -> String {
+    match v.trim().parse::<f64>() {
+        Ok(x) if (lo..=hi).contains(&x) => format!("{x}"),
+        _ => default.to_string(),
+    }
+}
+
+/// DittoSR's settings for larp, written at each start: its frame generation on (`frame_gen=1`: larp's `ditto`
+/// generator), its own menu and keys off (F9 and F10 are larp's), the form's sharpness and frame weight.
+fn write_ditto_ini(dir: &Path, p: &Prefs) -> std::io::Result<()> {
+    let ini = format!(
+        "; DittoSR settings for ASTRA: the FurrVI launcher writes this file at each start (change them in ASTRA's Options).\r\n\
+         [dittosr]\r\n\
+         version=0.7.0\r\n\
+         enabled=1\r\n\
+         sharpness={}\r\n\
+         frame_weight={}\r\n\
+         frame_gen=1\r\n\
+         menu_key=0\r\n\
+         reload_key=0\r\n\
+         toggle_key=0\r\n\
+         \r\n\
+         [debug]\r\n\
+         enabled=0\r\n\
+         indicator=0\r\n",
+        ini_number(&p.ditto_sharpness, 0.0, 1.0, "0.6"),
+        ini_number(&p.ditto_frame_weight, 0.25, 4.0, "2.0"),
+    );
+    std::fs::write(dir.join("dittosr.ini"), ini)
 }
 
 /// The FSR runtime's download, from the button in ASTRA's options.
@@ -352,8 +470,11 @@ pub fn astra_save(state: State<AppState>, prefs: Prefs) -> Result<Info, String> 
     }
     pick(&mut p.frame_generation, &["off", "2x", "3x", "4x"], "2x");
     p.frame_gen = p.frame_generation != "off";
-    pick(&mut p.frame_generator, &["dlss", "fsr"], "dlss");
-    pick(&mut p.upscaler, &["dlss", "fsr", "off"], "dlss");
+    pick(&mut p.frame_generator, &["dlss", "fsr", "mvfg", "ditto"], "dlss");
+    pick(&mut p.upscaler, &["dlss", "fsr", "dittosr", "off"], "dlss");
+    p.ditto_sharpness = if p.ditto_sharpness.trim().is_empty() { String::new() } else { ini_number(&p.ditto_sharpness, 0.0, 1.0, "0.6") };
+    p.ditto_frame_weight =
+        if p.ditto_frame_weight.trim().is_empty() { String::new() } else { ini_number(&p.ditto_frame_weight, 0.25, 4.0, "2.0") };
     pick(&mut p.reflex, &["off", "on", "boost"], "on");
     pick(&mut p.controls, &["mnk", "pad", "auto"], "mnk");
     if !p.sharpening.trim().is_empty() && p.sharpening.trim().parse::<f64>().map_or(true, |s| !(0.0..=1.0).contains(&s)) {
@@ -746,6 +867,13 @@ fn command(state: &AppState, precompile: bool, menu: Option<&Menu>, build: Optio
     if let Some(fsr) = fsr_dir(&r.exe) {
         cmd.env("LARP_FSR_PATH", fsr);
     }
+    // DittoSR (the `dittosr` upscaler, the `ditto` frame generator): its folder, and its ini as the form says
+    if let Some(ditto) = ditto_dir(&r.exe) {
+        if let Err(e) = write_ditto_ini(&ditto, &p) {
+            eprintln!("FurrVI: dittosr.ini not written: {e}");
+        }
+        cmd.env("LARP_DITTOSR_PATH", ditto);
+    }
     let fg = if p.frame_generation.trim().is_empty() { if p.frame_gen { "2x" } else { "off" } } else { p.frame_generation.trim() };
     let or = |v: &str, d: &'static str| if v.trim().is_empty() { d.to_string() } else { v.trim().to_string() };
     if !p.sharpening.trim().is_empty() {
@@ -1098,7 +1226,7 @@ async fn prepare_menu(cfg: &crate::config::AppConfig, game: &Path) -> Result<Men
 
 #[cfg(test)]
 mod untested_tests {
-    use super::parse_untested;
+    use super::*;
 
     #[test]
     fn reads_larps_untested_section() {
@@ -1129,5 +1257,25 @@ mod untested_tests {
         let out = std::fs::read_to_string(&path).unwrap();
         let _ = std::fs::remove_file(&path);
         assert!(out.contains("motion_blur = off\n") && out.contains("frame_rate = default\n"));
+    }
+
+    /// The release's DittoSR zip installs into bin\dittosr beside a larp.exe, and its ini gets the form's values
+    /// (downloads from GitHub: `cargo test ditto -- --ignored`).
+    #[test]
+    #[ignore]
+    fn ditto_files_install() {
+        let bin = std::env::temp_dir().join(format!("furrvi-ditto-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&bin);
+        std::fs::create_dir_all(&bin).unwrap();
+        let exe = bin.join("larp.exe");
+        std::fs::write(&exe, b"").unwrap();
+        install_runtime(&exe, DITTO_URL, "dittosr", "amd_fidelityfx_dx12.dll", &|_| {}).unwrap();
+        let dir = ditto_dir(&exe).expect("bin/dittosr with the DLL");
+        assert!(dir.join("LICENSE").is_file());
+        let p = Prefs { ditto_sharpness: "0.8".into(), ditto_frame_weight: "9".into(), ..Default::default() };
+        write_ditto_ini(&dir, &p).unwrap();
+        let ini = std::fs::read_to_string(dir.join("dittosr.ini")).unwrap();
+        let _ = std::fs::remove_dir_all(&bin);
+        assert!(ini.contains("sharpness=0.8\r\n") && ini.contains("frame_weight=2.0\r\n") && ini.contains("frame_gen=1\r\n"), "{ini}");
     }
 }
