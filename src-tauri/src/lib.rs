@@ -119,6 +119,7 @@ pub fn run() {
             commands::tier_builds,
             commands::tier_build_check,
             commands::tier_build_install,
+            commands::tier_builds_auto,
             commands::tier_build_delete,
             commands::tier_build_locate,
             commands::preset_read,

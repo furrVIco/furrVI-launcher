@@ -92,6 +92,8 @@ export const api = {
   tierBuilds: () => call<TierBuildStatus[]>("tier_builds"),
   tierBuildCheck: (tier: Tier) => call<TierRelease>("tier_build_check", { tier }),
   tierBuildInstall: (tier: Tier) => call<TierBuildStatus>("tier_build_install", { tier }),
+  /** players: MID / HIGH downloaded or updated by themselves (the tiers it started) */
+  tierBuildsAuto: () => call<Tier[]>("tier_builds_auto"),
   tierBuildDelete: (tier: Tier, confirmed: boolean) => call<TierBuildStatus>("tier_build_delete", { tier, confirmed }),
   tierBuildLocate: (tier: Tier, path: string) => call<TierBuildStatus>("tier_build_locate", { tier, path }),
   presetRead: (path: string) => call<string>("preset_read", { path }),

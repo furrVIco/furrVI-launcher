@@ -280,6 +280,24 @@ fn plan_for(state: &AppState, tier: Tier) -> LaunchPlan {
         Some(dir) => crate::tierbuild::plan(tier, &input, &dir),
         None => launcher::build_plan(tier, &input),
     };
+    // A player's PC without this build: one plain reason (download it, or the card can't run HIGH), not the
+    // developer's script and tool paths the original scripts check
+    let player = layout.dev_sync_script().is_none() && crate::tierbuild::downloaded(&cfg, tier).is_none();
+    if player && matches!(tier, Tier::Mid | Tier::High) && !crate::tierbuild::status(&cfg, &layout, tier, None).installed {
+        let keep: Vec<_> = plan.checks.drain(..).filter(|c| matches!(c.id.as_str(), "single-instance" | "launcher-idle" | "package" | "rtx")).collect();
+        let high_ok = tier != Tier::High || rules::capabilities(&hw, &cfg.hardware_overrides).high_allowed;
+        let job = state.tier_jobs.lock().unwrap().get(&tier).map(|j| j.lock().unwrap().clone());
+        let name = crate::tierbuild::tier_name(tier).to_uppercase();
+        let detail = match &job {
+            Some(j) if !matches!(j.step, crate::tierbuild::JobStep::Done | crate::tierbuild::JobStep::Failed) => format!("Downloading {name}… {}", j.message),
+            Some(j) if j.step == crate::tierbuild::JobStep::Failed => format!("The {name} download failed: {}. Press Download in Settings → Game builds to try again.", j.message),
+            _ if !high_ok => "HIGH needs an NVIDIA RTX card, so it isn't downloaded on this PC. Play MID or ASTRA instead.".to_string(),
+            _ => format!("{name} isn't downloaded yet. It downloads by itself; or press Download in Settings → Game builds."),
+        };
+        plan.checks = keep;
+        plan.checks.push(launcher::check("build-installed", &format!("{name} build"), false, true, detail));
+        plan = launcher::finish(plan);
+    }
     with_advanced(&mut plan, &effective_advanced(&cfg, tier), &state.config_dir, tier);
     with_linux(&mut plan);
     plan
@@ -2205,6 +2223,39 @@ pub fn tier_build_install(state: State<AppState>, tier: Tier) -> Result<crate::t
     let job = crate::tierbuild::start_install(&cfg, tier)?;
     state.tier_jobs.lock().unwrap().insert(tier, job);
     Ok(tier_status(&state, tier))
+}
+
+/// Players' MID and HIGH builds keep themselves current: a missing build is downloaded and an older one updated
+/// to the latest release (HIGH only on a card that can run it), with no button to press. Never on the developer's
+/// PC (FurrVI-dev beside FurrVI), whose builds are its own, nor while a game runs. The tiers it started.
+#[tauri::command]
+pub async fn tier_builds_auto(state: State<'_, AppState>) -> Result<Vec<Tier>, String> {
+    let cfg = state.cfg.lock().unwrap().clone();
+    let layout = layout_from(&cfg);
+    if layout.dev_sync_script().is_some() || !processes::list_game_processes().is_empty() {
+        return Ok(vec![]);
+    }
+    let high_ok = rules::capabilities(&state.hardware(), &cfg.hardware_overrides).high_allowed;
+    let mut started = Vec::new();
+    for tier in [Tier::Mid, Tier::High] {
+        if tier == Tier::High && !high_ok {
+            continue;
+        }
+        let s = tier_status(&state, tier);
+        let busy = s.job.as_ref().is_some_and(|j| !matches!(j.step, crate::tierbuild::JobStep::Done | crate::tierbuild::JobStep::Failed));
+        // the original scripts on this PC, or a download already going: left alone
+        if s.source == "local" || busy {
+            continue;
+        }
+        let Ok(Ok(latest)) = tauri::async_runtime::spawn_blocking(move || crate::tierbuild::latest_release(tier)).await else { continue };
+        if s.installed && s.version.as_deref() == Some(latest.tag.as_str()) {
+            continue;
+        }
+        if tier_build_install(state.clone(), tier).is_ok() {
+            started.push(tier);
+        }
+    }
+    Ok(started)
 }
 
 /// Deletes a downloaded build (confirmed in the UI first).

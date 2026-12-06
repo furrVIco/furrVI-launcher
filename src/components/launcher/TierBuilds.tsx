@@ -443,11 +443,32 @@ export function BuildUpdatePrompt() {
   const [, bump] = useState(0);
 
   useEffect(() => {
-    const first = setTimeout(() => void useTierBuilds.getState().check(), 6000);
-    const every = setInterval(() => void useTierBuilds.getState().check(), CHECK_EVERY_MS);
+    // players' MID / HIGH download or update by themselves (the backend skips the developer's PC and, for HIGH,
+    // cards that can't run it); followed here until done, which toasts and refreshes what PLAY will do
+    let follow: ReturnType<typeof setTimeout> | null = null;
+    const watch = async () => {
+      await useTierBuilds.getState().refresh();
+      const busy = Object.values(useTierBuilds.getState().builds).some((b) => b && jobActive(b));
+      if (busy) follow = setTimeout(() => void watch(), 1500);
+    };
+    const auto = async () => {
+      try {
+        const started = await api.tierBuildsAuto();
+        if (started.length > 0) await watch();
+      } catch {
+        /* offline or no builds folder: the next check tries again */
+      }
+    };
+    const run = () => {
+      void useTierBuilds.getState().check();
+      void auto();
+    };
+    const first = setTimeout(run, 6000);
+    const every = setInterval(run, CHECK_EVERY_MS);
     return () => {
       clearTimeout(first);
       clearInterval(every);
+      if (follow) clearTimeout(follow);
     };
   }, []);
 
