@@ -384,6 +384,17 @@ pub struct Untested {
     pub when: String,
     /// FurrVI's pick for it ([`PICKS`]), if any
     pub pick: Option<String>,
+    /// the F10 page (and file section) it is on: "picture" or "untested"
+    pub section: String,
+}
+
+/// `[picture]` settings the launcher sets itself (LARP_* from the form above, which win over the file): not listed.
+const LAUNCHER_SETS: &[&str] =
+    &["resolution", "frame_rate", "upscaler", "upscaler_mode", "upscaler_sharpening", "frame_generation", "frame_generator", "reflex"];
+
+/// The file section a line opens, if it is one of the two F10 pages the launcher lists.
+fn page_of(section: &str) -> Option<&'static str> {
+    ["picture", "untested"].into_iter().find(|p| section.trim().eq_ignore_ascii_case(&format!("[{p}]")))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -410,13 +421,13 @@ fn is_section(line: &str) -> bool {
 }
 
 fn parse_untested(text: &str) -> Vec<Untested> {
-    let (mut inside, mut notes, mut items) = (false, Vec::<String>::new(), Vec::new());
+    let (mut page, mut notes, mut items) = (None, Vec::<String>::new(), Vec::new());
     for line in text.lines() {
         let t = line.trim();
         if is_section(t) {
-            inside = t.eq_ignore_ascii_case("[untested]");
+            page = page_of(t);
             notes.clear();
-        } else if !inside {
+        } else if page.is_none() {
         } else if let Some(n) = t.strip_prefix(';') {
             notes.push(n.trim().to_string());
         } else if let Some((k, v)) = t.split_once('=') {
@@ -433,7 +444,10 @@ fn parse_untested(text: &str) -> Vec<Untested> {
                 }
             }
             let pick = PICKS.iter().find(|(p, _)| *p == k.trim()).map(|(_, v)| v.to_string());
-            items.push(Untested { key: k.trim().to_string(), label, desc, values, value: v.trim().to_string(), when, pick });
+            let section = page.unwrap_or_default().to_string();
+            if !(section == "picture" && LAUNCHER_SETS.contains(&k.trim())) {
+                items.push(Untested { key: k.trim().to_string(), label, desc, values, value: v.trim().to_string(), when, pick, section });
+            }
             notes.clear();
         } else if t.is_empty() {
             notes.clear();
@@ -498,7 +512,7 @@ fn apply_picks(state: &AppState) {
     let _ = store(&state.config_dir, &p);
 }
 
-/// Writes `values` over the `[untested]` section's settings of that name, each only to one its comment lists.
+/// Writes `values` over the `[picture]` / `[untested]` settings of that name, each only to one its comment lists.
 fn write_untested(path: &Path, values: &std::collections::HashMap<String, String>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
     let known = parse_untested(&text);
@@ -508,7 +522,7 @@ fn write_untested(path: &Path, values: &std::collections::HashMap<String, String
     for line in text.lines() {
         let t = line.trim();
         if is_section(t) {
-            inside = t.eq_ignore_ascii_case("[untested]");
+            inside = page_of(t).is_some();
         } else if inside && !t.starts_with(';') {
             if let Some((k, _)) = t.split_once('=') {
                 let k = k.trim();
@@ -1010,5 +1024,23 @@ mod untested_tests {
         assert_eq!(items[0].value, "0.75");
         assert_eq!(items[1].label, "Ray-traced sun shadows");
         assert_eq!(items[1].values.last().unwrap(), "ultra");
+        assert_eq!(items[1].section, "untested");
+    }
+
+    #[test]
+    fn lists_the_picture_page_but_not_what_the_launcher_sets() {
+        let ini = "[picture]\n\n; Frame-rate cap. Frames a second.\n; Values: default, 30, 60. Takes effect at once.\nframe_rate = default\n\n; Motion blur. Blur of moving things.\n; Values: default, off, on. Takes effect at once.\nmotion_blur = default\n\n[untested]\n\n; Object detail distance. Distance scale.\n; Values: default, 0.5, 0.75. Takes effect at once.\nlod_scale = default\n";
+        let items = parse_untested(ini);
+        let keys: Vec<_> = items.iter().map(|i| (i.key.as_str(), i.section.as_str())).collect();
+        assert_eq!(keys, [("motion_blur", "picture"), ("lod_scale", "untested")]);
+        let path = std::env::temp_dir().join(format!("furrvi-astra-ini-{}.ini", std::process::id()));
+        std::fs::write(&path, ini).unwrap();
+        let set = |k: &str, v: &str| super::write_untested(&path, &[(k.to_string(), v.to_string())].into_iter().collect());
+        set("motion_blur", "off").unwrap();
+        set("frame_rate", "30").unwrap(); // the launcher's own: left as it is
+        assert!(set("motion_blur", "max").is_err());
+        let out = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(out.contains("motion_blur = off\n") && out.contains("frame_rate = default\n"));
     }
 }

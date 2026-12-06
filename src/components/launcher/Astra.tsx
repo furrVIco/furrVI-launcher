@@ -511,7 +511,13 @@ interface UntestedItem {
   when: string;
   /** FurrVI's pick, set for every player once (only over the game's default) */
   pick?: string | null;
+  /** larp's F10 page it is on */
+  section: "picture" | "untested";
 }
+const UT_PAGES = [
+  ["picture", "Picture (F10)", "Settings whose effect larp read in the game's code (the ones this form sets above are left out)."],
+  ["untested", "Untested (F10)", "The game's own settings whose effect on PC isn't known."],
+] as const;
 interface UntestedList {
   path: string | null;
   items: UntestedItem[];
@@ -687,7 +693,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
       </section>
       <section className="space-y-2">
         <div className="flex items-center justify-between gap-3">
-          <h3 className="label-micro text-white/60">{tr("Untested game settings")}</h3>
+          <h3 className="label-micro text-white/60">{tr("Game settings (larp's F10)")}</h3>
           {ut && ut.items.length > 0 && (
             <Button size="sm" variant="ghost" onClick={() => setUtOpen((o) => !o)}>
               {utOpen ? tr("Hide") : tr("Show {0}", ut.items.length)}
@@ -696,11 +702,21 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
         </div>
         <p className="text-[12px] text-muted">
           {ut?.path
-            ? tr("The game's own settings that larp's F10 → Untested lists; their effect on PC isn't known. Saved into larp's settings.ini, used from the next start (same as F10). {0} changed from default.", ut.items.filter((i) => (utEdits[i.key] ?? i.value) !== "default").length)
+            ? tr("The settings of larp's F10 menu: its Picture and Untested pages. Saved into larp's settings.ini, used from the next start (same as F10). {0} changed from default.", ut.items.filter((i) => (utEdits[i.key] ?? i.value) !== "default").length)
             : tr("Start ASTRA once: larp writes its settings.ini, and these show here.")}
         </p>
         {utOpen &&
-          ut?.items.map((i) => {
+          UT_PAGES.flatMap(([page, title, about]) => {
+            const items = ut?.items.filter((i) => (i.section ?? "untested") === page) ?? [];
+            if (!items.length) return [];
+            return [
+              <div key={`h-${page}`} className="pt-2">
+                <h4 className="text-[12px] font-medium text-white/70">
+                  {tr(title)} <span className="text-white/35">· {items.length}</span>
+                </h4>
+                <p className="text-[11px] text-muted">{tr(about)}</p>
+              </div>,
+              ...items.map((i) => {
             const v = utEdits[i.key] ?? i.value;
             const opts = i.values.includes(v) ? i.values : [v, ...i.values];
             return (
@@ -728,6 +744,8 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
                 </select>
               </div>
             );
+              }),
+            ];
           })}
       </section>
       <section className="space-y-2">
