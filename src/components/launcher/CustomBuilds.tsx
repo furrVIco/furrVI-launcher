@@ -313,7 +313,7 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
               {shown.larp
                 ? shown.trainerLoader
                   ? tr("larp: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) and the FurrVI menu, from this folder's larp.exe. Cards without DLSS use FSR.")
-                  : tr("larp: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) from this folder's larp.exe. Cards without DLSS use FSR. This larp has no FurrVI menu loader, so the game starts without the F4 menu.")
+                  : tr("larp: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) from this folder's larp.exe. Cards without DLSS use FSR. This larp.exe can't load the FurrVI menu, so with the Mod menu on, FurrVI plays it through its own build of the same larp release with the menu added (downloaded once into bin\furrvi-menu); with it off, through this larp.exe.")
                 : tr("Plays with the MID recipe: the FurrVI trainer is staged into the package (unless the Mod menu switch is off), its first launch starts from MID's save, and it uses MID's resolution, FSR and console settings, the FPS counter, and the build's own settings from its gear. It runs as furrvi-custom.exe so FurrVI can close it.")}
             </p>
             {shown.logTail.length > 0 && (

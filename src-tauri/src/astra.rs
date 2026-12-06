@@ -127,8 +127,9 @@ pub fn astra_dir(cfg: &crate::config::AppConfig) -> Option<PathBuf> {
 
 /// AMD's FidelityFX runtime ASTRA's release carries beside larp.exe (`binsr`).
 fn fsr_dir(exe: &Path) -> Option<PathBuf> {
-    let d = exe.parent()?.join("fsr");
-    d.join("amd_fidelityfx_loader_dx12.dll").is_file().then_some(d)
+    let here = exe.parent()?;
+    // (a larp release's bin\fsr when this is FurrVI's build of it in bin\furrvi-menu)
+    [here.join("fsr"), here.parent().map(|d| d.join("fsr")).unwrap_or_default()].into_iter().find(|d| d.join("amd_fidelityfx_loader_dx12.dll").is_file())
 }
 
 fn astra_version(dir: &Path) -> Option<String> {
@@ -188,6 +189,7 @@ fn dlss_dir(cfg: &crate::config::AppConfig, gta: &Path, exe: &Path) -> Option<Pa
     // the release's own (bin\streamline beside larp.exe) first
     // (bin\dlss in larp's own releases)
     let mut dirs: Vec<PathBuf> = exe.parent().map(|d| [d.join("streamline"), d.join("dlss")]).into_iter().flatten().collect();
+    dirs.extend(exe.parent().and_then(Path::parent).map(|d| d.join("dlss")));
     dirs.extend(crate::tierbuild::downloaded(cfg, crate::config::Tier::High).into_iter().map(|d| d.join(r"bin\streamline")));
     dirs.push(gta.join(r"FurrVI\release\out\furrVI-high\bin\streamline"));
     dirs.into_iter().find(|d| d.join("nvngx_dlss.dll").is_file())
@@ -572,6 +574,82 @@ fn not_dlss(v: &str) -> String {
 pub struct LarpBuild {
     pub exe: PathBuf,
     pub root: PathBuf,
+    /// a ready-to-run larp release (its `Larp` folder): its larp.exe may be larp's own, without FurrVI's menu loader
+    pub release: bool,
+}
+
+/// FurrVI's build of larp's own release, the same source with only FurrVI's menu patch added (`LARP_BUILD_OF`,
+/// `VICTORY_LOAD_DLLS` in apps\larp\src\run.rs): larp's releases can't run the FurrVI menu, so with the Mod menu
+/// on, an imported release plays through this one (its larp.exe, replacement shaders and D3D12 runtime), installed
+/// once into the release's `bin\furrvi-menu`. NVIDIA and AMD builds, as larp ships them.
+const LARP_MENU_VERSION: &str = "1.1.6";
+
+fn larp_menu_url(amd: bool) -> String {
+    let v = LARP_MENU_VERSION;
+    let kind = if amd { "amd" } else { "nvidia" };
+    format!("https://github.com/furrVIco/furrVI-astra/releases/download/larp-menu-{v}/furrVI-larp-menu-{v}-{kind}.zip")
+}
+
+fn has_menu_loader(exe: &Path) -> bool {
+    crate::launcher::facts::file_contains(exe, &["VICTORY_LOAD_DLLS"]).is_ok_and(|v| v.first() == Some(&true))
+}
+
+/// The menu-capable larp.exe for a release whose own can't load the menu: `<release>\bin\furrvi-menu\larp.exe`,
+/// downloaded the first time (and again when its version or the card's kind changed).
+fn larp_menu_exe(release_root: &Path, amd: bool) -> Result<PathBuf, String> {
+    let bin = release_root.join("bin");
+    let dir = bin.join("furrvi-menu");
+    let exe = dir.join("larp.exe");
+    let stamp = format!("{LARP_MENU_VERSION}-{}", if amd { "amd" } else { "nvidia" });
+    if exe.is_file() && has_menu_loader(&exe) && std::fs::read_to_string(dir.join("furrvi-menu.txt")).is_ok_and(|s| s.trim() == stamp) {
+        return Ok(exe);
+    }
+    let url = larp_menu_url(amd);
+    let resp = crate::tierbuild::agent()?.get(&url).timeout(std::time::Duration::from_secs(1800)).call().map_err(|e| format!("download failed: {e}"))?;
+    let zip = bin.join(".furrvi-menu.zip");
+    let mut out = std::fs::File::create(&zip).map_err(|e| format!("cannot write {}: {e}", zip.display()))?;
+    std::io::copy(&mut resp.into_reader(), &mut out).map_err(|e| format!("download interrupted: {e}"))?;
+    drop(out);
+    let staging = bin.join(".furrvi-menu.new");
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let mut tar = Command::new(crate::tierbuild::tar_exe());
+    tar.arg("-xf").arg(&zip).arg("-C").arg(&staging).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        tar.creation_flags(0x0800_0000);
+    }
+    let o = tar.output().map_err(|e| format!("could not start tar: {e}"));
+    let _ = std::fs::remove_file(&zip);
+    let o = o?;
+    if !o.status.success() || !has_menu_loader(&staging.join("larp.exe")) {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("unpacking failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    let _ = std::fs::write(staging.join("furrvi-menu.txt"), &stamp);
+    // the release's own runtime DLLs beside its larp.exe (msvcp140, vcruntime140…), beside this one too
+    for e in std::fs::read_dir(&bin).into_iter().flatten().flatten() {
+        let p = e.path();
+        if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("dll")) && !staging.join(e.file_name()).exists() {
+            let _ = std::fs::copy(&p, staging.join(e.file_name()));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::rename(&staging, &dir).map_err(|e| format!("cannot place {}: {e}", dir.display()))?;
+    Ok(exe)
+}
+
+/// ASTRA's game, else (for an imported larp release) the game folder its `configure.cmd` wrote in `game-dir.txt`.
+fn game_for(game: PathBuf, build: Option<&LarpBuild>) -> PathBuf {
+    if game.is_file() {
+        return game;
+    }
+    build
+        .and_then(|b| std::fs::read_to_string(b.root.join("game-dir.txt")).ok())
+        .map(|t| PathBuf::from(t.trim().trim_matches('"')).join("game_scarlett_master.exe"))
+        .filter(|g| g.is_file())
+        .unwrap_or(game)
 }
 
 fn command(state: &AppState, precompile: bool, menu: Option<&Menu>, build: Option<&LarpBuild>) -> Result<(Command, PathBuf, PathBuf), String> {
@@ -582,13 +660,8 @@ fn command(state: &AppState, precompile: bool, menu: Option<&Menu>, build: Optio
     if let Some(b) = build {
         r.exe = b.exe.clone();
         r.root = b.root.clone();
-        // a larp release's own game folder (configure.cmd writes it) when ASTRA's game isn't on this PC
-        if !r.game.is_file() {
-            if let Some(g) = std::fs::read_to_string(b.root.join("game-dir.txt")).ok().map(|t| PathBuf::from(t.trim().trim_matches('"')).join("game_scarlett_master.exe")).filter(|g| g.is_file()) {
-                r.game = g;
-            }
-        }
     }
+    r.game = game_for(r.game, build);
     if !r.exe.is_file() {
         return Err(format!("larp.exe not found: {}. Build larp in GTA\\larp, or set it in the ASTRA card's ⋯ → Locate.", r.exe.display()));
     }
@@ -723,9 +796,20 @@ pub async fn launch(state: &AppState, build: Option<&LarpBuild>) -> Result<Strin
     }
     let cfg = state.cfg.lock().unwrap().clone();
     // a larp without FurrVI's trainer loader (upstream larp's releases) plays the plain game: no menu-patched title
-    let loads_menu = build.map_or(true, |b| crate::launcher::facts::file_contains(&b.exe, &["VICTORY_LOAD_DLLS"]).is_ok_and(|v| v.first() == Some(&true)));
+    let mut swapped = None;
+    if let Some(b) = build.filter(|b| cfg.trainer.enabled && b.release && !has_menu_loader(&b.exe)) {
+        let amd = state.hardware().gpu.as_ref().is_some_and(|g| g.vendor == crate::hardware::GpuVendor::Amd);
+        let root = b.root.clone();
+        match tauri::async_runtime::spawn_blocking(move || larp_menu_exe(&root, amd)).await.map_err(|e| e.to_string()).and_then(|r| r) {
+            Ok(exe) => swapped = Some(LarpBuild { exe, root: b.root.clone(), release: true }),
+            // offline or not published: the plain game rather than no game
+            Err(e) => eprintln!("FurrVI: larp's menu build not available ({e}); starting without the menu"),
+        }
+    }
+    let build = swapped.as_ref().or(build);
+    let loads_menu = build.map_or(true, |b| has_menu_loader(&b.exe));
     let menu = if cfg.trainer.enabled && loads_menu {
-        let game = resolved(&load(&state.config_dir), &cfg).game;
+        let game = game_for(resolved(&load(&state.config_dir), &cfg).game, build);
         Some(prepare_menu(&cfg, &game).await?)
     } else {
         None

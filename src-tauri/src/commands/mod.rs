@@ -1924,7 +1924,8 @@ pub async fn custom_launch(state: State<'_, AppState>, id: String) -> Result<Str
         // a release keeps using its own cache, data and logs (its shaders stay compiled); a source build plays
         // from the folder beside it (larp refuses those inside its source tree)
         let root = if crate::custom::larp_release(Path::new(&b.dir)).is_some() { PathBuf::from(&b.dir) } else { crate::custom::work_dir(&b) };
-        let larp = crate::astra::LarpBuild { exe, root };
+        let release = crate::custom::larp_release(Path::new(&b.dir)).is_some();
+        let larp = crate::astra::LarpBuild { exe, root, release };
         return crate::astra::launch(state.inner(), Some(&larp)).await;
     }
     let cfg = state.cfg.lock().unwrap().clone();
