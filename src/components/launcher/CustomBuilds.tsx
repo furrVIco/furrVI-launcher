@@ -230,7 +230,7 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
                       {tr(STATE_LABEL[b.state])}
                     </span>
                     {b.state === "installing" && b.step && <span className="truncate text-muted">· {tr(b.step === "tools" ? "installing build tools" : b.step)}</span>}
-                    {b.state === "ready" && b.trainerLoader === false && <span className="truncate text-warn"><span title={tr("The F4 menu works, but FurrVI's ScriptHook plugin (trainer.asi) can't load in this build, so menu features that call the game's script functions are off. Build again adds the loader.")}>{tr("· ScriptHook off: Build again")}</span></span>}
+                    {b.state === "ready" && b.trainerLoader === false && !b.larp && <span className="truncate text-warn"><span title={tr("The F4 menu works, but FurrVI's ScriptHook plugin (trainer.asi) can't load in this build, so menu features that call the game's script functions are off. Build again adds the loader.")}>{tr("· ScriptHook off: Build again")}</span></span>}
                   </div>
                 </button>
                 )}
@@ -297,7 +297,7 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
         {shown && (
           <div className="space-y-3 text-sm">
             <div className="text-soft">{tr(shown.message)}</div>
-            {shown.trainerLoader === false && (
+            {shown.trainerLoader === false && !shown.larp && (
               <div className="flex gap-2 rounded-2xl border border-warn/25 bg-warn/[0.07] p-3 text-xs text-soft">
                 <AlertTriangle className="h-4 w-4 shrink-0 text-warn" />{tr("This build reads neither VICTORY_LOAD_DLLS nor VICTORY_SHVI_CORE, so ScriptHookVI and the FurrVI trainer will not load in it. The game itself still runs.")}</div>
             )}
@@ -309,7 +309,13 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
               <span className="text-muted">{tr("Save data")}</span>
               <span className="selectable break-all font-mono text-soft">{tr(shown.dataDir)}</span>
             </div>
-            <p className="text-xs text-muted">{tr("Plays with the MID recipe: the FurrVI trainer is staged into the package (unless the Mod menu switch is off), its first launch starts from MID's save, and it uses MID's resolution, FSR and console settings, the FPS counter, and the build's own settings from its gear. It runs as furrvi-custom.exe so FurrVI can close it.")}</p>
+            <p className="text-xs text-muted">
+              {shown.larp
+                ? shown.trainerLoader
+                  ? tr("larp: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) and the FurrVI menu, from this folder's larp.exe. Cards without DLSS use FSR.")
+                  : tr("larp: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) from this folder's larp.exe. Cards without DLSS use FSR. This larp has no FurrVI menu loader, so the game starts without the F4 menu.")
+                : tr("Plays with the MID recipe: the FurrVI trainer is staged into the package (unless the Mod menu switch is off), its first launch starts from MID's save, and it uses MID's resolution, FSR and console settings, the FPS counter, and the build's own settings from its gear. It runs as furrvi-custom.exe so FurrVI can close it.")}
+            </p>
             {shown.logTail.length > 0 && (
               <pre className="selectable max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-2xl bg-black/40 p-3 font-mono text-[11px] text-soft ring-1 ring-white/[0.06]">{shown.logTail.join("\n")}</pre>
             )}

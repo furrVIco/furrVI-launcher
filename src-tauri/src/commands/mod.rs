@@ -55,7 +55,7 @@ impl AppState {
         layout_from(&cfg)
     }
 
-    fn hardware(&self) -> HardwareReport {
+    pub(crate) fn hardware(&self) -> HardwareReport {
         let mut hw = self.hw.lock().unwrap();
         hw.get_or_insert_with(hardware::detect).clone()
     }

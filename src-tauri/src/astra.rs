@@ -516,6 +516,14 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 /// folder; the originals are not touched.
 static SHADER_HEAP_SET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// An upscaler / frame generator choice on a card without DLSS: FSR in place of DLSS (or nothing chosen).
+fn not_dlss(v: &str) -> String {
+    match v.trim() {
+        "" | "dlss" => "fsr".to_string(),
+        other => other.to_string(),
+    }
+}
+
 /// A larp built from source as a custom build: its larp.exe, and the folder for its cache, data and logs.
 pub struct LarpBuild {
     pub exe: PathBuf,
@@ -530,14 +538,22 @@ fn command(state: &AppState, precompile: bool, menu: Option<&Menu>, build: Optio
     if let Some(b) = build {
         r.exe = b.exe.clone();
         r.root = b.root.clone();
+        // a larp release's own game folder (configure.cmd writes it) when ASTRA's game isn't on this PC
+        if !r.game.is_file() {
+            if let Some(g) = std::fs::read_to_string(b.root.join("game-dir.txt")).ok().map(|t| PathBuf::from(t.trim().trim_matches('"')).join("game_scarlett_master.exe")).filter(|g| g.is_file()) {
+                r.game = g;
+            }
+        }
     }
     if !r.exe.is_file() {
         return Err(format!("larp.exe not found: {}. Build larp in GTA\\larp, or set it in the ASTRA card's ⋯ → Locate.", r.exe.display()));
     }
+    // DLSS, Reflex and the shader heap are NVIDIA's: other cards get FSR (upscaling and frame generation)
+    let nvidia = state.hardware().gpu.as_ref().map_or(true, |g| g.vendor == crate::hardware::GpuVendor::Nvidia);
     // NVIDIA's shader heap: at the driver's default 512 MiB the GPU is lost after a while (0x887A0005, "device
     // removed"). larp's own `nv-profile --mb 2048` sets it for larp.exe (the launcher runs as administrator, which it
     // needs); once a session, and a failure (no NVIDIA card) leaves things as they were.
-    if !SHADER_HEAP_SET.swap(true, std::sync::atomic::Ordering::SeqCst) {
+    if nvidia && !SHADER_HEAP_SET.swap(true, std::sync::atomic::Ordering::SeqCst) {
         let mut nv = Command::new(&r.exe);
         nv.args(["nv-profile", "--mb", "2048"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         #[cfg(windows)]
@@ -612,12 +628,12 @@ fn command(state: &AppState, precompile: bool, menu: Option<&Menu>, build: Optio
     let controls = if menu.is_some() && p.controls.trim() == "pad" { "auto".to_string() } else { or(&p.controls, "mnk") };
     cmd.env("LARP_CONTROLS", controls)
         .env("LARP_RESOLUTION", p.resolution.trim())
-        .env("LARP_UPSCALER", or(&p.upscaler, "dlss"))
+        .env("LARP_UPSCALER", if nvidia { or(&p.upscaler, "dlss") } else { not_dlss(&p.upscaler) })
         .env("LARP_UPSCALER_SCALE", p.upscaler_scale.trim())
         .env("LARP_FRAME_RATE", p.frame_rate.to_string())
         .env("LARP_FRAME_GENERATION", fg)
-        .env("LARP_FRAME_GENERATOR", or(&p.frame_generator, "dlss"))
-        .env("LARP_REFLEX", or(&p.reflex, "on"))
+        .env("LARP_FRAME_GENERATOR", if nvidia { or(&p.frame_generator, "dlss") } else { not_dlss(&p.frame_generator) })
+        .env("LARP_REFLEX", if nvidia { or(&p.reflex, "on") } else { "off".to_string() })
         .env("LARP_NO_MODS", "1")
         .env("LARP_RT", if p.rt { "1" } else { "0" })
         // plain log lines (no colour codes) for the log file and the pre-compile's progress
@@ -662,7 +678,9 @@ pub async fn launch(state: &AppState, build: Option<&LarpBuild>) -> Result<Strin
         return Err("Shaders are being pre-compiled. Play after that (or stop it in Tools).".into());
     }
     let cfg = state.cfg.lock().unwrap().clone();
-    let menu = if cfg.trainer.enabled {
+    // a larp without FurrVI's trainer loader (upstream larp's releases) plays the plain game: no menu-patched title
+    let loads_menu = build.map_or(true, |b| crate::launcher::facts::file_contains(&b.exe, &["VICTORY_LOAD_DLLS"]).is_ok_and(|v| v.first() == Some(&true)));
+    let menu = if cfg.trainer.enabled && loads_menu {
         let game = resolved(&load(&state.config_dir), &cfg).game;
         Some(prepare_menu(&cfg, &game).await?)
     } else {

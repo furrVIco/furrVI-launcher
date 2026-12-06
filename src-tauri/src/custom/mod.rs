@@ -223,6 +223,8 @@ pub struct CustomStatus {
     pub needs_tools: bool,
     /// A folder on this PC imported as it is (not cloned by FurrVI): deleting never touches its files.
     pub imported: bool,
+    /// larp (a release or its source): plays with ASTRA's settings, not the MID recipe
+    pub larp: bool,
 }
 
 /// Imported from a folder on this PC: its "url" is that folder.
@@ -411,11 +413,12 @@ pub fn status(b: &CustomBuild, job: Option<&Job>) -> CustomStatus {
         message,
         exe: exe.map(|e| e.display().to_string()),
         trainer_loader,
-        data_dir: data_dir(b).display().to_string(),
+        data_dir: if larp_release(dir).is_some() { dir.join("data") } else { data_dir(b) }.display().to_string(),
         log_tail: log.as_deref().map(|l| tail(Path::new(l), 12)).unwrap_or_default(),
         log,
         needs_tools: job.as_ref().map(|j| j.step == Step::Failed && j.needs_tools).unwrap_or(false),
         imported: is_imported(b),
+        larp: is_larp(dir),
     }
 }
 

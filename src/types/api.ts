@@ -569,6 +569,8 @@ export interface CustomStatus {
   message: string;
   exe: string | null;
   trainerLoader: boolean | null;
+  /** larp (a release or its source): plays with ASTRA's settings */
+  larp?: boolean;
   dataDir: string;
   log: string | null;
   logTail: string[];
