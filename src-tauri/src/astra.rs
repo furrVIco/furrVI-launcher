@@ -61,6 +61,8 @@ pub struct Prefs {
     pub extra_env: String,
     /// The version of FurrVI's untested-setting picks ([`PICKS`]) already put into larp's settings.ini
     pub untested_picks: u32,
+    /// Pre-compile by itself, in the background, when the ASTRA build changes ([`spawn_auto_precompile`])
+    pub auto_precompile: bool,
 }
 
 impl Default for Prefs {
@@ -85,6 +87,7 @@ impl Default for Prefs {
             frame_rate: 60,
             extra_env: String::new(),
             untested_picks: 0,
+            auto_precompile: true,
         }
     }
 }
@@ -795,6 +798,88 @@ pub fn precompile_command(state: &AppState) -> Result<(Command, PathBuf, PathBuf
     command(state, true, None, None)
 }
 
+// ---- pre-compile by itself when the ASTRA build changes ---------------------------------------------------------
+
+/// The pre-compile this launcher started by itself, while it runs: Play stops it rather than refusing.
+static AUTO_JOB: std::sync::Mutex<Option<crate::shaders::Job>> = std::sync::Mutex::new(None);
+/// The builds (larp.exe path, size, modified) it was started for in this launcher's life: once each, so one that
+/// fails or that the player stops isn't started again and again.
+static AUTO_TRIED: std::sync::Mutex<Vec<(String, u64, u64)>> = std::sync::Mutex::new(Vec::new());
+
+fn stamp_of(exe: &Path) -> Option<(String, u64, u64)> {
+    let m = std::fs::metadata(exe).ok()?;
+    let modified = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    Some((exe.display().to_string(), m.len(), modified))
+}
+
+/// Checks every 15 s: when ASTRA's larp.exe isn't the one its pipelines were last pre-compiled for (a new release,
+/// an update, another build picked), the game isn't running and nothing else is starting or compiling, it starts
+/// the same pre-compile as Tools → Pre-compile, in the background (larp keeps its window off the screen then).
+/// The next Play then finds the pipelines on disk instead of making them at the start screen.
+pub fn spawn_auto_precompile(app: tauri::AppHandle) {
+    use tauri::Manager;
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(15));
+        let state = app.state::<AppState>();
+        if let Some(why) = auto_precompile(&state) {
+            eprintln!("FurrVI: ASTRA pre-compile started by itself: {why}");
+        }
+    });
+}
+
+fn auto_precompile(state: &AppState) -> Option<String> {
+    let p = load(&state.config_dir);
+    if !p.auto_precompile || !crate::processes::list_game_processes().is_empty() {
+        return None;
+    }
+    if state.launch.lock().unwrap().as_ref().is_some_and(|l| l.is_running())
+        || state.shader_jobs.lock().unwrap().values().any(|j| j.lock().unwrap().step == crate::shaders::Step::Running)
+    {
+        return None;
+    }
+    let cfg = state.cfg.lock().unwrap().clone();
+    let r = resolved(&p, &cfg);
+    if !r.exe.is_file() || !r.game.is_file() || !agility_ok(&r.exe) {
+        return None;
+    }
+    if crate::shaders::read_marker(&state.config_dir, SHADER_KEY).is_some_and(|m| crate::shaders::is_current(&m, &r.exe)) {
+        return None;
+    }
+    let stamp = stamp_of(&r.exe)?;
+    {
+        let mut tried = AUTO_TRIED.lock().unwrap();
+        if tried.contains(&stamp) {
+            return None;
+        }
+        tried.push(stamp);
+    }
+    let (cmd, log, exe) = precompile_command(state).ok()?;
+    let job = crate::shaders::start_larp(cmd, SHADER_KEY, &state.config_dir, log, exe).ok()?;
+    job.lock().unwrap().message = "Warming pipelines for the new ASTRA build in the background (started by itself)…".into();
+    state.shader_jobs.lock().unwrap().insert(SHADER_KEY.into(), job.clone());
+    *AUTO_JOB.lock().unwrap() = Some(job);
+    Some(r.exe.display().to_string())
+}
+
+/// Play while a pre-compile the launcher started by itself runs: stops it (what it wrote stays in the cache) and
+/// waits for its larp to end. False when the running pre-compile was started by the player (Tools).
+fn stop_auto_precompile(state: &AppState) -> bool {
+    let Some(job) = AUTO_JOB.lock().unwrap().clone() else { return false };
+    let running = |j: &crate::shaders::Job| j.lock().unwrap().step == crate::shaders::Step::Running;
+    let is_it = state.shader_jobs.lock().unwrap().get(SHADER_KEY).is_some_and(|j| std::sync::Arc::ptr_eq(j, &job));
+    if !is_it || !running(&job) {
+        return false;
+    }
+    crate::shaders::stop(&job);
+    for _ in 0..50 {
+        if crate::processes::list_game_processes().is_empty() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    true
+}
+
 #[tauri::command]
 pub async fn astra_launch(state: State<'_, AppState>) -> Result<String, String> {
     launch(state.inner(), None).await
@@ -802,6 +887,8 @@ pub async fn astra_launch(state: State<'_, AppState>) -> Result<String, String> 
 
 /// Starts ASTRA, or a larp custom build with ASTRA's settings; the log's path.
 pub async fn launch(state: &AppState, build: Option<&LarpBuild>) -> Result<String, String> {
+    // a background pre-compile the launcher started by itself gives way to Play
+    stop_auto_precompile(state);
     if let Some(p) = crate::processes::list_game_processes().first() {
         return Err(format!("{} is running (pid {}). Close the game first.", p.name, p.pid));
     }

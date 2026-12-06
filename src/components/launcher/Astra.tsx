@@ -40,6 +40,8 @@ export interface AstraPrefs {
   frameRate: number;
   /** more LARP_ settings for test runs, `LARP_NAME=value; …` */
   extraEnv?: string;
+  /** pre-compile by itself in the background when the ASTRA build changes (default on) */
+  autoPrecompile?: boolean;
 }
 
 export interface AstraInfo {
@@ -747,6 +749,18 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
               }),
             ];
           })}
+      </section>
+      <section className="space-y-2">
+        <h3 className="label-micro text-white/60">{tr("Shaders")}</h3>
+        <div className="flex items-center justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
+          <div>
+            <div className="font-semibold text-strong">{tr("Pre-compile new builds by itself")}</div>
+            <div className="mt-0.5 text-[12.5px] text-soft">
+              {tr("When the ASTRA build changes (an update, another larp.exe), the launcher warms its pipelines in the background, with the game's window kept off screen, so Play doesn't wait at the start screen. Play stops it if you start sooner.")}
+            </div>
+          </div>
+          <Switch checked={p.autoPrecompile !== false} onChange={(v) => set("autoPrecompile", v)} label="Pre-compile new builds by itself" />
+        </div>
       </section>
       <section className="space-y-2">
         <h3 className="label-micro text-white/60">{tr("Test settings")}</h3>

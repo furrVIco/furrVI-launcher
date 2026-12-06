@@ -45,6 +45,8 @@ pub fn run() {
             // while a MID or HIGH window is in front
             keybinds::update(&app.state::<commands::AppState>().cfg.lock().unwrap().keybinds);
             keybinds::spawn();
+            // ASTRA: pre-compile a changed build in the background, so its first start doesn't wait at the menu
+            astra::spawn_auto_precompile(app.handle().clone());
             // Discord Rich Presence for as long as the launcher is open (Settings → General switches it off)
             let presence_handle = app.handle().clone();
             presence::spawn(move || {
