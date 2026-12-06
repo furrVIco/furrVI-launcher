@@ -90,10 +90,10 @@ export function ShaderPrecompile() {
             else if (isRunning) status = job!.shaders > 0 ? tr("{0} shaders so far…", job!.shaders.toLocaleString()) + (pct !== null ? ` ${pct} %` : "") : tr("Starting…");
             else if (!t.supported) status = tr(t.reason ?? "Not available.");
             else if (job && job.step !== "done") status = tr(job.message);
-            else if (t.last && t.current && t.key === "astra") status = tr("Up to date · {0} pipelines warmed last run · {1}", (t.last.pipelines ?? 0).toLocaleString(), when(t.last.at));
+            else if (t.last && t.current && (t.key === "astra" || t.key === "potato")) status = tr("Up to date · {0} pipelines warmed last run · {1}", (t.last.pipelines ?? 0).toLocaleString(), when(t.last.at));
             else if (t.last && t.current) status = t.last.pipelines ? tr("Up to date · {0} shaders, {1} pipelines warmed last run · {2}", t.last.shaders.toLocaleString(), t.last.pipelines.toLocaleString(), when(t.last.at)) : tr("Up to date · {0} shaders · {1}", t.last.shaders.toLocaleString(), when(t.last.at));
             else if (t.last) status = tr("The build changed since the last pre-compile ({0}). Pre-compile again.", when(t.last.at));
-            else if (t.key === "astra") status = tr("Not pre-compiled yet. Opens the game, makes every pipeline your earlier runs met, then closes it.");
+            else if (t.key === "astra" || t.key === "potato") status = tr("Not pre-compiled yet. Opens the game, makes every pipeline your earlier runs met, then closes it.");
             else status = tr("Not pre-compiled yet.");
             return (
               <li key={t.key} className="px-4 py-3">

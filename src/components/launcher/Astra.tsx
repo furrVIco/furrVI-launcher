@@ -48,9 +48,34 @@ export interface AstraPrefs {
   extraEnv?: string;
   /** pre-compile by itself in the background when the ASTRA build changes (default on) */
   autoPrecompile?: boolean;
+  /** LARP_TEXTURE_DETAIL: "" (larp's F10 value), full, 1 level down, 2 levels down */
+  textureDetail?: string;
+  /** limit frame-time spikes: larp's pipeline wait budget (8 ms) and quad variants without waiting */
+  limitSpikes?: boolean;
 }
 
+/** The larp cards: ASTRA and POTATO (the same code, each with its own build, folder and settings). */
+export type Edition = "astra" | "potato";
+export const EDITIONS: Record<Edition, { label: string; repo: string; sub: string; desc: string; hue: string }> = {
+  astra: {
+    label: "ASTRA",
+    repo: "furrVIco/furrVI-astra",
+    sub: "larp · DLSS + frame gen",
+    desc: "The larp build: copy-queue heap feed, ray tracing on.",
+    hue: "hue-rotate(260deg)",
+  },
+  potato: {
+    label: "POTATO",
+    repo: "furrVIco/furrvi-potato",
+    sub: "larp · RTX 30 tuned",
+    desc: "Ray tracing kept, tuned for real fps and steady frame times on RTX 30 cards.",
+    hue: "hue-rotate(35deg) saturate(1.2)",
+  },
+};
+
 export interface AstraInfo {
+  /** "astra" or "potato" */
+  edition?: Edition;
   prefs: AstraPrefs;
   exe: string;
   gameExe: string;
@@ -121,12 +146,12 @@ interface AstraStore {
   installFgFiles: () => Promise<void>;
 }
 
-export const useAstra = create<AstraStore>((set, get) => ({
+const makeStore = (edition: Edition) => create<AstraStore>((set, get) => ({
   info: null,
   refresh: async () => {
     if (!isTauri) return set({ info: EMPTY });
     try {
-      set({ info: await invoke<AstraInfo>("astra_get") });
+      set({ info: await invoke<AstraInfo>("astra_get", { edition }) });
     } catch {
       set({ info: EMPTY });
     }
@@ -137,26 +162,28 @@ export const useAstra = create<AstraStore>((set, get) => ({
       return true;
     }
     try {
-      set({ info: await invoke<AstraInfo>("astra_save", { prefs }) });
+      set({ info: await invoke<AstraInfo>("astra_save", { prefs, edition }) });
+      // choosing one larp card lets the other go (the launcher saved that too)
+      if (prefs.selected) void stores[edition === "astra" ? "potato" : "astra"].getState().refresh();
       return true;
     } catch (e) {
-      useApp.getState().toast({ kind: "error", title: tr("ASTRA settings not saved"), body: errText(e) });
+      useApp.getState().toast({ kind: "error", title: tr("{0} settings not saved", EDITIONS[edition].label), body: errText(e) });
       return false;
     }
   },
   install: async () => {
     const toast = useApp.getState().toast;
     try {
-      if (isTauri) await invoke("astra_install");
+      if (isTauri) await invoke("astra_install", { edition });
     } catch (e) {
-      toast({ kind: "error", title: tr("ASTRA download failed"), body: errText(e) });
+      toast({ kind: "error", title: tr("{0} download failed", EDITIONS[edition].label), body: errText(e) });
       return;
     }
     for (;;) {
       await get().refresh();
       const j = get().info?.astraJob;
       if (!j?.running) {
-        if (j) toast({ kind: j.failed ? "error" : "ok", title: tr("ASTRA"), body: j.message });
+        if (j) toast({ kind: j.failed ? "error" : "ok", title: EDITIONS[edition].label, body: j.message });
         return;
       }
       await new Promise((r) => setTimeout(r, 1000));
@@ -165,7 +192,7 @@ export const useAstra = create<AstraStore>((set, get) => ({
   installFsr: async () => {
     const toast = useApp.getState().toast;
     try {
-      if (isTauri) await invoke("astra_install_fsr");
+      if (isTauri) await invoke("astra_install_fsr", { edition });
     } catch (e) {
       toast({ kind: "error", title: tr("FSR download failed"), body: errText(e) });
       return;
@@ -183,7 +210,7 @@ export const useAstra = create<AstraStore>((set, get) => ({
   installFgFiles: async () => {
     const toast = useApp.getState().toast;
     try {
-      if (isTauri) await invoke("astra_install_fg_files");
+      if (isTauri) await invoke("astra_install_fg_files", { edition });
     } catch (e) {
       toast({ kind: "error", title: tr("Frame generator files not downloaded"), body: errText(e) });
       return;
@@ -205,9 +232,16 @@ export const useAstra = create<AstraStore>((set, get) => ({
   },
 }));
 
-export function useAstraInfo() {
-  const info = useAstra((s) => s.info);
-  const refresh = useAstra((s) => s.refresh);
+const stores = { astra: makeStore("astra"), potato: makeStore("potato") };
+export const useAstra = stores.astra;
+export const usePotato = stores.potato;
+/** The store of a larp card. */
+export const storeOf = (edition: Edition) => stores[edition];
+
+export function useAstraInfo(edition: Edition = "astra") {
+  const useStore = stores[edition];
+  const info = useStore((s) => s.info);
+  const refresh = useStore((s) => s.refresh);
   useEffect(() => {
     if (!info) void refresh();
   }, [info, refresh]);
@@ -234,10 +268,11 @@ const pill =
 const disc = "flex size-[var(--fv-play-disc,36px)] shrink-0 items-center justify-center rounded-full";
 const discIcon = "size-[var(--fv-play-icon,16px)]";
 
-/** PLAY for ASTRA (Home shows the shared PlayButton's Close while any game runs). */
-export function AstraPlayButton({ className }: { className?: string }) {
-  const info = useAstraInfo();
-  const install = useAstra((s) => s.install);
+/** PLAY for ASTRA or POTATO (Home shows the shared PlayButton's Close while any game runs). */
+export function AstraPlayButton({ className, edition = "astra" }: { className?: string; edition?: Edition }) {
+  const info = useAstraInfo(edition);
+  const install = stores[edition]((s) => s.install);
+  const meta = EDITIONS[edition];
   const toast = useApp((s) => s.toast);
   const refresh = useApp((s) => s.refreshRuntime);
   const minimize = useApp((s) => s.config?.app.minimize);
@@ -245,10 +280,10 @@ export function AstraPlayButton({ className }: { className?: string }) {
   const play = async () => {
     setBusy(true);
     try {
-      const log = isTauri ? await invoke<string>("astra_launch") : "";
+      const log = isTauri ? await invoke<string>("astra_launch", { edition }) : "";
       toast({
         kind: "info",
-        title: tr("ASTRA is starting"),
+        title: tr("{0} is starting", meta.label),
         body: tr("larp's output goes to {0}. The first start of a session holds at the menu while its pipelines are made.", log),
       });
       if (minimize === "minimize-on-launch") {
@@ -271,7 +306,7 @@ export function AstraPlayButton({ className }: { className?: string }) {
       <button
         onClick={() => void install()}
         disabled={!!job?.running}
-        title={tr("Downloads ASTRA from github.com/furrVIco/furrVI-astra")}
+        title={tr("Downloads {0} from github.com/{1}", meta.label, meta.repo)}
         className={cn(pill, "bg-white text-ink hover:bg-white/90 disabled:cursor-wait disabled:opacity-90", className)}
       >
         <span className={cn(disc, "bg-ink text-white")}>
@@ -291,11 +326,12 @@ export function AstraPlayButton({ className }: { className?: string }) {
   );
 }
 
-/** The ASTRA photo card (same look as the others). */
-export function AstraCard({ selected, onSelect }: { selected: boolean; onSelect: () => void }) {
+/** The ASTRA (or POTATO) photo card (same look as the others). */
+export function AstraCard({ selected, onSelect, edition = "astra" }: { selected: boolean; onSelect: () => void; edition?: Edition }) {
   const theme = useApp((s) => s.config?.app.theme);
   const themed = !!theme && theme !== "night";
-  const info = useAstraInfo();
+  const info = useAstraInfo(edition);
+  const meta = EDITIONS[edition];
   const [failed, setFailed] = useState(false);
   const notSet = !!info && !info.exeOk;
   return (
@@ -316,7 +352,7 @@ export function AstraCard({ selected, onSelect }: { selected: boolean; onSelect:
             alt=""
             draggable={false}
             onError={() => setFailed(true)}
-            style={{ filter: (themed ? "var(--art-filter) brightness(1.4) saturate(1.1) " : "") + "hue-rotate(260deg)" }}
+            style={{ filter: (themed ? "var(--art-filter) brightness(1.4) saturate(1.1) " : "") + meta.hue }}
             className={cn("theme-art absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]", notSet && "opacity-70")}
           />
         ) : (
@@ -335,13 +371,13 @@ export function AstraCard({ selected, onSelect }: { selected: boolean; onSelect:
         )}
         <span className="absolute inset-x-0 bottom-0 flex flex-col p-[var(--fv-card-pad)]">
           <span className="flex items-baseline gap-[0.6em]">
-            <span className="font-display text-[length:var(--fv-name)] font-semibold leading-none tracking-[-0.02em] text-white">ASTRA</span>
-            <span className="label-micro truncate text-[length:var(--fv-label)] text-white/65">{tr("larp · DLSS + frame gen")}</span>
+            <span className="font-display text-[length:var(--fv-name)] font-semibold leading-none tracking-[-0.02em] text-white">{meta.label}</span>
+            <span className="label-micro truncate text-[length:var(--fv-label)] text-white/65">{tr(meta.sub)}</span>
           </span>
-          <span className="mt-[0.5em] line-clamp-2 text-[length:var(--fv-desc)] leading-snug text-white/70">{tr("The larp build: copy-queue heap feed, ray tracing on.")}</span>
+          <span className="mt-[0.5em] line-clamp-2 text-[length:var(--fv-desc)] leading-snug text-white/70">{tr(meta.desc)}</span>
         </span>
       </button>
-      <AstraMenu className="absolute right-[0.7em] top-[0.7em] z-10" />
+      <AstraMenu className="absolute right-[0.7em] top-[0.7em] z-10" edition={edition} />
     </div>
   );
 }
@@ -353,23 +389,24 @@ async function pickExe(title: string, defaultPath?: string): Promise<string | nu
   return typeof r === "string" ? r : null;
 }
 
-function AstraMenu({ className }: { className?: string }) {
-  const info = useAstraInfo();
-  const save = useAstra((s) => s.save);
+function AstraMenu({ className, edition }: { className?: string; edition: Edition }) {
+  const info = useAstraInfo(edition);
+  const save = stores[edition]((s) => s.save);
+  const meta = EDITIONS[edition];
   const [open, setOpen] = useState(false);
   // the latest furrVI-astra release, asked when the menu opens: "Update ASTRA" only when the installed one is behind it
   const [latest, setLatest] = useState<string | null>(null);
   useEffect(() => {
     if (!open || !isTauri) return;
     let live = true;
-    invoke<string | null>("astra_latest").then(
+    invoke<string | null>("astra_latest", { edition }).then(
       (t) => live && setLatest(t ?? null),
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [open]);
+  }, [open, edition]);
   const behind = !!(info?.astraVersion && latest && newer(latest, info.astraVersion));
   const [options, setOptions] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -394,7 +431,7 @@ function AstraMenu({ className }: { className?: string }) {
     <div ref={ref} className={cn("relative", className)}>
       <button
         type="button"
-        aria-label={tr("{0} build options", "ASTRA")}
+        aria-label={tr("{0} build options", meta.label)}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={(e) => {
@@ -439,11 +476,11 @@ function AstraMenu({ className }: { className?: string }) {
             type="button"
             className={item}
             disabled={!info}
-            title={tr("ASTRA's options from a file (larp.exe, the game and the cache folder stay this PC's)")}
+            title={tr("{0}'s options from a file (larp.exe, the game and the cache folder stay this PC's)", meta.label)}
             onClick={act(async () => {
               const m = await readAstraSettings();
               if (m && info && (await save({ ...info.prefs, ...m, frameGen: String(m.frameGeneration ?? info.prefs.frameGeneration) !== "off" } as AstraPrefs)))
-                useApp.getState().toast({ kind: "ok", title: tr("{0} settings imported", "ASTRA"), body: tr("Used from the next start and pre-compile.") });
+                useApp.getState().toast({ kind: "ok", title: tr("{0} settings imported", meta.label), body: tr("Used from the next start and pre-compile.") });
             })}
           >
             <FileDown className="size-4 text-white/60" />
@@ -454,7 +491,7 @@ function AstraMenu({ className }: { className?: string }) {
             type="button"
             className={item}
             disabled={!info}
-            title={tr("Saves ASTRA's options to a file you can share (no paths)")}
+            title={tr("Saves {0}'s options to a file you can share (no paths)", meta.label)}
             onClick={act(() => info && void exportAstraSettings(info.prefs as unknown as Record<string, unknown>))}
           >
             <FileUp className="size-4 text-white/60" />
@@ -466,11 +503,11 @@ function AstraMenu({ className }: { className?: string }) {
               type="button"
               className={item}
               disabled={!!info?.astraJob?.running}
-              title={tr("Downloads the latest release of github.com/furrVIco/furrVI-astra")}
-              onClick={act(() => void useAstra.getState().install())}
+              title={tr("Downloads the latest release of github.com/{0}", meta.repo)}
+              onClick={act(() => void stores[edition].getState().install())}
             >
               <Download className="size-4 text-white/60" />
-              {info?.astraVersion ? tr("Update ASTRA ({0} → {1})", info.astraVersion, latest ?? "") : tr("Download ASTRA")}
+              {info?.astraVersion ? tr("Update {0} ({1} → {2})", meta.label, info.astraVersion, latest ?? "") : tr("Download {0}", meta.label)}
             </button>
           )}
           <button
@@ -479,14 +516,15 @@ function AstraMenu({ className }: { className?: string }) {
             className={item}
             disabled={!info?.exeOk}
             title={tr("larp's start warm-up on its own: every pipeline your runs listed is made and written to the cache, then the game closes")}
-            onClick={act(() => void precompileOnly("astra", "ASTRA"))}
+            onClick={act(() => void precompileOnly(edition, meta.label))}
           >
             <Cpu className="size-4 text-white/60" />
             {tr("Pre-compile shaders + pipelines")}
           </button>
         </div>
       )}
-      {options && info && <AstraOptions info={info} onClose={() => setOptions(false)} />}
+      {options && info && <AstraOptions info={info} edition={edition} onClose={() => setOptions(false)} />}
+
     </div>
   );
 }
@@ -518,7 +556,8 @@ const GENERATORS: [string, string][] = [
   ["dlss", "DLSS (RTX 40 / 50, up to 4x)"],
   ["fsr", "AMD FSR (2x)"],
   ["mvfg", "MVFG, larp's own (any card, up to 4x)"],
-  ["ditto", "DittoSR (2x)"],
+  ["ditto", "DittoSR (2x, experimental: its author has it off by default; AMD FSR's looks cleaner)"],
+
 ];
 /** How many frames each generator makes to one of the game's, at most (larp: FSR and DittoSR make one). */
 const GENERATOR_MOST: Record<string, number> = { dlss: 4, fsr: 2, mvfg: 4, ditto: 2 };
@@ -584,15 +623,26 @@ function normalized(p: AstraPrefs): AstraPrefs {
     dittoSharpness: p.dittoSharpness ?? "",
     dittoFrameWeight: p.dittoFrameWeight ?? "",
     hdr: !!p.hdr,
+    textureDetail: p.textureDetail ?? "",
+    limitSpikes: !!p.limitSpikes,
   };
 }
+
+const TEXTURE_DETAIL: [string, string][] = [
+  ["", "F10's (larp's own setting)"],
+  ["full", "Full"],
+  ["1 level down", "1 level down (about ¾ less video memory for near textures)"],
+  ["2 levels down", "2 levels down"],
+];
 
 /**
  * Every ASTRA setting the launcher passes to larp (LARP_ variables, which win over larp's settings.ini). Shown in the
  * card's ⋯ → Options dialog and on the Graphics page. `onDone` runs after a save (the dialog closes on it).
  */
 function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo; inline?: boolean; onDone?: () => void; onCancel?: () => void }) {
-  const save = useAstra((s) => s.save);
+  const edition: Edition = info.edition === "potato" ? "potato" : "astra";
+  const meta = EDITIONS[edition];
+  const save = stores[edition]((s) => s.save);
   const [p, setP] = useState<AstraPrefs>(() => normalized(info.prefs));
   const [busy, setBusy] = useState(false);
   useEffect(() => setP(normalized(info.prefs)), [info.prefs]);
@@ -602,10 +652,10 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
   const [utOpen, setUtOpen] = useState(false);
   useEffect(() => {
     if (!isTauri) return;
-    invoke<UntestedList>("astra_untested_get")
+    invoke<UntestedList>("astra_untested_get", { edition })
       .then(setUt)
       .catch(() => setUt({ path: null, items: [] }));
-  }, [info.prefs]);
+  }, [info.prefs, edition]);
   const utChanged = Object.keys(utEdits).length;
   const set = <K extends keyof AstraPrefs>(k: K, v: AstraPrefs[K]) => setP((x) => ({ ...x, [k]: v }));
   const dirty = JSON.stringify(p) !== JSON.stringify(normalized(info.prefs)) || utChanged > 0;
@@ -613,7 +663,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
     setBusy(true);
     if (utChanged) {
       try {
-        setUt(await invoke<UntestedList>("astra_untested_set", { values: utEdits }));
+        setUt(await invoke<UntestedList>("astra_untested_set", { values: utEdits, edition }));
         setUtEdits({});
       } catch (e) {
         setBusy(false);
@@ -624,7 +674,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
     const ok = await save({ ...p, frameGen: p.frameGeneration !== "off" });
     setBusy(false);
     if (ok) {
-      useApp.getState().toast({ kind: "ok", title: tr("ASTRA options saved"), body: tr("Used from the next start and pre-compile.") });
+      useApp.getState().toast({ kind: "ok", title: tr("{0} options saved", meta.label), body: tr("Used from the next start and pre-compile.") });
       onDone?.();
     }
   };
@@ -672,6 +722,10 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
           {label("Sharpening", "LARP_SHARPENING")}
           {select("sharpening", SHARPENING)}
         </div>
+        <div className={row}>
+          {label("Texture detail", "LARP_TEXTURE_DETAIL")}
+          {select("textureDetail", TEXTURE_DETAIL)}
+        </div>
         <div className="flex items-center justify-between gap-4 py-1">
           {label("HDR", "LARP_HDR")}
           <Switch checked={p.hdr} onChange={(v) => set("hdr", v)} label="HDR" />
@@ -698,8 +752,10 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
               ? tr("MVFG is larp's own frame generation from the game's motion vectors: any card, 2x to 4x, no extra files. It needs an upscaler (DLSS, FSR or DittoSR).")
               : p.frameGenerator === "ditto"
                 ? info.dittoOk
-                  ? tr("DittoSR makes one frame to each of the game's (2x). It needs an upscaler on; DittoSR's own upscaler works best with it.")
-                  : tr("DittoSR's files are not installed yet: use the button below, then start ASTRA.")
+                  ? tr(
+                      "DittoSR makes one frame to each of the game's (2x). Its frame generation is experimental: DittoSR's author turned it off by default (0.5.6) and it leaves trails behind moving things. For DittoSR's sharper upscaling with cleaner in-between frames, keep the DittoSR upscaler and pick AMD FSR here.",
+                    )
+                  : tr("DittoSR's files are not installed yet: use the button below, then start {0}.", meta.label)
                 : p.frameGenerator === "fsr"
                   ? info.fsrOk
                     ? tr("AMD FSR makes one frame to each of the game's (2x).")
@@ -719,7 +775,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
                     : tr("Frame generator files installed: AMD FSR and DittoSR. MVFG and DLSS need none.")}
                 </span>
                 {isTauri && (
-                  <Button size="sm" variant={missing ? "primary" : "ghost"} disabled={!!job?.running || !!info.fsrJob?.running} onClick={() => void useAstra.getState().installFgFiles()}>
+                  <Button size="sm" variant={missing ? "primary" : "ghost"} disabled={!!job?.running || !!info.fsrJob?.running} onClick={() => void stores[edition].getState().installFgFiles()}>
                     {job?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
                     {job?.running
                       ? tr("Downloading") + (job.total > 0 ? ` ${Math.floor((job.received * 100) / job.total)}%` : "…")
@@ -751,11 +807,11 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white/[0.04] px-3 py-2 text-[12.5px] text-soft">
             <span className="min-w-0 flex-1">
               {info.fsrOk
-                ? tr("This card has no DLSS frame generation (RTX 40 and 50 only): with frame generation on, ASTRA uses AMD FSR frame generation instead.")
+                ? tr("This card has no DLSS frame generation (RTX 40 and 50 only): with frame generation on, {0} uses AMD FSR frame generation instead.", meta.label)
                 : tr("This card has no DLSS frame generation (RTX 40 and 50 only; DLSS upscaling still works). AMD FSR frame generation works on it: the launcher downloads it by itself.")}
             </span>
             {!info.fsrOk && isTauri && (
-              <Button size="sm" variant="primary" disabled={!!info.fsrJob?.running} onClick={() => void useAstra.getState().installFsr()}>
+              <Button size="sm" variant="primary" disabled={!!info.fsrJob?.running} onClick={() => void stores[edition].getState().installFsr()}>
                 {info.fsrJob?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
                 {info.fsrJob?.running
                   ? tr("Downloading") + (info.fsrJob.total > 0 ? ` ${Math.floor((info.fsrJob.received * 100) / info.fsrJob.total)}%` : "…")
@@ -781,6 +837,17 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
         <div className={row}>
           {label("NVIDIA Reflex", "LARP_REFLEX")}
           {select("reflex", REFLEX)}
+        </div>
+        <div className="flex items-center justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
+          <div>
+            <div className="font-semibold text-strong">{tr("Limit frame-time spikes")}</div>
+            <div className="mt-0.5 text-[12.5px] text-soft">
+              {tr(
+                "A pipeline still compiling in play waits at most 8 ms a frame (its draws skipped meanwhile) instead of the game stopping 0.3 to 3 s for it. Something can pop in a frame late. (LARP_PIPELINE_WAIT_MS=8, LARP_PIPELINE_WAIT_MULTI_DROP, LARP_QUAD_NO_WAIT)",
+              )}
+            </div>
+          </div>
+          <Switch checked={!!p.limitSpikes} onChange={(v) => set("limitSpikes", v)} label="Limit frame-time spikes" />
         </div>
         <p className="text-[12px] text-muted">
           {p.frameGeneration !== "off"
@@ -811,15 +878,16 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
         <div className="flex items-center justify-between gap-3">
           <h3 className="label-micro text-white/60">{tr("Game settings (larp's F10)")}</h3>
           {ut && ut.items.length > 0 && (
-            <Button size="sm" variant="ghost" onClick={() => setUtOpen((o) => !o)}>
-              {utOpen ? tr("Hide") : tr("Show {0}", ut.items.length)}
+            <Button size="sm" variant="secondary" onClick={() => setUtOpen((o) => !o)}>
+              {utOpen ? tr("Hide settings") : tr("Show all {0} settings", ut.items.length)}
             </Button>
+
           )}
         </div>
         <p className="text-[12px] text-muted">
           {ut?.path
             ? tr("The settings of larp's F10 menu: its Picture and Untested pages. Saved into larp's settings.ini, used from the next start (same as F10). {0} changed from default.", ut.items.filter((i) => (utEdits[i.key] ?? i.value) !== "default").length)
-            : tr("Start ASTRA once: larp writes its settings.ini, and these show here.")}
+            : tr("Start {0} once: larp writes its settings.ini, and these show here.", meta.label)}
         </p>
         {utOpen &&
           UT_PAGES.flatMap(([page, title, about]) => {
@@ -870,7 +938,10 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
           <div>
             <div className="font-semibold text-strong">{tr("Pre-compile new builds by itself")}</div>
             <div className="mt-0.5 text-[12.5px] text-soft">
-              {tr("When the ASTRA build changes (an update, another larp.exe), the launcher warms its pipelines in the background, with the game's window kept off screen, so Play doesn't wait at the start screen. Play stops it if you start sooner.")}
+              {tr(
+                "When the {0} build changes (an update, another larp.exe), the launcher warms its pipelines in the background, with the game's window kept off screen, so Play doesn't wait at the start screen. Play stops it if you start sooner.",
+                meta.label,
+              )}
             </div>
           </div>
           <Switch checked={p.autoPrecompile !== false} onChange={(v) => set("autoPrecompile", v)} label="Pre-compile new builds by itself" />
@@ -941,7 +1012,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
       open
       wide
       onOpenChange={(o) => !o && onCancel?.()}
-      title={tr("ASTRA options (larp)")}
+      title={tr("{0} options (larp)", meta.label)}
       description={<span className="text-[12.5px]">{tr("Set as LARP_ variables at every start and pre-compile; they win over larp's own settings.ini.")}</span>}
       footer={buttons}
     >
@@ -950,13 +1021,14 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
   );
 }
 
-function AstraOptions({ info, onClose }: { info: AstraInfo; onClose: () => void }) {
-  return <AstraSettingsForm info={info} onDone={onClose} onCancel={onClose} />;
+function AstraOptions({ info, edition, onClose }: { info: AstraInfo; edition: Edition; onClose: () => void }) {
+  return <AstraSettingsForm info={{ ...info, edition }} onDone={onClose} onCancel={onClose} />;
 }
 
-/** ASTRA's settings on the Graphics page (the same as its card's ⋯ → Options). */
-export function AstraGraphicsPanel() {
-  const info = useAstraInfo();
+/** ASTRA's (or POTATO's) settings on the Graphics page (the same as its card's ⋯ → Options). */
+export function AstraGraphicsPanel({ edition = "astra" }: { edition?: Edition }) {
+  const info = useAstraInfo(edition);
+
   if (!info) return <p className="text-sm text-muted">{tr("Loading…")}</p>;
   return <AstraSettingsForm info={info} inline />;
 }

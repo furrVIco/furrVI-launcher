@@ -689,7 +689,11 @@ fn resolve_log(state: &AppState, tier: Tier) -> (Option<PathBuf>, String) {
     }
     let (p, source) = latest_log(&state.layout(), &state.logs_dir, tier);
     // MAX and ASTRA write their own logs: the newest of all is the game played last (or running now)
-    let others = [(newest_max_log(), "latest MAX play log"), (newest_astra_log(state), "latest ASTRA play log")];
+    let others = [
+        (newest_max_log(), "latest MAX play log"),
+        (newest_astra_log(state, crate::astra::Edition::Astra), "latest ASTRA play log"),
+        (newest_astra_log(state, crate::astra::Edition::Potato), "latest POTATO play log"),
+    ];
     let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let mut best = (p.clone(), source, p.as_deref().and_then(mtime));
     for (o, label) in others {
@@ -708,11 +712,20 @@ fn newest_max_log() -> Option<PathBuf> {
     crate::report::logs_in(&crate::darner::home().join("logs"), "darner-play-").into_iter().next()
 }
 
-/// ASTRA's (larp's) newest play log, `<root>\logs\astra-*.log`; pre-compile runs are left out.
-fn newest_astra_log(state: &AppState) -> Option<PathBuf> {
+/// ASTRA's or POTATO's (larp's) newest play log, `<root>\logs\<astra|potato>-*.log`; pre-compile runs are left out.
+fn newest_astra_log(state: &AppState, ed: crate::astra::Edition) -> Option<PathBuf> {
+    larp_play_logs(state, ed).into_iter().next()
+}
+
+/// A larp card's play logs, newest first (pre-compile runs left out).
+fn larp_play_logs(state: &AppState, ed: crate::astra::Edition) -> Vec<PathBuf> {
     let cfg = state.cfg.lock().unwrap().clone();
-    let root = crate::astra::resolved(&crate::astra::load(&state.config_dir), &cfg).root;
-    crate::report::logs_in(&root.join("logs"), "astra-").into_iter().find(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("astra-precompile")))
+    let root = crate::astra::resolved(&crate::astra::load(&state.config_dir, ed), &cfg, ed).root;
+    let pre = format!("{}-precompile", ed.key());
+    crate::report::logs_in(&root.join("logs"), &format!("{}-", ed.key()))
+        .into_iter()
+        .filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&pre)))
+        .collect()
 }
 
 /// Which build wrote a log, from its name: "max", "astra", or None for MID / HIGH / custom builds.
@@ -722,6 +735,8 @@ fn log_build(log: &Path) -> Option<&'static str> {
         Some("max")
     } else if name.starts_with("astra-") {
         Some("astra")
+    } else if name.starts_with("potato-") {
+        Some("potato")
     } else {
         None
     }
@@ -851,17 +866,9 @@ fn all_runs(state: &AppState) -> Vec<crate::report::RunInfo> {
     }
     // MAX (Darner) and ASTRA (larp) write their own play logs
     out.extend(crate::report::logs_in(&crate::darner::home().join("logs"), "darner-play-").into_iter().take(15).map(|p| info(&p, "max", "MAX")));
-    let astra_root = {
-        let cfg = state.cfg.lock().unwrap().clone();
-        crate::astra::resolved(&crate::astra::load(&state.config_dir), &cfg).root
-    };
-    out.extend(
-        crate::report::logs_in(&astra_root.join("logs"), "astra-")
-            .into_iter()
-            .filter(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("astra-precompile")))
-            .take(15)
-            .map(|p| info(&p, "astra", "ASTRA")),
-    );
+    for ed in crate::astra::Edition::ALL {
+        out.extend(larp_play_logs(state, ed).into_iter().take(15).map(|p| info(&p, ed.key(), ed.label())));
+    }
     let builds = state.cfg.lock().unwrap().custom_builds.clone();
     for b in &builds {
         out.extend(logs_in(&crate::custom::logs_dir(b), "runtime-").into_iter().take(15).map(|p| info(&p, "custom", &b.name)));
@@ -1361,7 +1368,8 @@ fn save_target(state: &AppState, target: &str) -> Result<(PathBuf, String), Stri
         "high" => tier_save_data(state, Tier::High).map(|d| (d, "HIGH".into())).ok_or_else(|| "No HIGH build is installed.".into()),
         // MAX (Darner) and ASTRA (larp) play from their own data folders, which carry over between sessions
         "max" => Ok((crate::darner::home().join("data"), "MAX".into())),
-        "astra" => Ok((astra_save_data(state), "ASTRA".into())),
+        "astra" => Ok((astra_save_data(state, crate::astra::Edition::Astra), "ASTRA".into())),
+        "potato" => Ok((astra_save_data(state, crate::astra::Edition::Potato), "POTATO".into())),
         t => {
             let id = t.strip_prefix("custom:").ok_or("Unknown save target.")?;
             let cfg = state.cfg.lock().unwrap();
@@ -1371,10 +1379,10 @@ fn save_target(state: &AppState, target: &str) -> Result<(PathBuf, String), Stri
     }
 }
 
-/// ASTRA's save folder: <its cache/saves/logs folder>\data (LARP_DATA_DIR).
-fn astra_save_data(state: &AppState) -> PathBuf {
+/// ASTRA's (or POTATO's) save folder: <its cache/saves/logs folder>\data (LARP_DATA_DIR).
+fn astra_save_data(state: &AppState, ed: crate::astra::Edition) -> PathBuf {
     let cfg = state.cfg.lock().unwrap().clone();
-    crate::astra::resolved(&crate::astra::load(&state.config_dir), &cfg).root.join("data")
+    crate::astra::resolved(&crate::astra::load(&state.config_dir, ed), &cfg, ed).root.join("data")
 }
 
 /// A save location's data folder, including the read-only "last MID session" as a source.
@@ -1477,9 +1485,13 @@ pub fn saves_list(state: State<AppState>) -> Vec<crate::saves::SaveLocation> {
     if max.is_dir() {
         v.push(location("max", "MAX", "MAX plays from this folder directly, so its progress carries over between sessions.", &max, true));
     }
-    let astra = astra_save_data(&state);
+    let astra = astra_save_data(&state, crate::astra::Edition::Astra);
     if astra.is_dir() {
         v.push(location("astra", "ASTRA", "ASTRA plays from this folder directly; its first start copies MAX's save here.", &astra, true));
+    }
+    let potato = astra_save_data(&state, crate::astra::Edition::Potato);
+    if potato.is_dir() {
+        v.push(location("potato", "POTATO", "POTATO plays from this folder directly; its first start copies ASTRA's save here (else MAX's).", &potato, true));
     }
     for b in state.cfg.lock().unwrap().custom_builds.iter() {
         v.push(location(&format!("custom:{}", b.id), &b.name, "Starts from MID's save on its first launch, then keeps its own progress.", &crate::custom::data_dir(b), true));
@@ -1567,9 +1579,10 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
             let (exe, _, _) = crate::darner::resolved(&p, &crate::darner::found(&cfg));
             ("furrVI MAX".to_string(), exe.is_file().then_some(exe))
         }
-        crate::astra::SHADER_KEY => {
-            let r = crate::astra::resolved(&crate::astra::load(&state.config_dir), &cfg);
-            ("furrVI ASTRA".to_string(), r.exe.is_file().then_some(r.exe))
+        crate::astra::SHADER_KEY | crate::astra::POTATO_KEY => {
+            let ed = crate::astra::Edition::of(Some(key));
+            let r = crate::astra::resolved(&crate::astra::load(&state.config_dir, ed), &cfg, ed);
+            (format!("furrVI {}", ed.label()), r.exe.is_file().then_some(r.exe))
         }
         k => {
             let id = k.strip_prefix("custom:").ok_or("Unknown build.")?;
@@ -1581,7 +1594,8 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
         None if key == crate::darner::SHADER_KEY => Some("darner.exe not found. Set it in the furrVI MAX card's ⋯ → Options.".to_string()),
         None if key == crate::astra::SHADER_KEY => Some("larp.exe not found. Build larp in GTA\\larp, or set it in the ASTRA card's ⋯ → Locate.".to_string()),
         // larp has no `shaders` command: its pre-compile is the start's pipeline warm-up (LARP_PRECOMPILE)
-        Some(r) if key == crate::astra::SHADER_KEY && r.is_file() => None,
+        None if key == crate::astra::POTATO_KEY => Some("POTATO is not downloaded yet: select its card on Home and press Download.".to_string()),
+        Some(r) if (key == crate::astra::SHADER_KEY || key == crate::astra::POTATO_KEY) && r.is_file() => None,
         None if key.starts_with("custom:") => Some("Not built yet.".to_string()),
         None => Some("Not installed. Download it from the Launch page first.".to_string()),
         Some(r) if !r.is_file() => Some(format!("{} is missing.", r.display())),
@@ -1596,7 +1610,7 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
 #[tauri::command]
 pub async fn shader_targets(state: State<'_, AppState>) -> Result<Vec<ShaderTarget>, String> {
     // MID is not offered on the Launch page any more: HIGH, MAX and ASTRA (and custom builds)
-    let mut keys = vec!["high".to_string(), crate::darner::SHADER_KEY.to_string(), crate::astra::SHADER_KEY.to_string()];
+    let mut keys = vec!["high".to_string(), crate::darner::SHADER_KEY.to_string(), crate::astra::SHADER_KEY.to_string(), crate::astra::POTATO_KEY.to_string()];
     keys.extend(state.cfg.lock().unwrap().custom_builds.iter().map(|b| format!("custom:{}", b.id)));
     let mut out = Vec::new();
     for key in keys {
@@ -1633,8 +1647,9 @@ pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<
         return Err(r);
     }
     let runtime = runtime.ok_or("No host executable.")?;
-    if key == crate::astra::SHADER_KEY {
-        let (cmd, log, exe) = crate::astra::precompile_command(&state)?;
+    if key == crate::astra::SHADER_KEY || key == crate::astra::POTATO_KEY {
+        let (cmd, log, exe) = crate::astra::precompile_command(&state, crate::astra::Edition::of(Some(&key)))?;
+
         let job = crate::shaders::start_larp(cmd, &key, &state.config_dir, log, exe)?;
         state.shader_jobs.lock().unwrap().insert(key, job.clone());
         let driver = tauri::async_runtime::spawn_blocking(crate::nvidia_drs::ensure_shader_cache).await.unwrap_or_else(|e| format!("Driver shader cache: not checked ({e})."));

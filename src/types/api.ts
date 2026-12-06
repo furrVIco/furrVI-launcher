@@ -667,7 +667,7 @@ export interface LosslessStatus {
 // ---- run reports ----------------------------------------------------------------------------
 export interface RunInfo {
   path: string;
-  tier: "mid" | "high" | "max" | "astra" | "custom";
+  tier: "mid" | "high" | "max" | "astra" | "potato" | "custom";
   label: string;
   modified: string | null;
   size: number;

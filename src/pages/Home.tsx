@@ -6,7 +6,7 @@ import { useApp } from "@/stores/app";
 import { PlayButton } from "@/components/launcher/GameControls";
 import { CustomBuildsAction } from "@/components/launcher/CustomBuilds";
 import { DarnerCard, DarnerPlayButton, useDarner, useDarnerInfo } from "@/components/launcher/Darner";
-import { AstraCard, AstraPlayButton, useAstra, useAstraInfo } from "@/components/launcher/Astra";
+import { AstraCard, AstraPlayButton, useAstra, useAstraInfo, usePotato } from "@/components/launcher/Astra";
 import { TierCardBadge, TierCardMenu, useTierBuild } from "@/components/launcher/TierBuilds";
 import { Wordmark } from "@/components/layout/brand";
 import { useLaunchPlan } from "@/hooks";
@@ -29,6 +29,7 @@ const TIER_INFO = {
 };
 const DARNER_INFO = { label: "MAX", sub: "Darner", desc: "TrustNo1's Darner with DLSS, frame generation and its tuned play profile." };
 const ASTRA_INFO = { label: "ASTRA", sub: "larp", desc: "The larp build with DLSS, frame generation and ray tracing." };
+const POTATO_INFO = { label: "POTATO", sub: "larp", desc: "larp tuned for RTX 30 cards: ray tracing kept, DLSS Performance, lighter textures and fewer hitches." };
 
 
 
@@ -90,31 +91,43 @@ export function Home() {
   const selectDarner = useDarner((s) => s.select);
   const astra = useAstraInfo();
   const selectAstra = useAstra((s) => s.select);
+  const potato = useAstraInfo("potato");
+  const selectPotato = usePotato((s) => s.select);
   const darnerRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("darner"));
-  const astraRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("larp"));
-  const astraSelected = running ? astraRunning : !!astra?.prefs.selected;
-  const darnerSelected = !astraSelected && (running ? darnerRunning : !!darner?.prefs.selected);
+  const larpRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("larp"));
+  // ASTRA and POTATO both run larp.exe: the chosen card says which one is running
+  const potatoSelected = running ? larpRunning && !!potato?.prefs.selected : !!potato?.prefs.selected;
+  const astraSelected = !potatoSelected && (running ? larpRunning : !!astra?.prefs.selected);
+  const darnerSelected = !astraSelected && !potatoSelected && (running ? darnerRunning : !!darner?.prefs.selected);
   useEffect(() => {
     if (config.selectedTier === "mid") update((c) => void (c.selectedTier = "high"));
   }, [config.selectedTier, update]);
   const select = (t: Tier) => {
     void selectDarner(false);
     void selectAstra(false);
+    void selectPotato(false);
     update((c) => void (c.selectedTier = t));
   };
   const pickDarner = async () => {
     await selectAstra(false);
+    await selectPotato(false);
     await selectDarner(true);
   };
   const pickAstra = async () => {
     await selectDarner(false);
+    await selectPotato(false);
     await selectAstra(true);
+  };
+  const pickPotato = async () => {
+    await selectDarner(false);
+    await selectAstra(false);
+    await selectPotato(true);
   };
   const activeTier = running ? runningTier : tier;
 
   useEffect(() => setBackdrop("/assets/home-hero.webp"), [setBackdrop]);
 
-  const info = astraSelected ? ASTRA_INFO : darnerSelected ? DARNER_INFO : TIER_INFO[activeTier];
+  const info = potatoSelected ? POTATO_INFO : astraSelected ? ASTRA_INFO : darnerSelected ? DARNER_INFO : TIER_INFO[activeTier];
 
   return (
     <div className="flex flex-1 flex-col" style={SCALE}>
@@ -124,7 +137,9 @@ export function Home() {
         <p className="mt-[var(--fv-hero-gap)] max-w-[var(--fv-lead-w)] text-[length:var(--fv-lead)] leading-relaxed text-white/70">
           <span className="font-semibold text-white">{tr(info.label)}</span> · {tr(info.sub)}. {tr(info.desc)}
         </p>
-        {astraSelected && !running ? (
+        {potatoSelected && !running ? (
+          <AstraPlayButton edition="potato" className="mt-[var(--fv-play-mt)]" />
+        ) : astraSelected && !running ? (
           <AstraPlayButton className="mt-[var(--fv-play-mt)]" />
         ) : darnerSelected && !running ? (
           <DarnerPlayButton className="mt-[var(--fv-play-mt)]" />
@@ -141,12 +156,14 @@ export function Home() {
           <div className="flex min-w-0 flex-1 gap-[var(--fv-card-gap)]">
             <ProfileCard
               tier="high"
-              selected={tier === "high" && !running && !darnerSelected && !astraSelected}
+              selected={tier === "high" && !running && !darnerSelected && !astraSelected && !potatoSelected}
               locked={!!caps && !caps.highAllowed}
               onSelect={() => select("high")}
             />
             <DarnerCard selected={darnerSelected && !running} onSelect={() => void pickDarner()} />
             <AstraCard selected={astraSelected && !running} onSelect={() => void pickAstra()} />
+            <AstraCard edition="potato" selected={potatoSelected && !running} onSelect={() => void pickPotato()} />
+
             <CustomBuildsAction card />
           </div>
         </div>

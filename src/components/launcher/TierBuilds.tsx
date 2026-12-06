@@ -13,7 +13,7 @@ import { Badge, KV, Panel } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
 import { newer, useDarner, useDarnerInfo } from "@/components/launcher/Darner";
-import { useAstra, useAstraInfo } from "@/components/launcher/Astra";
+import { useAstra, useAstraInfo, usePotato } from "@/components/launcher/Astra";
 
 /**
  * MID and HIGH as downloadable builds (GitHub releases of furrVIco/furrVI-mid and furrVI-high): one shared
@@ -417,13 +417,16 @@ type Job = { running: boolean; failed: boolean; message: string; received: numbe
 function MaxAstraRows({ checking }: { checking: boolean }) {
   const max = useDarnerInfo();
   const astra = useAstraInfo();
-  const [latest, setLatest] = useState<{ max?: string | null; astra?: string | null }>({});
+  const potato = useAstraInfo("potato");
+  const [latest, setLatest] = useState<{ max?: string | null; astra?: string | null; potato?: string | null }>({});
   useEffect(() => {
     if (checking || !isTauri) return;
     let live = true;
-    void Promise.all([invoke<string | null>("darner_max_latest").catch(() => null), invoke<string | null>("astra_latest").catch(() => null)]).then(
-      ([m, a]) => live && setLatest({ max: m, astra: a }),
-    );
+    void Promise.all([
+      invoke<string | null>("darner_max_latest").catch(() => null),
+      invoke<string | null>("astra_latest").catch(() => null),
+      invoke<string | null>("astra_latest", { edition: "potato" }).catch(() => null),
+    ]).then(([m, a, p]) => live && setLatest({ max: m, astra: a, potato: p }));
     return () => {
       live = false;
     };
@@ -431,6 +434,8 @@ function MaxAstraRows({ checking }: { checking: boolean }) {
   const rows = [
     { key: "max", name: "MAX", repo: "furrVIco/furrVI-max", version: max?.maxVersion ?? null, own: !max?.maxVersion && !!max?.exeOk, job: max?.maxJob as Job, latest: latest.max, install: () => void useDarner.getState().install() },
     { key: "astra", name: "ASTRA", repo: "furrVIco/furrVI-astra", version: astra?.astraVersion ?? null, own: !astra?.astraVersion && !!astra?.exeOk, job: astra?.astraJob as Job, latest: latest.astra, install: () => void useAstra.getState().install() },
+    { key: "potato", name: "POTATO", repo: "furrVIco/furrvi-potato", version: potato?.astraVersion ?? null, own: !potato?.astraVersion && !!potato?.exeOk, job: potato?.astraJob as Job, latest: latest.potato, install: () => void usePotato.getState().install() },
+
   ];
   return (
     <>

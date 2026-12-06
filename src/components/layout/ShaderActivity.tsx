@@ -69,7 +69,7 @@ export function ShaderActivity() {
   const live = shown.filter(([, j]) => j.step === "running");
   const p = live.length === 1 ? pct(live[0][1]) : null;
   const failed = shown.some(([, j]) => j.step === "failed");
-  const label = (k: string) => labels[k] ?? (k === "mid" ? "FurrVI MID" : k === "high" ? "FurrVI HIGH" : k === "darner" ? "furrVI MAX" : k === "astra" ? "furrVI ASTRA" : tr("Custom build"));
+  const label = (k: string) => labels[k] ?? (k === "mid" ? "FurrVI MID" : k === "high" ? "FurrVI HIGH" : k === "darner" ? "furrVI MAX" : k === "potato" ? "furrVI POTATO" : k === "astra" ? "furrVI ASTRA" : tr("Custom build"));
   const dismiss = () => setSeen((s) => ({ ...s, ...Object.fromEntries(shown.filter(([, j]) => j.step !== "running").map(([k, j]) => [k, j.startedAt])) }));
 
   return (

@@ -42,13 +42,14 @@ export function Graphics() {
   const selectedTier = useApp((s) => s.config!.selectedTier);
   const darner = useDarnerInfo();
   const astra = useAstraInfo();
+  const potato = useAstraInfo("potato");
   // the build chosen on Launch (MID is no longer offered there: HIGH)
-  const selected: BuildPick = astra?.prefs.selected ? "astra" : darner?.prefs.selected ? "max" : selectedTier === "mid" ? "high" : selectedTier;
+  const selected: BuildPick = potato?.prefs.selected ? "potato" : astra?.prefs.selected ? "astra" : darner?.prefs.selected ? "max" : selectedTier === "mid" ? "high" : selectedTier;
   // Custom builds have their own graphics settings (keybinds stay per tier); MAX and ASTRA have their builds' own
   const [pick, setSel] = useState<BuildPick | null>(null);
   const sel = pick ?? selected;
-  const build = sel === "max" || sel === "astra" ? sel : null;
-  const tier: Tier = sel === "custom" ? "mid" : sel === "max" || sel === "astra" ? "high" : sel;
+  const build = sel === "max" || sel === "astra" || sel === "potato" ? sel : null;
+  const tier: Tier = sel === "custom" ? "mid" : sel === "max" || sel === "astra" || sel === "potato" ? "high" : sel;
   const tab = screen === "hardware" || screen === "keybinds" ? screen : "graphics";
   const update = useApp((s) => s.update);
   const caps = useApp((s) => s.hardware?.capabilities ?? null);
@@ -71,6 +72,8 @@ export function Graphics() {
             ? tr("MAX (Darner): the same options as its card's ⋯ → Options, written into Darner's settings file.")
             : sel === "astra"
             ? tr("ASTRA (larp): ray tracing, resolution, upscaler, frame generation and the rest, passed to larp at every start.")
+            : sel === "potato"
+            ? tr("POTATO (larp for RTX 30 cards): the same options as ASTRA's, with its own values, passed to larp at every start (they win over F10).")
             : sel === "custom"
             ? tr("What every custom build takes: resolution, window, FSR, console, Smooth Motion and the game's own graphics options.")
             : tr("What the {0} launcher takes. Each tier keeps its own settings.", tierLabel(tier))
@@ -106,8 +109,9 @@ export function Graphics() {
         <KeybindsSection tier={tier} />
       ) : build ? (
         <div className="space-y-[clamp(12px,1.5vh,18px)]">
-          <SmoothMotionOneClick build={build} />
-          <Panel>{build === "max" ? <DarnerGraphicsPanel /> : <AstraGraphicsPanel />}</Panel>
+          <SmoothMotionOneClick build={build === "potato" ? "astra" : build} />
+          <Panel>{build === "max" ? <DarnerGraphicsPanel /> : <AstraGraphicsPanel edition={build === "potato" ? "potato" : "astra"} />}</Panel>
+
         </div>
       ) : (
         <GraphicsSection tier={sel as Tier | "custom"} />
