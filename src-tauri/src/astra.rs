@@ -59,6 +59,8 @@ pub struct Prefs {
     /// More larp settings for a start, `LARP_NAME=value` separated by `;` or new lines (test runs such as
     /// LARP_RT_WHOLE=1); only LARP_ names, and they win over the ones above. Not used by pre-compile.
     pub extra_env: String,
+    /// The version of FurrVI's untested-setting picks ([`PICKS`]) already put into larp's settings.ini
+    pub untested_picks: u32,
 }
 
 impl Default for Prefs {
@@ -82,6 +84,7 @@ impl Default for Prefs {
             upscaler_scale: "0.667".into(),
             frame_rate: 60,
             extra_env: String::new(),
+            untested_picks: 0,
         }
     }
 }
@@ -359,6 +362,8 @@ pub fn astra_save(state: State<AppState>, prefs: Prefs) -> Result<Info, String> 
         p.resolution = "1920x1080".into();
     }
     p.extra_env = extra_env(&p.extra_env).iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("; ");
+    // the picks already put in are the launcher's to know, not the form's
+    p.untested_picks = load(&state.config_dir).untested_picks;
     store(&state.config_dir, &p)?;
     Ok(info(&state))
 }
@@ -375,6 +380,8 @@ pub struct Untested {
     pub values: Vec<String>,
     pub value: String,
     pub when: String,
+    /// FurrVI's pick for it ([`PICKS`]), if any
+    pub pick: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -423,7 +430,8 @@ fn parse_untested(text: &str) -> Vec<Untested> {
                     desc = d.trim().to_string();
                 }
             }
-            items.push(Untested { key: k.trim().to_string(), label, desc, values, value: v.trim().to_string(), when });
+            let pick = PICKS.iter().find(|(p, _)| *p == k.trim()).map(|(_, v)| v.to_string());
+            items.push(Untested { key: k.trim().to_string(), label, desc, values, value: v.trim().to_string(), when, pick });
             notes.clear();
         } else if t.is_empty() {
             notes.clear();
@@ -453,7 +461,44 @@ pub fn astra_untested_set(state: State<AppState>, values: std::collections::Hash
     let cfg = state.cfg.lock().unwrap().clone();
     let root = resolved(&load(&state.config_dir), &cfg).root;
     let path = settings_ini(&root).ok_or("larp's settings.ini is not there yet: start ASTRA once and it writes it.")?;
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
+    write_untested(&path, &values)?;
+    Ok(UntestedList { path: Some(path.display().to_string()), items: parse_untested(&std::fs::read_to_string(&path).unwrap_or_default()) })
+}
+
+/// Untested settings FurrVI sets for every player, measured on ASTRA: `lod_scale` 0.75 (objects switch to their
+/// lower detail nearer: about 34 to 38 real fps where the game's own CPU work held the frame). Bump
+/// [`PICKS_VERSION`] when this changes, so players get the new picks once.
+pub const PICKS: &[(&str, &str)] = &[("lod_scale", "0.75")];
+const PICKS_VERSION: u32 = 1;
+
+/// Puts [`PICKS`] into larp's settings.ini once (per [`PICKS_VERSION`]), and only over a setting still at the
+/// game's default: a value the player chose stays. Before larp's first start there is no file (larp writes it at
+/// its first start or pre-compile), and the picks wait for the next start.
+fn apply_picks(state: &AppState) {
+    let mut p = load(&state.config_dir);
+    if p.untested_picks >= PICKS_VERSION {
+        return;
+    }
+    let cfg = state.cfg.lock().unwrap().clone();
+    let Some(path) = settings_ini(&resolved(&p, &cfg).root) else {
+        return;
+    };
+    let known = std::fs::read_to_string(&path).map(|t| parse_untested(&t)).unwrap_or_default();
+    let values: std::collections::HashMap<String, String> = PICKS
+        .iter()
+        .filter(|(k, v)| known.iter().any(|i| i.key == *k && i.value == "default" && i.values.iter().any(|x| x == v)))
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    if !values.is_empty() && write_untested(&path, &values).is_err() {
+        return;
+    }
+    p.untested_picks = PICKS_VERSION;
+    let _ = store(&state.config_dir, &p);
+}
+
+/// Writes `values` over the `[untested]` section's settings of that name, each only to one its comment lists.
+fn write_untested(path: &Path, values: &std::collections::HashMap<String, String>) -> Result<(), String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
     let known = parse_untested(&text);
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut inside = false;
@@ -480,8 +525,7 @@ pub fn astra_untested_set(state: State<AppState>, values: std::collections::Hash
     if text.ends_with('\n') {
         new.push_str(nl);
     }
-    std::fs::write(&path, new).map_err(|e| format!("Could not write {}: {e}", path.display()))?;
-    Ok(UntestedList { path: Some(path.display().to_string()), items: parse_untested(&std::fs::read_to_string(&path).unwrap_or_default()) })
+    std::fs::write(path, new).map_err(|e| format!("Could not write {}: {e}", path.display()))
 }
 
 /// The extra settings' pairs: `LARP_NAME=value`, a name of capitals, digits and `_`, a value on one line.
@@ -686,6 +730,9 @@ pub async fn launch(state: &AppState, build: Option<&LarpBuild>) -> Result<Strin
     } else {
         None
     };
+    if build.is_none() {
+        apply_picks(state);
+    }
     let (mut cmd, log, exe) = command(state, false, menu.as_ref(), build)?;
     let out = std::fs::File::create(&log).map_err(|e| format!("Could not write {}: {e}", log.display()))?;
     let err = out.try_clone().map_err(|e| e.to_string())?;

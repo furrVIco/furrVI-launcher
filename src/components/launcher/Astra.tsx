@@ -509,6 +509,8 @@ interface UntestedItem {
   values: string[];
   value: string;
   when: string;
+  /** FurrVI's pick, set for every player once (only over the game's default) */
+  pick?: string | null;
 }
 interface UntestedList {
   path: string | null;
@@ -720,7 +722,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
                 >
                   {opts.map((o) => (
                     <option key={o} value={o}>
-                      {o === "default" ? tr("Default (the game's)") : o}
+                      {o === "default" ? tr("Default (the game's)") : o === i.pick ? tr("{0} (FurrVI pick)", o) : o}
                     </option>
                   ))}
                 </select>
