@@ -4,13 +4,16 @@ import { Cpu, Download, ExternalLink, FileDown, FileUp, FolderOpen, FolderSearch
 import { exportTierSettings, importTierSettings } from "@/lib/settingsTransfer";
 import { precompileOnly } from "@/components/launcher/GameControls";
 import type { LauncherUpdate, Tier, TierBuildStatus, TierRelease } from "@/types/api";
-import { api, openExternalUrl, pickFolder } from "@/services/api";
+import { invoke } from "@tauri-apps/api/core";
+import { api, isTauri, openExternalUrl, pickFolder } from "@/services/api";
 import { useApp } from "@/stores/app";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { Badge, KV, Panel } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
+import { newer, useDarner, useDarnerInfo } from "@/components/launcher/Darner";
+import { useAstra, useAstraInfo } from "@/components/launcher/Astra";
 
 /**
  * MID and HIGH as downloadable builds (GitHub releases of furrVIco/furrVI-mid and furrVI-high): one shared
@@ -403,7 +406,77 @@ export function TierUpdatesPanel() {
           </div>
         );
       })}
+      <MaxAstraRows checking={checking} />
     </Panel>
+  );
+}
+
+type Job = { running: boolean; failed: boolean; message: string; received: number; total: number } | null | undefined;
+
+/** MAX (furrVIco/furrVI-max) and ASTRA (furrVIco/furrVI-astra): their own download commands, under the same Check for updates. */
+function MaxAstraRows({ checking }: { checking: boolean }) {
+  const max = useDarnerInfo();
+  const astra = useAstraInfo();
+  const [latest, setLatest] = useState<{ max?: string | null; astra?: string | null }>({});
+  useEffect(() => {
+    if (checking || !isTauri) return;
+    let live = true;
+    void Promise.all([invoke<string | null>("darner_max_latest").catch(() => null), invoke<string | null>("astra_latest").catch(() => null)]).then(
+      ([m, a]) => live && setLatest({ max: m, astra: a }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [checking]);
+  const rows = [
+    { key: "max", name: "MAX", repo: "furrVIco/furrVI-max", version: max?.maxVersion ?? null, own: !max?.maxVersion && !!max?.exeOk, job: max?.maxJob as Job, latest: latest.max, install: () => void useDarner.getState().install() },
+    { key: "astra", name: "ASTRA", repo: "furrVIco/furrVI-astra", version: astra?.astraVersion ?? null, own: !astra?.astraVersion && !!astra?.exeOk, job: astra?.astraJob as Job, latest: latest.astra, install: () => void useAstra.getState().install() },
+  ];
+  return (
+    <>
+      {rows.map((r) => {
+        const active = !!r.job?.running;
+        const isNewer = !!r.version && !!r.latest && newer(r.latest, r.version);
+        const missing = !r.version && !r.own;
+        const pct = r.job && r.job.total > 0 ? tr("Downloading {0}%", Math.floor((r.job.received / r.job.total) * 100)) : tr("Downloading");
+        return (
+          <div key={r.key} className="border-t border-white/[0.06] py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 font-semibold text-white">
+                  {r.name}
+                  {r.own && <Badge tone="muted">{tr("Your own build")}</Badge>}
+                  {r.version && !isNewer && r.latest && <Badge tone="ok">{tr("Up to date")}</Badge>}
+                  {isNewer && <Badge tone="brand">{tr("Update available")}</Badge>}
+                  {missing && <Badge tone="warn">{tr("Not downloaded")}</Badge>}
+                </div>
+                <a
+                  href={`https://github.com/${r.repo}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void openExternalUrl(`https://github.com/${r.repo}`);
+                  }}
+                  className="mt-0.5 inline-flex items-center gap-1 truncate font-mono text-[12px] text-muted hover:text-white"
+                >
+                  {r.repo} <ExternalLink className="size-3" />
+                </a>
+              </div>
+              {(missing || isNewer) && (
+                <Button size="sm" variant="primary" disabled={active} loading={active} onClick={r.install}>
+                  <Download className="size-3.5" /> {active ? pct : missing ? tr("Download") : tr("Install update")}
+                </Button>
+              )}
+            </div>
+            <div className="mt-2 grid gap-0.5">
+              <KV k="Installed" v={r.own ? tr("Your own build") : r.version ?? "—"} />
+              <KV k="Latest" v={r.latest ?? (checking || r.latest === undefined ? tr("Checking…") : "—")} />
+              {active && r.job && <KV k="Progress" v={tr(r.job.message)} />}
+              {!active && r.job?.failed && <KV k="Last attempt" v={<span className="text-warn">{tr(r.job.message)}</span>} />}
+            </div>
+          </div>
+        );
+      })}
+    </>
   );
 }
 
