@@ -79,6 +79,52 @@ pub struct MemoryInfo {
     pub installed_mb: Option<u64>,
     pub visible_mb: Option<u64>,
     pub available_mb: Option<u64>,
+    /// The speed the memory runs at, in MT/s (the firmware's SMBIOS memory devices: the slowest populated one's
+    /// configured speed). Below `rated_mts` means the BIOS's XMP / DOCP / EXPO profile is off.
+    pub speed_mts: Option<u32>,
+    /// The fastest speed the modules are rated for, in MT/s (SMBIOS: the highest populated device's speed).
+    pub rated_mts: Option<u32>,
+}
+
+/// From a raw SMBIOS table (`GetSystemFirmwareTable` 'RSMB': an 8-byte header, then the structures), the memory's
+/// configured speed (the slowest populated device) and rated speed (the fastest), in MT/s. Type 17 structures:
+/// size at 0x0C (0 = empty slot), speed at 0x15, configured speed at 0x20, 0xFFFF pointing at the 32-bit fields
+/// at 0x54 / 0x58.
+pub fn smbios_ram_speeds(raw: &[u8]) -> (Option<u32>, Option<u32>) {
+    let word = |b: &[u8], at: usize| b.get(at..at + 2).map(|x| u16::from_le_bytes([x[0], x[1]]) as u32);
+    let dword = |b: &[u8], at: usize| b.get(at..at + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]));
+    let speed = |b: &[u8], at: usize, ext: usize| match word(b, at) {
+        Some(0xFFFF) => dword(b, ext).filter(|v| *v > 0),
+        Some(v) if v > 0 => Some(v),
+        _ => None,
+    };
+    let (mut configured, mut rated): (Option<u32>, Option<u32>) = (None, None);
+    let mut at = 8usize;
+    while at + 4 <= raw.len() {
+        let (kind, len) = (raw[at], raw[at + 1] as usize);
+        if len < 4 || at + len > raw.len() {
+            break;
+        }
+        let s = &raw[at..at + len];
+        if kind == 17 && word(s, 0x0C).is_some_and(|size| size != 0) {
+            if let Some(v) = speed(s, 0x15, 0x54) {
+                rated = Some(rated.map_or(v, |r| r.max(v)));
+            }
+            if let Some(v) = speed(s, 0x20, 0x58) {
+                configured = Some(configured.map_or(v, |c| c.min(v)));
+            }
+        }
+        if kind == 127 {
+            break;
+        }
+        // the strings after the formatted part end with two zero bytes
+        let mut end = at + len;
+        while end + 1 < raw.len() && !(raw[end] == 0 && raw[end + 1] == 0) {
+            end += 1;
+        }
+        at = end + 2;
+    }
+    (configured, rated)
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -151,7 +197,7 @@ pub fn detect() -> HardwareReport {
                 ccd_source: None,
                 dual_ccd_ryzen: false,
             },
-            memory: MemoryInfo { installed_mb: None, visible_mb: None, available_mb: None },
+            memory: MemoryInfo { installed_mb: None, visible_mb: None, available_mb: None, speed_mts: None, rated_mts: None },
             os: OsInfo { name: std::env::consts::OS.into(), build: None, x64: None, wine: None },
             detected_at: chrono::Local::now().to_rfc3339(),
             errors: vec!["Hardware detection is only implemented for Windows.".into()],
@@ -162,6 +208,33 @@ pub fn detect() -> HardwareReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A type 17 structure (0x5C bytes) with its strings' end.
+    fn mem_device(size_mb: u16, speed: u16, configured: u16) -> Vec<u8> {
+        let mut s = vec![0u8; 0x5C];
+        s[0] = 17;
+        s[1] = 0x5C;
+        s[0x0C..0x0E].copy_from_slice(&size_mb.to_le_bytes());
+        s[0x15..0x17].copy_from_slice(&speed.to_le_bytes());
+        s[0x20..0x22].copy_from_slice(&configured.to_le_bytes());
+        s.extend_from_slice(b"DIMM\0\0");
+        s
+    }
+
+    #[test]
+    fn smbios_ram_speed() {
+        let mut raw = vec![0u8; 8];
+        raw.extend(mem_device(16384, 3200, 2133));
+        raw.extend(mem_device(0, 0, 0)); // empty slot
+        raw.extend(mem_device(16384, 3200, 2133));
+        raw.extend([127, 4, 0, 0, 0, 0]);
+        assert_eq!(smbios_ram_speeds(&raw), (Some(2133), Some(3200)));
+        let mut xmp = vec![0u8; 8];
+        xmp.extend(mem_device(16384, 3200, 3200));
+        assert_eq!(smbios_ram_speeds(&xmp), (Some(3200), Some(3200)));
+        assert_eq!(smbios_ram_speeds(&[0u8; 8]), (None, None));
+        assert_eq!(smbios_ram_speeds(&[1, 2, 3]), (None, None));
+    }
 
     #[test]
     fn rtx_parsing() {

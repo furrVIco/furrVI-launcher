@@ -369,7 +369,7 @@ pub mod tests {
                 ccd_source: None,
                 dual_ccd_ryzen: amd && l3 >= 2,
             },
-            memory: MemoryInfo { installed_mb: Some(64 * 1024), visible_mb: Some(63 * 1024), available_mb: Some(40 * 1024) },
+            memory: MemoryInfo { installed_mb: Some(64 * 1024), visible_mb: Some(63 * 1024), available_mb: Some(40 * 1024), speed_mts: None, rated_mts: None },
             os: OsInfo { name: "Windows 11".into(), build: Some(26200), x64: Some(true), wine: None },
             detected_at: String::new(),
             errors: vec![],

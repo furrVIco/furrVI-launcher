@@ -736,8 +736,8 @@ const PICKS_VERSION: u32 = 1;
 /// without being the look go low. Unmeasured on a 30-series card yet: the F10 list in POTATO's Options shows
 /// each as "FurrVI pick" and any can be put back to Default there. Bump [`POTATO_PICKS_VERSION`] when this changes.
 pub const POTATO_PICKS: &[(&str, &str)] = &[
-    ("lod_scale", "0.5"),
-    ("grass_lod", "0.5"),
+    ("lod_scale", "0.25"),
+    ("grass_lod", "0.25"),
     ("motion_blur", "off"),
     ("bvh_quality", "medium"),
     ("directional_shadow_quality", "medium"),
@@ -757,12 +757,20 @@ pub const POTATO_PICKS: &[(&str, &str)] = &[
     ("directional_screen_space_shadow_quality", "0"),
 ];
 /// 2 (1.0.52): version 1 left `lod_scale` at 0.75, ASTRA's pick that POTATO's first start copies with ASTRA's data.
-const POTATO_PICKS_VERSION: u32 = 2;
+/// 3 (1.0.53): `lod_scale` and `grass_lod` 0.5 -> 0.25. On an RTX 3060 with a Ryzen 7 5800X, 60 of a 65 ms frame was
+/// CPU work and the real fps followed the draws a frame (about 26 under 4000 draws, 16 over 8000).
+const POTATO_PICKS_VERSION: u32 = 3;
+
+/// POTATO's own earlier picks a newer version may replace (a value the player chose stays).
+const POTATO_EARLIER_PICKS: &[(&str, &str)] = &[("lod_scale", "0.5"), ("grass_lod", "0.5")];
 
 /// Whether a pick may go over a setting's current value: the game's default, or for POTATO also ASTRA's own pick
-/// (POTATO's first start copies ASTRA's data, so it holds ASTRA's picks the player never chose).
+/// (POTATO's first start copies ASTRA's data, so it holds ASTRA's picks the player never chose) and POTATO's own
+/// earlier picks.
 fn pick_replaces(ed: Edition, key: &str, value: &str) -> bool {
-    value == "default" || (ed == Edition::Potato && PICKS.iter().any(|(k, v)| *k == key && *v == value))
+    value == "default"
+        || (ed == Edition::Potato
+            && PICKS.iter().chain(POTATO_EARLIER_PICKS).any(|(k, v)| *k == key && *v == value))
 }
 
 fn picks(ed: Edition) -> &'static [(&'static str, &'static str)] {
@@ -1472,6 +1480,8 @@ mod untested_tests {
         // ASTRA's lod_scale pick, copied into POTATO's data, gives way to POTATO's; a player's own value stays
         assert!(pick_replaces(Edition::Potato, "lod_scale", "0.75") && pick_replaces(Edition::Potato, "lod_scale", "default"));
         assert!(!pick_replaces(Edition::Potato, "lod_scale", "1.0") && !pick_replaces(Edition::Astra, "lod_scale", "0.75"));
+        assert!(pick_replaces(Edition::Potato, "grass_lod", "0.5") && !pick_replaces(Edition::Astra, "grass_lod", "0.5"));
+        assert!(!pick_replaces(Edition::Potato, "grass_lod", "0.75"));
     }
 
     #[test]

@@ -68,6 +68,13 @@ export function HardwareSection() {
           <HwHead icon={<MemoryStick className="h-4 w-4" />} kind="Memory" name={`${gbFromMb(m.installedMb)} RAM`} sub={tr(hw.report.os.name)} />
           <KV k="Usable by Windows" v={gbFromMb(m.visibleMb, 1)} />
           <KV k="Available now" v={gbFromMb(m.availableMb, 1)} />
+          {m.speedMts != null && (
+            <KV
+              k="Speed"
+              v={m.ratedMts != null && m.ratedMts > m.speedMts ? `${m.speedMts} MT/s ${tr("of {0} rated: XMP / DOCP / EXPO is off in the BIOS", m.ratedMts)}` : `${m.speedMts} MT/s`}
+              tone={m.ratedMts != null && m.ratedMts - m.speedMts > 100 ? "bad" : "ok"}
+            />
+          )}
           <KV k="OS build" v={hw.report.os.build ?? "Unknown"} />
           <div className="mt-[clamp(12px,1.5vh,18px)] space-y-[clamp(6px,0.9vh,10px)] border-t border-white/[0.08] pt-[clamp(12px,1.5vh,18px)]">
             {hw.requirements.map((r) => (

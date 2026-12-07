@@ -182,7 +182,7 @@ export interface HardwareReport {
   gpu: GpuInfo | null;
   gpus: GpuInfo[];
   cpu: CpuInfo;
-  memory: { installedMb: number | null; visibleMb: number | null; availableMb: number | null };
+  memory: { installedMb: number | null; visibleMb: number | null; availableMb: number | null; speedMts?: number | null; ratedMts?: number | null };
   os: { name: string; build: number | null; x64: boolean | null; /** Wine version on Linux */ wine?: string };
   detectedAt: string;
   errors: string[];

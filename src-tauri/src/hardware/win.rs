@@ -255,7 +255,25 @@ fn memory() -> MemoryInfo {
         };
         let mut kb = 0u64;
         let installed = if GetPhysicallyInstalledSystemMemory(&mut kb).is_ok() && kb > 0 { Some(kb / 1024) } else { None };
-        MemoryInfo { installed_mb: installed, visible_mb: visible, available_mb: available }
+        let (speed_mts, rated_mts) = ram_speeds();
+        MemoryInfo { installed_mb: installed, visible_mb: visible, available_mb: available, speed_mts, rated_mts }
+    }
+}
+
+/// The memory's configured and rated speeds from the firmware's SMBIOS table ([`smbios_ram_speeds`]).
+fn ram_speeds() -> (Option<u32>, Option<u32>) {
+    unsafe {
+        let len = GetSystemFirmwareTable(RSMB, 0, None);
+        if len == 0 || len > 1 << 20 {
+            return (None, None);
+        }
+        let mut buf = vec![0u8; len as usize];
+        let got = GetSystemFirmwareTable(RSMB, 0, Some(&mut buf));
+        if got == 0 || got > len {
+            return (None, None);
+        }
+        buf.truncate(got as usize);
+        smbios_ram_speeds(&buf)
     }
 }
 
