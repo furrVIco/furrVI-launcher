@@ -52,6 +52,8 @@ export interface AstraPrefs {
   textureDetail?: string;
   /** limit frame-time spikes: larp's pipeline wait budget (8 ms) and quad variants without waiting */
   limitSpikes?: boolean;
+  /** LARP_DISPLAY_MODE: "" (larp's F10 value), windowed, borderless, fullscreen (larp's is borderless) */
+  displayMode?: string;
 }
 
 /** The larp cards: ASTRA and POTATO (the same code, each with its own build, folder and settings). */
@@ -625,8 +627,16 @@ function normalized(p: AstraPrefs): AstraPrefs {
     hdr: !!p.hdr,
     textureDetail: p.textureDetail ?? "",
     limitSpikes: !!p.limitSpikes,
+    displayMode: p.displayMode ?? "",
   };
 }
+
+const DISPLAY_MODES: [string, string][] = [
+  ["", "F10's (larp's own setting)"],
+  ["windowed", "Windowed"],
+  ["borderless", "Borderless"],
+  ["fullscreen", "Fullscreen"],
+];
 
 const TEXTURE_DETAIL: [string, string][] = [
   ["", "F10's (larp's own setting)"],
@@ -697,6 +707,16 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
   const resolutions: [string, string][] = (RESOLUTIONS.includes(p.resolution) ? RESOLUTIONS : [...RESOLUTIONS, p.resolution]).map((r) => [r, r.replace("x", " × ")]);
   const body = (
     <div className="space-y-5 text-sm">
+      <section className="space-y-2">
+        <h3 className="label-micro text-white/60">{tr("Display")}</h3>
+        <div className={row}>
+          {label("Display mode", "LARP_DISPLAY_MODE")}
+          {select("displayMode", DISPLAY_MODES)}
+        </div>
+        <p className="text-[12px] text-soft">
+          {tr("larp has no exclusive fullscreen: Fullscreen and Borderless both cover the monitor with a frameless window (on Windows 11 that presents as directly as exclusive mode).")}
+        </p>
+      </section>
       <section className="space-y-2">
         <h3 className="label-micro text-white/60">{tr("Picture")}</h3>
         <div className="flex items-center justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">

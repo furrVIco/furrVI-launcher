@@ -116,6 +116,9 @@ pub struct Prefs {
     /// meanwhile) and a quad-mask variant runs with its whole pipeline, instead of the game's thread waiting 0.3-3 s
     /// (LARP_PIPELINE_WAIT_MS=8, LARP_PIPELINE_WAIT_MULTI_DROP=1, LARP_QUAD_NO_WAIT=1).
     pub limit_spikes: bool,
+    /// LARP_DISPLAY_MODE: windowed, borderless or fullscreen (empty: larp's F10 value). larp has no exclusive mode:
+    /// fullscreen is a borderless window covering the monitor, as borderless is.
+    pub display_mode: String,
 }
 
 impl Default for Prefs {
@@ -145,6 +148,7 @@ impl Default for Prefs {
             auto_precompile: true,
             texture_detail: String::new(),
             limit_spikes: false,
+            display_mode: String::new(),
         }
     }
 }
@@ -579,6 +583,7 @@ pub fn astra_save(state: State<AppState>, prefs: Prefs, edition: Option<String>)
         if p.ditto_frame_weight.trim().is_empty() { String::new() } else { ini_number(&p.ditto_frame_weight, 0.25, 4.0, "2.0") };
     pick(&mut p.reflex, &["off", "on", "boost"], "on");
     pick(&mut p.texture_detail, &["", "full", "1 level down", "2 levels down"], "");
+    pick(&mut p.display_mode, &["", "windowed", "borderless", "fullscreen"], "");
     pick(&mut p.controls, &["mnk", "pad", "auto"], "mnk");
     if !p.sharpening.trim().is_empty() && p.sharpening.trim().parse::<f64>().map_or(true, |s| !(0.0..=1.0).contains(&s)) {
         p.sharpening.clear();
@@ -1072,6 +1077,10 @@ fn command(state: &AppState, ed: Edition, precompile: bool, menu: Option<&Menu>,
     // texture detail (wins over F10's), and the frame-time spike limit (larp's pipeline wait budget)
     if !p.texture_detail.trim().is_empty() {
         cmd.env("LARP_TEXTURE_DETAIL", p.texture_detail.trim());
+    }
+    // the window (a pre-compile's stays off screen)
+    if !p.display_mode.trim().is_empty() && !precompile {
+        cmd.env("LARP_DISPLAY_MODE", p.display_mode.trim());
     }
     if p.limit_spikes && !precompile {
         cmd.env("LARP_PIPELINE_WAIT_MS", "8").env("LARP_PIPELINE_WAIT_MULTI_DROP", "1").env("LARP_QUAD_NO_WAIT", "1");
