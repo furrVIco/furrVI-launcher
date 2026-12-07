@@ -1,21 +1,26 @@
 // Marketplace gifts (supabase/migrations/20261207020000_market_gifts.sql): the gifts waiting for me at the top of the
 // Marketplace, to accept (the item is mine, ready to install) or decline; and, for the FurrVI account only, the dialog
 // that sends an item to someone.
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as RDialog from "@radix-ui/react-dialog";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, Gift, Loader2, Send, X } from "lucide-react";
 import { Cover, InstallButton } from "./parts";
 import type { MarketItem } from "@/lib/marketplace";
-import { useMarket, type MarketGift } from "@/stores/marketplace";
+import { useMarket, type MarketGift, type SentGift } from "@/stores/marketplace";
 import { socialMessage, useSocial } from "@/stores/social";
 import { Avatar } from "@/components/social/parts";
 import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
 
+// Selectors must return the same value while the store is unchanged (a fresh [] each read makes React re-render
+// forever and the page goes blank), so the empty lists are these constants.
+const NO_GIFTS: MarketGift[] = [];
+const NO_SENT: SentGift[] = [];
+
 /** The gifts waiting for me, then the ones I just accepted (with their Install button) until I close them. */
 export function GiftInbox() {
-  const gifts = useMarket((s) => s.access?.gifts ?? []);
+  const gifts = useMarket((s) => s.access?.gifts ?? NO_GIFTS);
   const items = useMarket((s) => s.items);
   const [accepted, setAccepted] = useState<string[]>([]);
   const shown = gifts.filter((g) => items.some((m) => m.id === g.itemId));
@@ -152,7 +157,8 @@ export function SendGiftButton({ item }: { item: MarketItem }) {
 
 function GiftDialog({ item, open, onOpenChange }: { item: MarketItem; open: boolean; onOpenChange: (o: boolean) => void }) {
   const send = useMarket((s) => s.sendGift);
-  const sent = useMarket((s) => (s.access?.sent ?? []).filter((g) => g.itemId === item.id));
+  const allSent = useMarket((s) => s.access?.sent ?? NO_SENT);
+  const sent = useMemo(() => allSent.filter((g) => g.itemId === item.id), [allSent, item.id]);
   const friends = useSocial((s) => s.friends);
   const [to, setTo] = useState("");
   const [note, setNote] = useState("");
