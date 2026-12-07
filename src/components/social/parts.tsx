@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/cn";
 import type { Presence, SocialProfile } from "@/stores/social";
 
@@ -43,33 +44,66 @@ export function presenceTone(s: Presence) {
 }
 
 /** A floating panel under its button; closes on a click outside or Esc. */
-export function Popover({ open, onClose, children, className }: { open: boolean; onClose: () => void; children: ReactNode; className?: string }) {
+/**
+ * A small menu under its button. `float` puts it above everything (a portal at the button's place, flipped up when
+ * there's no room below), for menus inside a scrolling or clipping panel.
+ */
+export function Popover({ open, onClose, children, className, float }: { open: boolean; onClose: () => void; children: ReactNode; className?: string; float?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const spot = useRef<HTMLSpanElement>(null);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   useEffect(() => {
     if (!open) return;
     const down = (e: MouseEvent) => {
-      const host = ref.current?.parentElement;
-      if (host && !host.contains(e.target as Node)) onClose();
+      const host = (float ? spot.current : ref.current)?.parentElement;
+      const t = e.target as Node;
+      if (host && !host.contains(t) && !ref.current?.contains(t)) onClose();
     };
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("mousedown", down);
     document.addEventListener("keydown", key);
+    // a floating menu would drift from its button while the panel scrolls or the window resizes: close it
+    const away = () => float && onClose();
+    window.addEventListener("resize", away);
+    document.addEventListener("scroll", away, true);
     return () => {
       document.removeEventListener("mousedown", down);
       document.removeEventListener("keydown", key);
+      window.removeEventListener("resize", away);
+      document.removeEventListener("scroll", away, true);
     };
-  }, [open, onClose]);
-  if (!open) return null;
-  return (
+  }, [open, onClose, float]);
+  useLayoutEffect(() => {
+    if (!open || !float) return setPos(null);
+    const host = spot.current?.parentElement;
+    if (!host) return;
+    const r = host.getBoundingClientRect();
+    const h = ref.current?.offsetHeight ?? 0;
+    const below = r.bottom + 6;
+    setPos({ top: below + h > window.innerHeight - 8 ? Math.max(8, r.top - 6 - h) : below, right: Math.max(8, window.innerWidth - r.right) });
+  }, [open, float]);
+  if (!open) return float ? <span ref={spot} hidden /> : null;
+  const menu = (
     <div
       ref={ref}
       className={cn(
-        "absolute right-0 top-[calc(100%+10px)] z-50 rounded-2xl bg-[#0d1524]/95 p-1.5 shadow-[0_30px_80px_-20px_rgb(0_0_0/0.9)] ring-1 ring-white/10 backdrop-blur-2xl",
+        float
+          ? "fixed z-[70] rounded-2xl bg-[color-mix(in_srgb,var(--surface-1)_97%,transparent)] p-1.5 shadow-[0_30px_80px_-20px_rgb(0_0_0/0.9)] ring-1 ring-[var(--surface-line)] backdrop-blur-2xl"
+          : "absolute right-0 top-[calc(100%+10px)] z-50 rounded-2xl bg-[color-mix(in_srgb,var(--surface-1)_97%,transparent)] p-1.5 shadow-[0_30px_80px_-20px_rgb(0_0_0/0.9)] ring-1 ring-[var(--surface-line)] backdrop-blur-2xl",
         className,
       )}
+      // measured first (hidden), then placed
+      style={float ? (pos ? { top: pos.top, right: pos.right } : { top: 0, right: 0, visibility: "hidden" }) : undefined}
     >
       {children}
     </div>
+  );
+  if (!float) return menu;
+  return (
+    <>
+      <span ref={spot} hidden />
+      {createPortal(menu, document.body)}
+    </>
   );
 }
 

@@ -189,7 +189,7 @@ export const useSocial = create<SocialState>((set, get) => ({
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error("Use a PNG, JPG or WebP picture.");
     const blob = await squareAvatar(file);
     const path = `${uid}/avatar-${Date.now()}.webp`;
-    const up = await client.storage.from("avatars").upload(path, blob, { contentType: "image/webp", upsert: true, cacheControl: "3600" });
+    const up = await client.storage.from("avatars").upload(path, blob, { contentType: "image/webp", upsert: false, cacheControl: "3600" });
     if (up.error) throw up.error;
     const url = client.storage.from("avatars").getPublicUrl(path).data.publicUrl;
     await get().updateProfile({ avatarUrl: url });

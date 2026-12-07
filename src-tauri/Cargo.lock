@@ -928,10 +928,11 @@ dependencies = [
 
 [[package]]
 name = "furrvi-launcher"
-version = "1.0.54"
+version = "1.0.55"
 dependencies = [
  "chrono",
  "discord-rich-presence",
+ "flate2",
  "native-tls",
  "once_cell",
  "regex",

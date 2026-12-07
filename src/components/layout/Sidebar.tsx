@@ -10,7 +10,7 @@
 // don't move as it opens.
 import { useEffect, useState } from "react";
 import { api, openExternalUrl } from "@/services/api";
-import { Activity, ChevronsLeft, ChevronsRight, Gamepad2, MonitorCog, Play, Save, Settings, Users, Wrench } from "lucide-react";
+import { Activity, ChevronsLeft, ChevronsRight, Gamepad2, MonitorCog, Play, Save, Settings, Store, Users, Wrench } from "lucide-react";
 import { motion } from "framer-motion";
 import { useApp, type Screen } from "@/stores/app";
 import { Tip } from "@/components/ui/controls";
@@ -26,6 +26,7 @@ const LAUNCH: Item = { id: "home", label: "Launch", icon: PlayGlyph as unknown a
 const PAGES: Item[] = [
   { id: "graphics", label: "Graphics", icon: MonitorCog, also: ["hardware", "keybinds"] },
   { id: "modmenu", label: "Mods", icon: Gamepad2 },
+  { id: "marketplace", label: "Marketplace", icon: Store },
   { id: "tools", label: "Tools", icon: Wrench },
   { id: "saves", label: "Saves", icon: Save },
   { id: "runs", label: "Run", icon: Activity },

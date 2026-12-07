@@ -14,6 +14,7 @@ pub mod keybinds;
 pub mod launcher;
 pub mod launches;
 pub mod lossless;
+pub mod market;
 pub mod monitoring;
 pub mod multiplayer;
 pub mod nip;
@@ -82,6 +83,10 @@ pub fn run() {
             session::session_clear,
             email_check::email_domain_check,
             news::news_feed,
+            market::market_install,
+            market::market_job,
+            market::market_installed,
+            market::market_remove,
             commands::restart_launcher,
             commands::custom_theme_save,
             commands::custom_theme_read,

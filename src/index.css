@@ -593,3 +593,18 @@ html[data-theme="black"] {
   animation: none;
   transform: scale(1.04);
 }
+
+/* Marketplace covers: the neon floor drifts toward the viewer (still when motion is reduced) */
+@keyframes market-floor {
+  to {
+    background-position: 0 6cqw;
+  }
+}
+.market-floor {
+  animation: market-floor 2.4s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .market-floor {
+    animation: none;
+  }
+}

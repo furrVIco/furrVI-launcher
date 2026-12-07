@@ -233,7 +233,7 @@ function FriendRow({ p }: { p: SocialProfile }) {
         >
           <MoreHorizontal className="h-4 w-4" />
         </button>
-        <Popover open={menu} onClose={() => setMenu(false)} className="top-[calc(100%+4px)] w-[180px]">
+        <Popover float open={menu} onClose={() => setMenu(false)} className="w-[180px]">
           <MenuItem icon={<UserRound className="h-4 w-4" />} onClick={() => (setMenu(false), view(p))}>
             {tr("View profile")}
           </MenuItem>
