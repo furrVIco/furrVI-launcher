@@ -1,6 +1,6 @@
 //! Marketplace items in the game (2026-12-07).
 //!
-//! An item the player owns downloads as a pack (`.fvpack`, made by FurrVI-dev\market\make_pack.py): a gzip of
+//! An item the player owns downloads as a pack (`.fvpack`, made by FurrVI's pack tool): a gzip of
 //! `FVPACK1\n`, a u32 LE manifest length, the JSON manifest and a blob of new bytes. The pack holds no game data,
 //! only what the mod changed: each patched file is described as copies from the player's own stock file plus new
 //! bytes. Installing rebuilds each patched file next to the stock one (`<file>.furrvi-new`), checks it by SHA-256,
