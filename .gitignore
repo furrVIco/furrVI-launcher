@@ -20,3 +20,6 @@ splash_headless.jpg
 .env.*
 !.env.example
 
+
+# the private multiplayer map: never in the public repo or setups
+public/assets/mp/
