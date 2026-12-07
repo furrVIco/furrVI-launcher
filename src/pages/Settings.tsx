@@ -12,13 +12,16 @@ import { SettingRow } from "@/components/settings/SettingRow";
 import { THEMES } from "@/lib/themes";
 import { cn } from "@/lib/cn";
 import { Credits } from "@/components/settings/Credits";
+import { AccountPanel } from "@/components/settings/Account";
+import { UserRound } from "lucide-react";
 
 import { tr } from "@/lib/i18n";
 import { LanguagePicker } from "@/components/settings/LanguagePicker";
-type Tab = "general" | "language" | "themes" | "paths" | "updates" | "about";
+type Tab = "general" | "account" | "language" | "themes" | "paths" | "updates" | "about";
 let lastTab: Tab = "general";
 const TABS: { id: Tab; label: string; icon: typeof Info }[] = [
   { id: "general", label: "General", icon: Settings2 },
+  { id: "account", label: "Account", icon: UserRound },
   { id: "language", label: "Language", icon: Languages },
   { id: "themes", label: "Themes", icon: Palette },
   { id: "paths", label: "Paths", icon: FolderOpen },
@@ -303,6 +306,8 @@ export function Settings() {
           )}
         </div>
       )}
+
+      {tab === "account" && <AccountPanel />}
 
       {tab === "about" && (
         <div className="grid items-start gap-[clamp(16px,1.8vh,24px)] @min-[1000px]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">

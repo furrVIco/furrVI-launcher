@@ -25,6 +25,8 @@ import { Tools } from "@/pages/Tools";
 import { Runs } from "@/pages/Runs";
 import { Settings } from "@/pages/Settings";
 import { Multiplayer } from "@/pages/Multiplayer";
+import { Auth } from "@/pages/Auth";
+import { useAuth } from "@/stores/auth";
 import { cn } from "@/lib/cn";
 import { DEMO } from "@/lib/demo";
 
@@ -81,8 +83,13 @@ export default function App() {
     if (!seeThrough) void setWindowShadow(true);
   }, [seeThrough]);
 
+  // An account is required: after the splash, the sign-in screen stands in for setup and the app until someone is
+  // signed in with the current terms accepted (the website's preview has no accounts).
+  const authStatus = useAuth((s) => s.status);
+  const gated = !DEMO && phase !== "splash" && authStatus !== "in";
+
   // Game process state for the whole app (status pill, PLAY, Tools).
-  usePolling(refreshRuntime, 2000, phase === "app");
+  usePolling(refreshRuntime, 2000, phase === "app" && !gated);
 
   const Page = PAGES[screen];
   return (
@@ -102,13 +109,21 @@ export default function App() {
               </motion.div>
             )}
 
-            {phase === "onboarding" && (
+            {gated && (
+              <PhaseLayer key="auth" enter={enter} still={still} rise={56} fall={24} duration={0.65} className="z-20" onFilled={() => setFilled(true)}>
+                <Fragment key={lang}>
+                  <Auth />
+                </Fragment>
+              </PhaseLayer>
+            )}
+
+            {phase === "onboarding" && !gated && (
               <PhaseLayer key="onboarding" enter={enter} still={still} rise={56} fall={24} duration={0.65} className="z-20" onFilled={() => setFilled(true)}>
                 <Onboarding key={lang} />
               </PhaseLayer>
             )}
 
-            {phase === "app" && (
+            {phase === "app" && !gated && (
               <PhaseLayer
                 key="app"
                 enter={enter}

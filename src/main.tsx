@@ -5,7 +5,11 @@ import "@fontsource-variable/montserrat";
 import App from "./App";
 import { rememberedTheme } from "@/lib/themes";
 import { rememberedLanguage, setLanguage } from "@/lib/i18n";
+import { useAuth } from "@/stores/auth";
 import "./index.css";
+
+// read the saved account session while the splash plays
+useAuth.getState().init();
 
 // The desktop app has its own menus; suppress the webview's context menu outside text fields.
 window.addEventListener("contextmenu", (e) => {

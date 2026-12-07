@@ -25,6 +25,7 @@ pub mod processes;
 pub mod report;
 pub mod saves;
 pub mod selfupdate;
+pub mod session;
 pub mod shaders;
 pub mod tierbuild;
 pub mod trainer;
@@ -73,6 +74,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            session::session_get,
+            session::session_set,
+            session::session_clear,
             astra::astra_get,
             astra::astra_save,
             astra::astra_untested_get,
