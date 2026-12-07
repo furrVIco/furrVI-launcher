@@ -687,7 +687,8 @@ pub struct LaunchInput<'a> {
 /// The PowerShell arguments for `Launch-Custom.ps1`; graphics come from the MID settings.
 pub fn launch_args(i: &LaunchInput, exe: &Path, script: &Path) -> Vec<String> {
     let g = &i.cfg.graphics.custom;
-    let fps_overlay = i.layout.gta_root.join(r"cool_fox-release\strong3\displayed-fps-overlay\Start-DisplayedFpsOverlay.ps1");
+    // the launcher's own copy of the FPS counter, written next to the scripts folder (`prepare`)
+    let fps_overlay = overlay_root(i.script_dir).join(r"fps-overlay\Start-DisplayedFpsOverlay.ps1");
     let mut a: Vec<String> = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"].map(String::from).to_vec();
     a.push(script.display().to_string());
     let mut kv = |k: &str, v: String| {
@@ -721,6 +722,11 @@ pub fn launch_args(i: &LaunchInput, exe: &Path, script: &Path) -> Vec<String> {
     a
 }
 
+/// The launcher's config folder (the scripts folder's parent), where the FPS counter is written.
+fn overlay_root(script_dir: &Path) -> &Path {
+    script_dir.parent().unwrap_or(script_dir)
+}
+
 /// The Graphics page's Custom game settings (settings.xml values), written by `prepare` for the script.
 pub fn custom_settings_file(script_dir: &Path) -> PathBuf {
     script_dir.join("furrvi-settings-custom.json")
@@ -741,6 +747,12 @@ pub fn prepare(i: &LaunchInput) -> Result<(PathBuf, Vec<String>), String> {
     game.sanitize();
     game.env.clear();
     std::fs::write(custom_settings_file(i.script_dir), serde_json::to_vec_pretty(&game).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    if i.cfg.trainer.fps_counter {
+        // a counter that can't be written only means no counter (the script checks the path)
+        if let Err(e) = crate::fps_overlay::stage(overlay_root(i.script_dir)) {
+            eprintln!("FurrVI: FPS counter not staged: {e}");
+        }
+    }
     let args = launch_args(i, &exe, &script);
     let env = env_file(i.build);
     if let Some(p) = env.parent() {

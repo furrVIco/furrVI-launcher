@@ -369,6 +369,11 @@
   -webkit-app-region: drag;
   app-region: drag;
 }
+/* things drawn over a drag region (the friends panel, menus) take clicks there instead of moving the window */
+@utility no-drag {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
 
 html,
 body,

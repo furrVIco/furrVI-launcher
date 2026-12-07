@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, Download, FileBarChart, History, RefreshCw, Search } from "lucide-react";
-import type { RunInfo, RunReport, Tier } from "@/types/api";
+import type { RunInfo, RunReport } from "@/types/api";
 import { api, isTauri } from "@/services/api";
 import { useApp } from "@/stores/app";
-import { useMonitor } from "@/hooks";
 import { Badge, PageHeader, Panel, PanelTitle, SectionLabel, Spinner } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/controls";
-import { PerfReadout } from "@/components/launcher/PerfReadout";
 import { clock, FRAME_PARTS, lineChart, num, partsChart, reportHtml, tiles } from "@/lib/report";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -17,13 +15,9 @@ const TIER_TONE: Record<RunInfo["tier"], "brand" | "cyan" | "muted"> = { mid: "b
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const mb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 
-/** Run: the latest runs of every build, the live readout, and a report for any run (shown here, exportable as HTML). */
+/** Run: the latest runs of every build, and a report for any run (shown here, exportable as HTML). */
 export function Runs() {
   const toast = useApp((s) => s.toast);
-  const selected = useApp((s) => s.config!.selectedTier);
-  const runtime = useApp((s) => s.runtime);
-  const liveTier: Tier = runtime?.processes.find((p) => p.tier)?.tier ?? runtime?.launch?.tier ?? selected;
-  const mon = useMonitor(liveTier, true, 120);
   const [runs, setRuns] = useState<RunInfo[] | null>(null);
   const [report, setReport] = useState<RunReport | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
@@ -58,13 +52,13 @@ export function Runs() {
         image="/assets/pages/tools.webp"
         eyebrow={tr("Play. Measure. Compare.")}
         title={tr("Run")}
-        description={tr("Your latest runs, how the game runs right now, and a full report for any run.")}
+        description={tr("Your latest runs, and a full report for any run.")}
         right={
           <Button size="lg" onClick={() => void refresh()}>
             <RefreshCw className="h-4 w-4" />{" "}{tr("Refresh")}</Button>
         }
       />
-      <div className="grid items-start gap-[clamp(16px,1.8vh,24px)] @min-[900px]:grid-cols-[minmax(0,1fr)_clamp(340px,34vw,560px)]">
+      <div>
         <div>
           <SectionLabel>{tr("Latest runs")}</SectionLabel>
           <Panel>
@@ -75,9 +69,10 @@ export function Runs() {
             ) : (
               <ul className="divide-y divide-white/[0.06]">
                 {runs.slice(0, 30).map((r) => (
-                  <li key={r.path} className="flex items-center gap-3 py-2.5">
-                    {/* a long build name fits what it can and ends in "…" (the badge is a flex box, so the text needs its own span) */}
-                    <Badge tone={TIER_TONE[r.tier]} className="w-[128px] shrink-0 justify-center normal-case tracking-normal" title={tr(r.label)}>
+                  <li key={r.path} className="flex items-center gap-4 py-2.5">
+                    {/* one pill width for every build, its name centred, so the file names line up; a long build name
+                        ends in "…" (the badge is a flex box, so the text needs its own span) */}
+                    <Badge tone={TIER_TONE[r.tier]} className="w-[84px] shrink-0 justify-center normal-case tracking-normal" title={tr(r.label)}>
                       <span className="min-w-0 truncate">{tr(r.label)}</span>
                     </Badge>
                     <div className="min-w-0 flex-1">
@@ -94,12 +89,6 @@ export function Runs() {
                 ))}
               </ul>
             )}
-          </Panel>
-        </div>
-        <div>
-          <SectionLabel>{tr("Live performance")}</SectionLabel>
-          <Panel>
-            <PerfReadout mon={mon} accent="brand" />
           </Panel>
         </div>
       </div>

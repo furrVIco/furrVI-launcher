@@ -475,12 +475,25 @@ pub struct AppPrefs {
     pub startup: StartupBehavior,
     pub minimize: MinimizeBehavior,
     pub last_screen: Option<String>,
+    /// Home cards hidden with Archive ("high", "max", "astra", "potato"); their files and settings stay.
+    pub archived: Vec<String>,
+    /// Themes made from the player's own pictures (the picture is kept in <config>\themes\<id>.txt).
+    pub custom_themes: Vec<CustomTheme>,
+    /// The custom theme in use (its picture behind the window, on the Default colours), if any.
+    pub custom_theme: Option<String>,
     pub reduce_motion: bool,
     /// The launcher's language: "en", "fr", "es", "ar", "pt-BR", "ckb", "de", "lb", "it" or "ru" (empty: not chosen yet, English).
     /// Kept as text so a language added later never makes an older config unreadable.
     pub language: String,
     /// Discord Rich Presence switched off (it's on unless the player turns it off).
     pub discord_presence_off: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct CustomTheme {
+    pub id: String,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

@@ -142,7 +142,10 @@ export function PageHeader({
   description,
   right,
   image = "/assets/hero-bg.webp",
+  compact,
 }: {
+  /** no tall hero space above the title (pages with little in the header) */
+  compact?: boolean;
   eyebrow?: string;
   title: string;
   description?: ReactNode;
@@ -154,7 +157,7 @@ export function PageHeader({
   useEffect(() => setBackdrop(image), [image, setBackdrop]);
 
   return (
-    <header style={HERO} className="flex min-h-[var(--ph-min-h)] shrink-0 flex-col items-start justify-end pb-[var(--ph-pb)] [text-shadow:0_1px_18px_rgb(0_0_0/0.35)]">
+    <header style={HERO} className={cn("flex shrink-0 flex-col items-start justify-end pb-[var(--ph-pb)] [text-shadow:0_1px_18px_rgb(0_0_0/0.35)]", !compact && "min-h-[var(--ph-min-h)]")}>
       {eyebrow && <p className="text-[length:var(--ph-eyebrow)] font-semibold uppercase leading-none tracking-[0.14em] text-white/75">{tr(eyebrow)}</p>}
       <h1 className="-ml-[0.04em] mt-[var(--ph-gap)] text-[length:var(--ph-title)] font-semibold leading-[0.92] tracking-[-0.045em] text-white">{tr(title)}</h1>
       {description && <p className="mt-[var(--ph-gap)] max-w-[var(--ph-lead-w)] text-[length:var(--ph-lead)] leading-relaxed text-white/70">{tr(description)}</p>}

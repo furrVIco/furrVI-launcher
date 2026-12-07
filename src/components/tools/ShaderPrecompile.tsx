@@ -70,7 +70,7 @@ export function ShaderPrecompile() {
       <PanelTitle
         icon={<Cpu className="h-4 w-4" />}
         title={tr("Pre-compile shaders")}
-        hint={tr("Pre-compile before playing. The standard run warms pipelines from earlier sessions. On furrVI MAX, you can also warm every known pipeline. On ASTRA it runs larp's start warm-up on its own. A full run can take longer.")}
+        hint={tr("Warms each build's shaders before you play, so the game stutters less.")}
       />
       {targets === null ? (
         <div className="flex items-center gap-2 text-sm text-muted">
@@ -141,7 +141,6 @@ export function ShaderPrecompile() {
           })}
         </ul>
       )}
-      <p className="mt-3 text-xs text-muted">{tr("Runs in the background at low priority with the same settings a start uses. A build update or a changed host setting means pre-compiling again. The game can't start while it runs.")}</p>
     </Panel>
   );
 }

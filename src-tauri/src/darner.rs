@@ -411,6 +411,7 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     if state.shader_jobs.lock().unwrap().values().any(|j| j.lock().unwrap().step == crate::shaders::Step::Running) {
         return Err("Shaders are being pre-compiled. Play after that (or stop it in Tools).".into());
     }
+    state.set_last_start(crate::commands::LastStart::Max);
     let p = load(&state.config_dir);
     let cfg = state.cfg.lock().unwrap().clone();
     let (exe, game, cache) = resolved(&p, &found(&cfg));

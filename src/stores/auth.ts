@@ -25,7 +25,17 @@ interface AuthState {
   resendSignUp: (email: string) => Promise<void>;
   sendResetCode: (email: string) => Promise<void>;
   resetPassword: (email: string, code: string, password: string) => Promise<void>;
+  /** Whether nobody has this username yet (case-insensitive); null when the server can't say. */
+  usernameAvailable: (name: string) => Promise<boolean | null>;
   acceptTerms: () => Promise<void>;
+  /** Deletes the signed-in account for good, after checking its password again, and signs out. */
+  deleteAccount: (password: string) => Promise<void>;
+  /** Checks the current password, then sets the new one. */
+  changePassword: (current: string, next: string) => Promise<void>;
+  /** Asks for an email change: codes are emailed (to the new address, and to the old one with secure change on). */
+  startEmailChange: (email: string) => Promise<void>;
+  /** One code from the email change; "other" when the code sent to the other address is still needed. */
+  confirmEmailChange: (email: string, code: string) => Promise<"done" | "other">;
   signOut: () => Promise<void>;
 }
 
@@ -43,7 +53,7 @@ export function authMessage(e: unknown): string {
   if (code === "over_email_send_rate_limit" || code === "over_request_rate_limit") return "Too many tries. Wait a minute and try again.";
   if (code === "otp_expired" || /token has expired or is invalid/i.test(m)) return "That code is wrong or has expired. Ask for a new one.";
   // the profile trigger refuses a username that's taken (unique index) or malformed (check constraint)
-  if (/database error saving new user/i.test(m)) return "That username is taken or not allowed. Try another.";
+  if (/database error saving new user/i.test(m)) return "That username is already taken, or this email address can't be used. Try another.";
   if (/failed to fetch|network/i.test(m)) return "Can't reach the FurrVI account server. Check your connection.";
   return m;
 }
@@ -105,8 +115,59 @@ export const useAuth = create<AuthState>((set) => ({
     check(await sb.auth.updateUser({ password }));
   },
 
+  usernameAvailable: async (name) => {
+    if (!supabase) return null;
+    // supabase/migrations/20261206010000_username_unique.sql; the unique index decides in the end either way
+    const { data, error } = await supabase.rpc("username_available", { name: name.trim() });
+    return error || typeof data !== "boolean" ? null : data;
+  },
+
   acceptTerms: async () => {
     check(await need().auth.updateUser({ data: acceptanceMeta() }));
+  },
+
+  deleteAccount: async (password) => {
+    const sb = need();
+    const email = (await sb.auth.getSession()).data.session?.user.email;
+    if (!email) throw new Error("Sign in again to delete your account.");
+    // the password again, so an open launcher alone can't delete someone's account
+    try {
+      check(await sb.auth.signInWithPassword({ email, password }));
+    } catch (e) {
+      if ((e as { code?: string })?.code === "invalid_credentials") throw new Error("That password is wrong.");
+      throw e;
+    }
+    // supabase/migrations/20261206020000_delete_account.sql: deletes auth.uid() only
+    const { error } = await sb.rpc("delete_my_account");
+    if (error) throw error;
+    // the account and its sessions are gone on the server; drop the saved one here
+    await sb.auth.signOut({ scope: "local" }).catch(() => undefined);
+    set({ session: null, status: "out" });
+  },
+
+  changePassword: async (current, next) => {
+    const sb = need();
+    const email = (await sb.auth.getSession()).data.session?.user.email;
+    if (!email) throw new Error("Sign in again to change your password.");
+    try {
+      check(await sb.auth.signInWithPassword({ email, password: current }));
+    } catch (e) {
+      if ((e as { code?: string })?.code === "invalid_credentials") throw new Error("Your current password is wrong.");
+      throw e;
+    }
+    check(await sb.auth.updateUser({ password: next }));
+  },
+
+  startEmailChange: async (email) => {
+    check(await need().auth.updateUser({ email: email.trim() }));
+  },
+
+  confirmEmailChange: async (email, code) => {
+    const sb = need();
+    const r = check(await sb.auth.verifyOtp({ email: email.trim(), token: code.trim(), type: "email_change" }));
+    // with "Secure email change" on, both addresses get a code and the change waits for the second one
+    const user = r.data.user ?? (await sb.auth.getUser()).data.user;
+    return user?.new_email ? "other" : "done";
   },
 
   signOut: async () => {

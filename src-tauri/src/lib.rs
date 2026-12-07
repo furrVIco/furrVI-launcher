@@ -26,6 +26,9 @@ pub mod report;
 pub mod saves;
 pub mod selfupdate;
 pub mod session;
+pub mod email_check;
+pub mod fps_overlay;
+pub mod news;
 pub mod shaders;
 pub mod tierbuild;
 pub mod trainer;
@@ -77,6 +80,12 @@ pub fn run() {
             session::session_get,
             session::session_set,
             session::session_clear,
+            email_check::email_domain_check,
+            news::news_feed,
+            commands::restart_launcher,
+            commands::custom_theme_save,
+            commands::custom_theme_read,
+            commands::custom_theme_delete,
             astra::astra_get,
             astra::astra_save,
             astra::astra_untested_get,

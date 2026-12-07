@@ -1138,6 +1138,25 @@ static AUTO_JOB: [std::sync::Mutex<Option<crate::shaders::Job>>; 2] = [std::sync
 /// fails or that the player stops isn't started again and again.
 static AUTO_TRIED: std::sync::Mutex<Vec<(String, u64, u64)>> = std::sync::Mutex::new(Vec::new());
 
+/// `shaders/auto-tried.json`: the builds already pre-compiled by themselves once, across launcher starts.
+fn auto_tried_path(config_dir: &Path) -> PathBuf {
+    config_dir.join("shaders").join("auto-tried.json")
+}
+
+fn load_auto_tried(config_dir: &Path) -> Vec<(String, u64, u64)> {
+    std::fs::read_to_string(auto_tried_path(config_dir)).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+fn save_auto_tried(config_dir: &Path, tried: &[(String, u64, u64)]) {
+    let path = auto_tried_path(config_dir);
+    let _ = std::fs::create_dir_all(path.parent().unwrap_or(config_dir));
+    // the last few builds are enough
+    let keep = &tried[tried.len().saturating_sub(20)..];
+    if let Ok(s) = serde_json::to_string(keep) {
+        let _ = std::fs::write(path, s);
+    }
+}
+
 fn stamp_of(exe: &Path) -> Option<(String, u64, u64)> {
     let m = std::fs::metadata(exe).ok()?;
     let modified = m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
@@ -1183,10 +1202,16 @@ fn auto_precompile(state: &AppState, ed: Edition) -> Option<String> {
     let stamp = stamp_of(&r.exe)?;
     {
         let mut tried = AUTO_TRIED.lock().unwrap();
+        // kept on disk too: a pre-compile the player stopped (or that failed) leaves no marker, and without this every
+        // launcher start would begin it again 15 s in, which looks like the game starting by itself
+        if tried.is_empty() {
+            *tried = load_auto_tried(&state.config_dir);
+        }
         if tried.contains(&stamp) {
             return None;
         }
         tried.push(stamp);
+        save_auto_tried(&state.config_dir, &tried);
     }
     let (cmd, log, exe) = precompile_command(state, ed).ok()?;
     let job = crate::shaders::start_larp(cmd, ed.key(), &state.config_dir, log, exe).ok()?;
@@ -1221,7 +1246,10 @@ fn stop_auto_precompile_of(state: &AppState, ed: Edition) -> bool {
 
 #[tauri::command]
 pub async fn astra_launch(state: State<'_, AppState>, edition: Option<String>) -> Result<String, String> {
-    launch_edition(state.inner(), Edition::of(edition.as_deref()), None).await
+    let ed = Edition::of(edition.as_deref());
+    let log = launch_edition(state.inner(), ed, None).await?;
+    state.set_last_start(crate::commands::LastStart::Larp(ed));
+    Ok(log)
 }
 
 /// Starts ASTRA, or a larp custom build with ASTRA's settings; the log's path.
@@ -1306,6 +1334,11 @@ pub async fn launch_edition(state: &AppState, ed: Edition, build: Option<&LarpBu
         cmd.creation_flags(0x0800_0000);
     }
     cmd.spawn().map_err(|e| format!("Could not start larp: {e}"))?;
+    if cfg.trainer.fps_counter {
+        if let Some(name) = exe.file_stem() {
+            crate::fps_overlay::start(&state.config_dir, &name.to_string_lossy(), None);
+        }
+    }
     crate::commands::queue_start_commands(state);
     Ok(log.display().to_string())
 }

@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useApp } from "@/stores/app";
 import { cn } from "@/lib/cn";
 import { themedArt } from "@/lib/themes";
+import { useActiveCustomArt } from "@/lib/customThemes";
 import { LANGS, language } from "@/lib/i18n";
 
 /** the Launch art, shown for any page whose own picture is missing */
@@ -18,13 +19,16 @@ const fade = "absolute inset-0 transition-opacity duration-700";
 
 export function AppBackdrop({ hero }: { hero: boolean }) {
   const theme = useApp((s) => s.config?.app.theme);
-  const wanted = themedArt(theme, useApp((s) => s.backdrop));
+  const custom = useActiveCustomArt();
+  const themed = themedArt(theme, useApp((s) => s.backdrop));
+  // a custom theme shows the player's own picture behind every page
+  const wanted = custom ?? themed;
   const [missing, setMissing] = useState<string | null>(null);
   const src = wanted === missing ? FALLBACK_ART : wanted;
   // the character art keeps its subjects in view on the right as the window narrows
   // right-to-left languages put the page on the right, so the dark side is mirrored to sit under it
   const side = LANGS.find((l) => l.id === language())?.rtl ? "270deg" : "90deg";
-  const characters = src === FALLBACK_ART || src.includes("/assets/pages/") || src.includes("/assets/themes/hero");
+  const characters = !custom && (src === FALLBACK_ART || src.includes("/assets/pages/") || src.includes("/assets/themes/hero"));
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden bg-base" aria-hidden>

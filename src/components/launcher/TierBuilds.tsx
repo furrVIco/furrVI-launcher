@@ -1,3 +1,4 @@
+import { ArchiveItem } from "@/components/launcher/Archive";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { Cpu, Download, ExternalLink, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
@@ -307,6 +308,7 @@ export function TierCardMenu({ tier, className }: { tier: Tier; className?: stri
             <Trash2 className="size-4" />
             {tr("Delete")}
           </button>
+          <ArchiveItem build={tier === "mid" ? "high" : tier} className={item} onDone={() => setOpen(false)} />
         </div>
       )}
       <ConfirmDialog
@@ -344,7 +346,6 @@ const fmtSize = (n: number) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB
 
 /** Settings → Updates: each build's installed and latest version, Check for updates, and Install update. */
 export function TierUpdatesPanel() {
-  const mid = useTierBuild("mid");
   const high = useTierBuild("high");
   const { latest, checking, check, install } = useTierBuilds();
   useEffect(() => {
@@ -359,8 +360,9 @@ export function TierUpdatesPanel() {
           <RefreshCw className="size-3.5" /> {tr("Check for updates")}
         </Button>
       </div>
-      {([mid, high] as (TierBuildStatus | undefined)[]).map((b, i) => {
-        const tier = (["mid", "high"] as Tier[])[i];
+      {/* MID isn't offered on Home any more: only HIGH here */}
+      {([high] as (TierBuildStatus | undefined)[]).map((b, i) => {
+        const tier = (["high"] as Tier[])[i];
         const rel = latest[tier];
         const release = rel && !("error" in rel) ? rel : null;
         const active = jobActive(b);

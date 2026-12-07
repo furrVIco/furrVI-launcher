@@ -29,6 +29,23 @@ pub struct AppState {
     /// Shader pre-compiles by build ("mid", "high", "custom:<id>").
     pub shader_jobs: Mutex<std::collections::HashMap<String, crate::shaders::Job>>,
     pub chat: std::sync::Arc<crate::chatbridge::Bridge>,
+    /// What Play started last, so Tools' Restart starts the same build again.
+    pub last_start: Mutex<Option<LastStart>>,
+}
+
+/// The build a Play started: MID / HIGH, an ASTRA / POTATO card, MAX, or a custom build (its id).
+#[derive(Debug, Clone, PartialEq)]
+pub enum LastStart {
+    Tier(Tier),
+    Larp(crate::astra::Edition),
+    Max,
+    Custom(String),
+}
+
+impl AppState {
+    pub fn set_last_start(&self, s: LastStart) {
+        *self.last_start.lock().unwrap() = Some(s);
+    }
 }
 
 impl AppState {
@@ -46,6 +63,7 @@ impl AppState {
             tier_jobs: Mutex::new(std::collections::HashMap::new()),
             shader_jobs: Mutex::new(std::collections::HashMap::new()),
             chat: Default::default(),
+            last_start: Mutex::new(None),
             config_dir,
         }
     }
@@ -489,6 +507,7 @@ fn start(state: &AppState, tier: Tier) -> Result<runner::LaunchSnapshot, String>
         crate::advanced::write(&state.config_dir, tier, &adv).map_err(|e| format!("advanced settings not written: {e}"))?;
     }
     let running = runner::spawn(&plan, &state.logs_dir)?;
+    state.set_last_start(LastStart::Tier(tier));
     record_tier_launch(state, tier, &plan);
     if tier == Tier::High {
         let sync = launcher::high::MenuSync::of(&state.cfg.lock().unwrap().graphics.high);
@@ -581,8 +600,16 @@ pub fn close_game(confirmed: bool) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-pub async fn restart_game(state: State<'_, AppState>, confirmed: bool, tier: Tier) -> Result<runner::LaunchSnapshot, String> {
+pub async fn restart_game(state: State<'_, AppState>, confirmed: bool, tier: Tier) -> Result<Option<runner::LaunchSnapshot>, String> {
     require_confirmed(confirmed)?;
+    // the build that is running (or ran last): a launcher started after the game only knows MAX by its process
+    let again = state.last_start.lock().unwrap().clone().unwrap_or_else(|| {
+        if processes::list_game_processes().iter().any(|p| p.name.eq_ignore_ascii_case("darner.exe")) {
+            LastStart::Max
+        } else {
+            LastStart::Tier(tier)
+        }
+    });
     if !processes::list_game_processes().is_empty() {
         close_game(true)?;
     }
@@ -596,7 +623,12 @@ pub async fn restart_game(state: State<'_, AppState>, confirmed: bool, tier: Tie
     if !processes::list_game_processes().is_empty() {
         return Err("The game did not close within 30 seconds; not starting a second copy.".into());
     }
-    start(&state, tier)
+    match again {
+        LastStart::Tier(t) => start(&state, t).map(Some),
+        LastStart::Larp(ed) => crate::astra::launch_edition(state.inner(), ed, None).await.map(|_| None),
+        LastStart::Max => crate::darner::darner_launch(state).await.map(|_| None),
+        LastStart::Custom(id) => custom_launch(state, id).await.map(|_| None),
+    }
 }
 
 async fn tokio_sleep(ms: u64) {
@@ -988,12 +1020,59 @@ pub fn open_path(path: String) -> Result<(), String> {
     cmd.spawn().map(|_| ()).map_err(|e| format!("Could not open Explorer: {e}"))
 }
 
+/// Closes and reopens the launcher (Settings → Language: Save and restart).
+#[tauri::command]
+pub fn restart_launcher(app: tauri::AppHandle) {
+    app.restart();
+}
+
+/// Where a custom theme's picture lives: `<config>\themes\<id>.txt`, the picture as a data URL (the launcher shrinks
+/// it to WebP before saving). Ids are short and plain, so a name can never reach outside that folder.
+fn custom_theme_file(config_dir: &Path, id: &str) -> Result<PathBuf, String> {
+    if id.is_empty() || id.len() > 40 || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Unknown theme".into());
+    }
+    Ok(config_dir.join("themes").join(format!("{id}.txt")))
+}
+
+/// Saves a custom theme's picture (Settings → Themes → Upload image).
+#[tauri::command]
+pub fn custom_theme_save(state: State<AppState>, id: String, image: String) -> Result<(), String> {
+    if !image.starts_with("data:image/") || image.len() > 24 * 1024 * 1024 {
+        return Err("That picture can't be used".into());
+    }
+    let file = custom_theme_file(&state.config_dir, &id)?;
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&file, image).map_err(|e| e.to_string())
+}
+
+/// A custom theme's picture as a data URL (None when the file is gone).
+#[tauri::command]
+pub fn custom_theme_read(state: State<AppState>, id: String) -> Result<Option<String>, String> {
+    let file = custom_theme_file(&state.config_dir, &id)?;
+    Ok(std::fs::read_to_string(file).ok())
+}
+
+/// Deletes a custom theme's picture (its ⋯ menu → Delete).
+#[tauri::command]
+pub fn custom_theme_delete(state: State<AppState>, id: String) -> Result<(), String> {
+    let file = custom_theme_file(&state.config_dir, &id)?;
+    match std::fs::remove_file(file) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
 /// Opens one of the launcher’s fixed, user-requested product links in the default browser.
 #[tauri::command]
 pub fn open_external_url(url: String) -> Result<(), String> {
-    const ALLOWED: [&str; 2] = [
+    const ALLOWED: [&str; 3] = [
         "https://github.com/Orbmu2k/nvidiaProfileInspector",
         "https://store.steampowered.com/app/993090/Lossless_Scaling/",
+        // the sidebar's "Join us on Discord"
+        "https://discord.gg/furrVI",
     ];
     // Multiplayer's Tailscale setup: the download page, the machines (share) page and Tailscale's sign-in links
     const TAILSCALE: [&str; 3] = ["https://tailscale.com/download/windows", "https://login.tailscale.com/admin/machines", "https://login.tailscale.com/admin/users"];
@@ -1923,6 +2002,7 @@ pub async fn custom_remove(state: State<'_, AppState>, id: String, delete_files:
 #[tauri::command]
 pub async fn custom_launch(state: State<'_, AppState>, id: String) -> Result<String, String> {
     let b = find_custom(&state, &id)?;
+    state.set_last_start(LastStart::Custom(id.clone()));
     let running = processes::list_game_processes();
     if let Some(p) = running.first() {
         return Err(format!("{} is running (pid {}). Close it first.", p.name, p.pid));

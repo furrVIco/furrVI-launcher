@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, FileText, Lock, Mail, ShieldCheck, User } from "lucide-react";
 import { LogoMark, Wordmark } from "@/components/layout/brand";
 import { GlassWindowControls, LOGO_CORNER, WINDOW_CORNER } from "@/components/layout/TitleBar";
@@ -9,6 +9,7 @@ import { Callout, Panel, Spinner } from "@/components/ui/primitives";
 import { authMessage, useAuth } from "@/stores/auth";
 import { LEGAL, type LegalDoc } from "@/lib/legal";
 import { AUTH_UNAVAILABLE } from "@/lib/supabase";
+import { assertEmailUsable, useEmailCheck, type EmailCheck } from "@/lib/email";
 import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
 
@@ -90,6 +91,7 @@ function Field({
   onChange,
   autoComplete,
   hint,
+  note,
 }: {
   icon: ReactNode;
   label: string;
@@ -98,6 +100,8 @@ function Field({
   onChange: (v: string) => void;
   autoComplete?: string;
   hint?: string;
+  /** shown in place of the hint (e.g. the username check) */
+  note?: ReactNode;
 }) {
   return (
     <label className="block">
@@ -113,7 +117,11 @@ function Field({
           className="h-[clamp(40px,4.4vh,46px)] min-w-0 flex-1 bg-transparent text-[length:clamp(14px,1.45vh,15.5px)] text-white outline-none placeholder:text-white/30"
         />
       </div>
-      {hint && <span className="mt-1 block text-[length:clamp(11.5px,1.2vh,13px)] text-white/40">{tr(hint)}</span>}
+      {note ? (
+        <span className="mt-1 block text-[length:clamp(11.5px,1.2vh,13px)]">{note}</span>
+      ) : (
+        hint && <span className="mt-1 block text-[length:clamp(11.5px,1.2vh,13px)] text-white/40">{tr(hint)}</span>
+      )}
     </label>
   );
 }
@@ -196,9 +204,62 @@ function SignIn({ email, setEmail, notice, go }: FormProps & { notice: string | 
   );
 }
 
+/**
+ * Whether a username is free, asked of the server a moment after typing stops. "taken" blocks creating the account;
+ * the database's unique index has the final say either way (two people racing for one name).
+ */
+export function useUsernameCheck(username: string): "short" | "checking" | "free" | "taken" | "unknown" {
+  const available = useAuth((s) => s.usernameAvailable);
+  const name = username.trim();
+  const valid = USERNAME.test(name);
+  const [result, setResult] = useState<{ name: string; free: boolean | null } | null>(null);
+  useEffect(() => {
+    if (!valid) return;
+    let live = true;
+    const t = setTimeout(() => {
+      void available(name).then((free) => live && setResult({ name, free }));
+    }, 400);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [name, valid, available]);
+  if (!valid) return "short";
+  if (result?.name !== name) return "checking";
+  return result.free === null ? "unknown" : result.free ? "free" : "taken";
+}
+
+export function UsernameNote({ check }: { check: ReturnType<typeof useUsernameCheck> }) {
+  if (check === "checking") return <span className="text-white/40">{tr("Checking the name…")}</span>;
+  if (check === "free") return <span className="text-ok">{tr("This username is free.")}</span>;
+  if (check === "taken") return <span className="text-bad">{tr("This username is already taken.")}</span>;
+  return null;
+}
+
+/** Under the email field: what's wrong with it, with the likely fix as a button ("Did you mean …"). */
+function EmailNote({ check, onFix }: { check: EmailCheck; onFix: (v: string) => void }) {
+  if (check.state === "checking") return <span className="text-white/40">{tr("Checking the address…")}</span>;
+  if (check.state !== "bad") return null;
+  if (check.suggestion) {
+    return (
+      <span className="text-bad">
+        {tr("Did you mean")}{" "}
+        <button type="button" className="cursor-pointer font-semibold text-white underline underline-offset-2" onClick={() => onFix(check.suggestion!)}>
+          {check.suggestion}
+        </button>
+        ?
+      </span>
+    );
+  }
+  return <span className="text-bad">{tr(check.message ?? "")}</span>;
+}
+
 function Register({ email, setEmail, go }: FormProps) {
   const signUp = useAuth((s) => s.signUp);
+  const available = useAuth((s) => s.usernameAvailable);
   const [username, setUsername] = useState("");
+  const check = useUsernameCheck(username);
+  const mail = useEmailCheck(email);
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [terms, setTerms] = useState(false);
@@ -211,7 +272,13 @@ function Register({ email, setEmail, go }: FormProps) {
     if (password.length < 8) return setError("Passwords need at least 8 characters.");
     if (password !== again) return setError("The passwords don't match.");
     if (!terms || !privacy) return setError("Accept the Terms of Service and the Privacy Policy to create an account.");
+    if (check === "taken") return setError("That username is already taken. Try another.");
+    if (mail.state === "bad") return setError(mail.message ?? "That email address can't be used.");
     void run(async () => {
+      // the address's form, throwaway domains, typos, and whether its domain takes mail (src/lib/email.ts)
+      await assertEmailUsable(email);
+      // asked once more right before signing up, in case it was taken since
+      if ((await available(username)) === false) throw new Error("That username is already taken. Try another.");
       const r = await signUp(email, password, username);
       if (r === "confirm") go("confirm", null);
     });
@@ -222,8 +289,8 @@ function Register({ email, setEmail, go }: FormProps) {
         <Heading title={tr("Create your account")} lead={tr("One account for the FurrVI launcher.")} />
       </div>
       <Panel className="mt-6 space-y-4">
-        <Field icon={<User />} label="Username" value={username} onChange={setUsername} autoComplete="username" hint="3 to 20 letters, numbers or underscores." />
-        <Field icon={<Mail />} label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
+        <Field icon={<User />} label="Username" value={username} onChange={setUsername} autoComplete="username" hint="3 to 20 letters, numbers or underscores." note={<UsernameNote check={check} />} />
+        <Field icon={<Mail />} label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" note={<EmailNote check={mail} onFix={setEmail} />} />
         <Field icon={<Lock />} label="Password" type="password" value={password} onChange={setPassword} autoComplete="new-password" hint="At least 8 characters." />
         <Field icon={<Lock />} label="Repeat password" type="password" value={again} onChange={setAgain} autoComplete="new-password" />
         <div className="space-y-3 pt-1">
@@ -231,7 +298,7 @@ function Register({ email, setEmail, go }: FormProps) {
           <Agree checked={privacy} onChange={setPrivacy} doc="privacy" onRead={setDoc} />
         </div>
         {error && <Callout tone="bad">{tr(error)}</Callout>}
-        <Button type="submit" variant="primary" className={S.pill} loading={busy} disabled={!username || !email || !password || !again || !terms || !privacy}>{tr("Create account")}</Button>
+        <Button type="submit" variant="primary" className={S.pill} loading={busy} disabled={!username || check === "taken" || !email || mail.state === "bad" || !password || !again || !terms || !privacy}>{tr("Create account")}</Button>
       </Panel>
       <p className={cn("mt-5 text-center", S.lead)}>
         {tr("Already have an account?")}{" "}

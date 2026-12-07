@@ -12,6 +12,7 @@ export interface ThemeInfo {
 
 export const THEMES: ThemeInfo[] = [
   { id: "night", name: "Default", blurb: "FurrVI's violet and the character art.", swatch: ["#0b0b0c", "#18181b", "#9a3cff", "#ff4fd8"] },
+  { id: "og", name: "OG", blurb: "The FurrVI GT-R livery: gunmetal, magenta and the neon city.", swatch: ["#141518", "#1e2024", "#b221aa", "#5830be"] },
   { id: "obsidian", name: "Obsidian", blurb: "Near-black and graphite, no colour.", swatch: ["#08080a", "#17171a", "#a1a1aa", "#e4e4e7"] },
   { id: "arctic", name: "Arctic", blurb: "Ice blue on deep navy.", swatch: ["#06101a", "#112236", "#38bdf8", "#e0f2fe"] },
   { id: "gold", name: "Gold", blurb: "Warm gold on dark bronze.", swatch: ["#0e0b05", "#211a0e", "#eab308", "#fde68a"] },
@@ -21,7 +22,6 @@ export const THEMES: ThemeInfo[] = [
   { id: "crimson", name: "Crimson", blurb: "Blood red and rose.", swatch: ["#120507", "#280d12", "#dc2626", "#fb7185"] },
   { id: "frost", name: "Arctic Frost", blurb: "White frosted glass, light mode.", swatch: ["#f6f7f8", "#e5e7ea", "#ffffff", "#d4d6da"] },
   { id: "black", name: "Midnight Black", blurb: "Pure black and white.", swatch: ["#000000", "#0d0d0d", "#000000", "#2a2a2a"] },
-  { id: "og", name: "OG", blurb: "The FurrVI GT-R livery: gunmetal, magenta and the neon city.", swatch: ["#141518", "#1e2024", "#b221aa", "#5830be"] },
   { id: "luxembourg", name: "Luxembourg", blurb: "Sky blue with a red line.", swatch: ["#06101a", "#112131", "#00a1de", "#ed2939"] },
 ];
 

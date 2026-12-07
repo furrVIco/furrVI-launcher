@@ -27,7 +27,7 @@ You must not:
 The launcher's source code is published under its own licence, which governs the code. These terms govern the FurrVI account service and the builds FurrVI distributes.
 
 ## 6. Changes and ending
-We may change, pause or stop FurrVI or the account service at any time. We may suspend or delete accounts that break these terms. You can stop using FurrVI and ask for your account to be deleted at any time (see the Privacy Policy). If these terms change in a way that matters, the launcher will ask you to accept the new version.
+We may change, pause or stop FurrVI or the account service at any time. We may suspend or delete accounts that break these terms. You can stop using FurrVI and delete your account at any time (Settings → Account → Delete account). If these terms change in a way that matters, the launcher will ask you to accept the new version.
 
 ## 7. No warranty
 FurrVI is provided "as is", without any warranty. To the extent the law allows, the FurrVI team is not liable for any loss or damage from using it, including lost saves, game bans or damage to your computer.

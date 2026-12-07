@@ -10,15 +10,28 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { THEMES } from "@/lib/themes";
+import { addCustomTheme, deleteCustomTheme, useCustomArt } from "@/lib/customThemes";
+import { invoke } from "@tauri-apps/api/core";
+import { language, type Lang } from "@/lib/i18n";
+
+/** The pictures on the theme cards that have one (the rest show their colours). */
+const THEME_PICTURE: Partial<Record<string, string>> = { night: "/assets/home-hero.webp", og: "/assets/themes/og/hero.webp" };
 import { cn } from "@/lib/cn";
 import { Credits } from "@/components/settings/Credits";
 import { AccountPanel } from "@/components/settings/Account";
-import { UserRound } from "lucide-react";
+import { FileText, ImagePlus, MoreHorizontal, Trash2, UserRound } from "lucide-react";
+import { LegalDialog } from "@/pages/Auth";
+import type { LegalDoc } from "@/lib/legal";
 
 import { tr } from "@/lib/i18n";
 import { LanguagePicker } from "@/components/settings/LanguagePicker";
 type Tab = "general" | "account" | "language" | "themes" | "paths" | "updates" | "about";
 let lastTab: Tab = "general";
+/** Opens Settings on this tab next (the account menu's "Account settings"), and switches an open Settings to it. */
+export function showSettingsTab(t: Tab) {
+  lastTab = t;
+  window.dispatchEvent(new CustomEvent("furrvi:settings-tab", { detail: t }));
+}
 const TABS: { id: Tab; label: string; icon: typeof Info }[] = [
   { id: "general", label: "General", icon: Settings2 },
   { id: "account", label: "Account", icon: UserRound },
@@ -63,8 +76,14 @@ export function Settings() {
     lastTab = t;
     setTabState(t);
   };
+  useEffect(() => {
+    const on = (e: Event) => setTabState((e as CustomEvent<Tab>).detail);
+    window.addEventListener("furrvi:settings-tab", on);
+    return () => window.removeEventListener("furrvi:settings-tab", on);
+  }, []);
   const [layout, setLayout] = useState<LayoutInfo | null>(boot?.layout ?? null);
   const [confirmSetup, setConfirmSetup] = useState(false);
+  const [doc, setDoc] = useState<LegalDoc | null>(null);
   const [autostart, setAutostart] = useState<{ enabled: boolean; currentExe: boolean } | null>(null);
   const err = (e: unknown) => String(e instanceof Error ? e.message : e);
 
@@ -213,42 +232,41 @@ export function Settings() {
 
       {tab === "language" && (
         <div className="@container">
-          <LanguagePicker />
-          <p className="mt-4 text-[clamp(12.5px,1.3vh,14px)] text-muted">{tr("The launcher switches at once. Game text is not changed: the game keeps its own language setting.")}</p>
+          <LanguageTab />
         </div>
       )}
 
       {tab === "themes" && (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-[clamp(14px,1.6vh,20px)]">
           {THEMES.map((t) => {
-            const on = config.app.theme === t.id;
+            const on = config.app.theme === t.id && !config.app.customTheme;
             const accent = t.swatch[2];
             return (
-              <button
+              <ThemeCard
                 key={t.id}
-                onClick={() => update((c) => void (c.app.theme = t.id))}
-                aria-pressed={on}
-                className={cn(
-                  "group relative cursor-pointer overflow-hidden rounded-2xl text-left outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-white",
-                  on ? "ring-2 ring-white" : "ring-1 ring-white/10 hover:ring-white/40",
-                )}
+                on={on}
+                name={tr(t.name)}
+                blurb={tr(t.blurb)}
+                onPick={() => update((c) => void ((c.app.theme = t.id), (c.app.customTheme = null)))}
+                background={`radial-gradient(90% 120% at 100% 0%, rgb(255 255 255 / 0.38), rgb(255 255 255 / 0.08) 38%, transparent 62%), linear-gradient(200deg, ${accent} 0%, color-mix(in srgb, ${accent} 62%, black) 100%)`}
               >
-                {/* the preview is the theme's main colour, deepening to the bottom left, with soft light from the top right */}
-                <div
-                  className="relative h-[96px] overflow-hidden"
-                  style={{
-                    background: `radial-gradient(90% 120% at 100% 0%, rgb(255 255 255 / 0.38), rgb(255 255 255 / 0.08) 38%, transparent 62%), linear-gradient(200deg, ${accent} 0%, color-mix(in srgb, ${accent} 62%, black) 100%)`,
-                  }}
-                >
-                  <span className="absolute inset-x-0 top-0 h-px bg-gradient-to-l from-white/60 via-white/15 to-transparent" />
-                </div>
-                <div className="glass-tile px-4 py-3">
-                  <div className="text-[clamp(14px,1.5vh,16px)] font-semibold text-strong">{tr(t.name)}</div>
-                  <div className="text-[clamp(11.5px,1.2vh,13px)] text-muted">{tr(t.blurb)}</div>
-                </div>
-              </button>
+                {/* Default shows FurrVI's character art, OG its own art, Luxembourg the flag the Language tab uses */}
+                {THEME_PICTURE[t.id] && <img src={THEME_PICTURE[t.id]} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover object-[70%_25%]" />}
+                {t.id === "luxembourg" && (
+                  // the Language tab's flag, edge to edge
+                  <span className="absolute inset-0 grid grid-rows-3">
+                    <span className="bg-[#EA141D]" />
+                    <span className="bg-white" />
+                    <span className="bg-[#51ADDA]" />
+                  </span>
+                )}
+              </ThemeCard>
             );
           })}
+          {(config.app.customThemes ?? []).map((t) => (
+            <CustomThemeCard key={t.id} id={t.id} name={t.name} on={config.app.customTheme === t.id} />
+          ))}
+          <UploadThemeCard />
         </div>
       )}
 
@@ -311,22 +329,37 @@ export function Settings() {
 
       {tab === "about" && (
         <div className="grid items-start gap-[clamp(16px,1.8vh,24px)] @min-[1000px]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-          <Panel>
-            <KV k="FurrVI" v={`${boot?.appVersion ?? "?"}`} />
-            <div className="my-2">
-              <Button size="sm" variant="secondary" onClick={() => setTab("updates")}>
-                <Download className="size-3.5" /> {tr("Check for launcher updates")}
-              </Button>
-            </div>
-            <KV k="Settings file" v={<span className="selectable break-all font-mono text-[clamp(11px,1.15vh,12.5px)]">{tr(boot?.configPath)}</span>} />
-            <KV k="Launcher logs" v={<span className="selectable break-all font-mono text-[clamp(11px,1.15vh,12.5px)]">{tr(boot?.logsDir)}</span>} />
-            <KV k="Config schema" v={`v${config.version}`} />
-            <p className="mt-3 text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">{tr("FurrVI runs the MID and HIGH launcher scripts with your settings as parameters and never edits the frozen build, backups or the canonical trainer files.")}</p>
-            {!isTauri && <div className="mt-2 text-[clamp(12px,1.25vh,13.5px)] text-warn">{tr("Preview mode: nothing here is read from disk.")}</div>}
-          </Panel>
+          {/* left: the launcher, then its legal documents right under it; right: the credits */}
+          <div className="grid gap-[clamp(16px,1.8vh,24px)]">
+            <Panel>
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-[clamp(15px,1.6vh,17px)] font-semibold text-strong">FurrVI</div>
+                  <div className="text-[clamp(12px,1.25vh,13.5px)] text-muted">{tr("Version {0}", boot?.appVersion ?? "?")}</div>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => setTab("updates")}>
+                  <Download className="size-3.5" /> {tr("Check for updates")}
+                </Button>
+              </div>
+              <dl className="mt-4 space-y-3 border-t border-white/[0.06] pt-4">
+                <AboutRow label="Settings file" mono>{boot?.configPath}</AboutRow>
+                <AboutRow label="Launcher logs" mono>{boot?.logsDir}</AboutRow>
+                <AboutRow label="Config schema">{`v${config.version}`}</AboutRow>
+              </dl>
+              {!isTauri && <div className="mt-3 text-[clamp(12px,1.25vh,13.5px)] text-warn">{tr("Preview mode: nothing here is read from disk.")}</div>}
+            </Panel>
+            <Panel>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" onClick={() => setDoc("terms")}><FileText className="h-3.5 w-3.5" /> {tr("Terms of Service")}</Button>
+                <Button size="sm" onClick={() => setDoc("privacy")}><FileText className="h-3.5 w-3.5" /> {tr("Privacy Policy")}</Button>
+              </div>
+              <p className="mt-3 text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">{tr("To see or export your account data, ask on the FurrVI Discord.")}</p>
+            </Panel>
+          </div>
           <Panel>
             <Credits />
           </Panel>
+          <LegalDialog doc={doc} onClose={() => setDoc(null)} />
         </div>
       )}
 
@@ -343,5 +376,163 @@ export function Settings() {
         }}
       />
     </div>
+  );
+}
+
+/** Settings → Language: pick a card, then Save and restart (the launcher reopens in that language). */
+function LanguageTab() {
+  const current = (useApp((s) => s.config?.app.language) || language()) as Lang;
+  const [pick, setPick] = useState<Lang>(current);
+  const [busy, setBusy] = useState(false);
+  const changed = pick !== current;
+  const saveAndRestart = async () => {
+    setBusy(true);
+    useApp.getState().update((c) => void (c.app.language = pick));
+    await useApp.getState().saveNow();
+    if (isTauri) await invoke("restart_launcher");
+    else setBusy(false);
+  };
+  return (
+    <>
+      <LanguagePicker size="xl" value={pick} onSelect={setPick} />
+      {changed && (
+        <div className="mt-[clamp(16px,2vh,24px)] flex justify-end">
+          <Button variant="primary" size="lg" loading={busy} onClick={() => void saveAndRestart()}>
+            <RotateCcw className="h-4 w-4" />{" "}{tr("Save and restart")}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** About's rows: the name above, the value under it, both left-aligned (long paths wrap without a ragged edge). */
+function AboutRow({ label, mono, children }: { label: string; mono?: boolean; children: React.ReactNode }) {
+  return (
+    <div>
+      <dt className="text-[clamp(11.5px,1.2vh,12.5px)] text-muted">{tr(label)}</dt>
+      <dd className={cn("selectable mt-0.5 break-all text-strong", mono ? "font-mono text-[clamp(11.5px,1.2vh,12.5px)]" : "text-[clamp(13px,1.4vh,14.5px)]")}>{children}</dd>
+    </div>
+  );
+}
+
+/** A theme card: the preview fills the card to its rounded edge (the ring is drawn over it, not around it). */
+function ThemeCard({ on, name, blurb, onPick, background, menu, children }: { on: boolean; name: string; blurb: string; onPick: () => void; background: string; menu?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="group relative isolate overflow-hidden rounded-2xl [transform:translateZ(0)]">
+      <button type="button" onClick={onPick} aria-pressed={on} className="block w-full cursor-pointer text-left" style={{ outline: "none" }}>
+        <div className="relative h-[96px] overflow-hidden" style={{ background }}>
+          {children}
+        </div>
+        <div className="glass-tile px-4 py-3">
+          <div className="truncate text-[clamp(14px,1.5vh,16px)] font-semibold text-strong">{name}</div>
+          <div className="truncate text-[clamp(11.5px,1.2vh,13px)] text-muted">{blurb}</div>
+        </div>
+      </button>
+      {menu}
+      <span
+        aria-hidden
+        className={cn(
+          "pointer-events-none absolute inset-0 rounded-[inherit] ring-inset transition-shadow",
+          on ? "ring-2 ring-white" : "ring-1 ring-white/10 group-hover:ring-white/40 group-has-[:focus-visible]:ring-2 group-has-[:focus-visible]:ring-white",
+        )}
+      />
+    </div>
+  );
+}
+
+function CustomThemeCard({ id, name, on }: { id: string; name: string; on: boolean }) {
+  const update = useApp((s) => s.update);
+  const art = useCustomArt(id);
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener("mousedown", close);
+    return () => window.removeEventListener("mousedown", close);
+  }, [open]);
+  return (
+    <>
+      <ThemeCard
+        on={on}
+        name={name}
+        blurb={tr("Your picture, on the Default colours.")}
+        onPick={() => update((c) => void ((c.app.theme = "night"), (c.app.customTheme = id)))}
+        background="linear-gradient(200deg, #2a2a30, #0b0b0c)"
+        menu={
+          <div className="absolute right-2 top-2 z-10" onMouseDown={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              aria-label={tr("More")}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              onClick={() => setOpen((o) => !o)}
+              className="grid size-8 place-items-center rounded-full bg-black/55 text-white/85 backdrop-blur transition-colors hover:bg-black/75 hover:text-white"
+              style={{ outline: "none" }}
+            >
+              <MoreHorizontal className="size-4" />
+            </button>
+            {open && (
+              <div role="menu" className="absolute right-0 top-[calc(100%+6px)] w-40 rounded-xl bg-[color-mix(in_srgb,var(--surface-1)_96%,transparent)] p-1 shadow-2xl ring-1 ring-[var(--surface-line)] backdrop-blur-xl">
+                <button
+                  role="menuitem"
+                  type="button"
+                  onClick={() => (setOpen(false), setConfirm(true))}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] text-red-300 transition-colors hover:bg-white/[0.08]"
+                >
+                  <Trash2 className="size-4" />
+                  {tr("Delete")}
+                </button>
+              </div>
+            )}
+          </div>
+        }
+      >
+        {art && <img src={art} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />}
+      </ThemeCard>
+      <ConfirmDialog
+        open={confirm}
+        onOpenChange={setConfirm}
+        title={tr("Delete {0}?", name)}
+        body={tr("The theme and its picture are removed. The launcher goes back to Default if it was in use.")}
+        confirmLabel={tr("Delete")}
+        danger
+        onConfirm={() => void (setConfirm(false), deleteCustomTheme(id))}
+      />
+    </>
+  );
+}
+
+/** The last card: pick a picture and it becomes a theme. */
+function UploadThemeCard() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <label
+      className={cn(
+        "relative flex min-h-[150px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-white/15 px-4 text-center transition-colors hover:border-white/40 hover:bg-white/[0.03] has-[:focus-visible]:border-white",
+        busy && "pointer-events-none opacity-60",
+      )}
+    >
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp"
+        className="sr-only"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (!file) return;
+          setBusy(true);
+          setError(null);
+          addCustomTheme(file)
+            .catch(() => setError(tr("That picture couldn't be used.")))
+            .finally(() => setBusy(false));
+        }}
+      />
+      <ImagePlus className="size-7 text-white/70" />
+      <div className="text-[clamp(14px,1.5vh,16px)] font-semibold text-strong">{busy ? tr("Adding…") : tr("Upload image")}</div>
+      <div className="text-[clamp(11.5px,1.2vh,13px)] text-muted">{error ?? tr("PNG, JPG or WebP. It becomes the launcher's background.")}</div>
+    </label>
   );
 }

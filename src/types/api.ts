@@ -77,6 +77,12 @@ export interface AppConfig {
     startup: StartupBehavior;
     minimize: MinimizeBehavior;
     lastScreen: string | null;
+    /** Home cards hidden with Archive ("high", "max", "astra", "potato") */
+    archived?: string[];
+    /** themes made from the player's own pictures */
+    customThemes?: { id: string; name: string }[];
+    /** the custom theme in use (null: a built-in theme) */
+    customTheme?: string | null;
     reduceMotion: boolean;
     /** "en", "fr", "es", "ar", "pt-BR", "ckb", "de", "lb", "it" or "ru"; empty until chosen (English) */
     language: string;

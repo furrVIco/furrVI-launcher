@@ -1,10 +1,11 @@
 // ASTRA: the larp build (github.com/gamingwithhomie/larp) as a card beside MAX. Play starts
 // `larp.exe run <game exe> --execute --console …` with the LARP_* settings (src-tauri/src/astra.rs); its output
 // goes to a log in ASTRA's folder. Its ⋯ menu: Options, Locate larp.exe, Open in Explorer, Import/Export settings, Download/Update, Pre-compile pipelines.
+import { ArchiveItem } from "@/components/launcher/Archive";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
-import { Cpu, Download, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, MoreHorizontal, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, Cpu, Download, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, MoreHorizontal, SlidersHorizontal } from "lucide-react";
 import { exportAstraSettings, readAstraSettings } from "@/lib/settingsTransfer";
 import { api, isTauri } from "@/services/api";
 import { useApp } from "@/stores/app";
@@ -13,7 +14,8 @@ import { newer } from "@/components/launcher/Darner";
 import { PlayGlyph } from "@/components/ui/play-glyph";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/controls";
+import { Select } from "@/components/ui/controls";
+import { Group, Row, Stacked, Toggle } from "@/components/launcher/SettingsForm";
 import { themedArt } from "@/lib/themes";
 import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
@@ -523,6 +525,7 @@ function AstraMenu({ className, edition }: { className?: string; edition: Editio
             <Cpu className="size-4 text-white/60" />
             {tr("Pre-compile shaders + pipelines")}
           </button>
+          <ArchiveItem build={edition === "potato" ? "potato" : "astra"} className={item} onDone={() => setOpen(false)} />
         </div>
       )}
       {options && info && <AstraOptions info={info} edition={edition} onClose={() => setOptions(false)} />}
@@ -531,6 +534,7 @@ function AstraMenu({ className, edition }: { className?: string; edition: Editio
   );
 }
 
+const DEFAULT_PICK = "__default__";
 const field = "h-9 w-full rounded-lg bg-white/[0.06] px-3 text-[13px] text-strong ring-1 ring-inset ring-white/[0.12] outline-none focus:ring-white/40";
 
 // larp's own choices (larp-game/src/settings.rs)
@@ -632,16 +636,16 @@ function normalized(p: AstraPrefs): AstraPrefs {
 }
 
 const DISPLAY_MODES: [string, string][] = [
-  ["", "F10's (larp's own setting)"],
+  ["", "Default (F10)"],
   ["windowed", "Windowed"],
   ["borderless", "Borderless"],
   ["fullscreen", "Fullscreen"],
 ];
 
 const TEXTURE_DETAIL: [string, string][] = [
-  ["", "F10's (larp's own setting)"],
+  ["", "Default (F10)"],
   ["full", "Full"],
-  ["1 level down", "1 level down (about ¾ less video memory for near textures)"],
+  ["1 level down", "1 level down"],
   ["2 levels down", "2 levels down"],
 ];
 
@@ -660,6 +664,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
   const [ut, setUt] = useState<UntestedList | null>(null);
   const [utEdits, setUtEdits] = useState<Record<string, string>>({});
   const [utOpen, setUtOpen] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
   useEffect(() => {
     if (!isTauri) return;
     invoke<UntestedList>("astra_untested_get", { edition })
@@ -688,316 +693,210 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
       onDone?.();
     }
   };
-  const row = "grid grid-cols-[minmax(150px,220px)_1fr] items-center gap-3";
-  const label = (t: string, env: string) => (
-    <span className="text-[13px] text-soft">
-      {tr(t)} <span className="text-[11px] text-white/35">{env}</span>
-    </span>
-  );
   const select = <K extends keyof AstraPrefs>(k: K, opts: [string, string][]) => (
-    <select className={field} value={String(p[k])} onChange={(e) => set(k, (typeof p[k] === "number" ? Number(e.target.value) : e.target.value) as AstraPrefs[K])}>
-      {opts.map(([v, l]) => (
-        <option key={v} value={v}>
-          {tr(l)}
-        </option>
-      ))}
-    </select>
+    <Select
+      label={String(k)}
+      className="w-full min-w-0"
+      // the menu can't hold an empty value, so "" (the game's default) travels as a stand-in
+      value={String(p[k]) || DEFAULT_PICK}
+      onChange={(v) => {
+        const raw = v === DEFAULT_PICK ? "" : v;
+        set(k, (typeof p[k] === "number" ? Number(raw) : raw) as AstraPrefs[K]);
+      }}
+      options={opts.map(([v, l]) => ({ value: v || DEFAULT_PICK, label: tr(l) }))}
+    />
   );
   const scales = SCALES.some(([v]) => v === p.upscalerScale) ? SCALES : [...SCALES, [p.upscalerScale, p.upscalerScale] as [string, string]];
   const resolutions: [string, string][] = (RESOLUTIONS.includes(p.resolution) ? RESOLUTIONS : [...RESOLUTIONS, p.resolution]).map((r) => [r, r.replace("x", " × ")]);
+  const most = GENERATOR_MOST[p.frameGenerator] ?? 4;
+  const asked = p.frameGeneration === "off" ? 1 : Number.parseInt(p.frameGeneration, 10);
+  const ditto = p.frameGenerator === "ditto" || p.upscaler === "dittosr";
+  const job = info.dittoJob;
+  const fgMissing = !info.dittoOk || !info.fsrOk;
+  // only what needs doing shows; the rest is in each row's tooltip
+  const fgNeedsFiles = (p.frameGenerator === "ditto" || p.upscaler === "dittosr") && !info.dittoOk ? true : p.frameGenerator === "fsr" && !info.fsrOk;
+  const generatorHint =
+    p.frameGenerator === "mvfg"
+      ? "larp's own frame generation from the game's motion vectors: any card, 2x to 4x, no extra files. Needs an upscaler."
+      : p.frameGenerator === "ditto"
+        ? "One extra frame per game frame (2x). Experimental: can leave trails behind moving things."
+        : p.frameGenerator === "fsr"
+          ? "AMD FSR: one extra frame per game frame (2x)."
+          : "NVIDIA DLSS: RTX 40 and 50, up to 4x.";
+  const installFg = (
+    <Button size="sm" variant={fgNeedsFiles ? "primary" : "ghost"} disabled={!!job?.running || !!info.fsrJob?.running} onClick={() => void stores[edition].getState().installFgFiles()}>
+      {job?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
+      {job?.running
+        ? tr("Downloading") + (job.total > 0 ? ` ${Math.floor((job.received * 100) / job.total)}%` : "…")
+        : job?.failed
+          ? tr("Try again")
+          : fgMissing
+            ? tr("Install frame generator files")
+            : tr("Reinstall frame generator files")}
+    </Button>
+  );
+  const changedF10 = ut?.items.filter((i) => (utEdits[i.key] ?? i.value) !== "default").length ?? 0;
   const body = (
-    <div className="space-y-5 text-sm">
-      <section className="space-y-2">
-        <h3 className="label-micro text-white/60">{tr("Display")}</h3>
-        <div className={row}>
-          {label("Display mode", "LARP_DISPLAY_MODE")}
-          {select("displayMode", DISPLAY_MODES)}
-        </div>
-        <p className="text-[12px] text-soft">
-          {tr("larp has no exclusive fullscreen: Fullscreen and Borderless both cover the monitor with a frameless window (on Windows 11 that presents as directly as exclusive mode).")}
-        </p>
-      </section>
-      <section className="space-y-2">
-        <h3 className="label-micro text-white/60">{tr("Picture")}</h3>
-        <div className="flex items-center justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
-          <div>
-            <div className="font-semibold text-strong">{tr("Ray tracing")}</div>
-            <div className="mt-0.5 text-[12.5px] text-soft">{tr("larp's host ray tracing (LARP_RT). Off is faster; on looks like the console.")}</div>
-          </div>
-          <Switch checked={p.rt} onChange={(v) => set("rt", v)} label="Ray tracing" />
-        </div>
-        <div className={row}>
-          {label("Output resolution", "LARP_RESOLUTION")}
-          {select("resolution", resolutions)}
-        </div>
-        <div className={row}>
-          {label("Upscaler", "LARP_UPSCALER")}
-          {select("upscaler", UPSCALERS)}
-        </div>
-        <div className={row}>
-          {label("Render scale", "LARP_UPSCALER_SCALE")}
-          {select("upscalerScale", scales)}
-        </div>
-        <div className={row}>
-          {label("Sharpening", "LARP_SHARPENING")}
-          {select("sharpening", SHARPENING)}
-        </div>
-        <div className={row}>
-          {label("Texture detail", "LARP_TEXTURE_DETAIL")}
-          {select("textureDetail", TEXTURE_DETAIL)}
-        </div>
-        <div className="flex items-center justify-between gap-4 py-1">
-          {label("HDR", "LARP_HDR")}
-          <Switch checked={p.hdr} onChange={(v) => set("hdr", v)} label="HDR" />
-        </div>
-      </section>
-      <section className="space-y-2">
-        <h3 className="label-micro text-white/60">{tr("Frames")}</h3>
-        <div className={row}>
-          {label("Frame generation", "LARP_FRAME_GENERATION")}
-          {select("frameGeneration", FRAME_GEN)}
-        </div>
-        <div className={row}>
-          {label("Frame generator", "LARP_FRAME_GENERATOR")}
-          {select("frameGenerator", GENERATORS)}
-        </div>
-        {(() => {
-          const ditto = p.frameGenerator === "ditto" || p.upscaler === "dittosr";
-          const most = GENERATOR_MOST[p.frameGenerator] ?? 4;
-          const asked = p.frameGeneration === "off" ? 1 : Number.parseInt(p.frameGeneration, 10);
-          const job = info.dittoJob;
-          const missing = !info.dittoOk || !info.fsrOk;
-          const note =
-            p.frameGenerator === "mvfg"
-              ? tr("MVFG is larp's own frame generation from the game's motion vectors: any card, 2x to 4x, no extra files. It needs an upscaler (DLSS, FSR or DittoSR).")
-              : p.frameGenerator === "ditto"
-                ? info.dittoOk
-                  ? tr(
-                      "DittoSR makes one frame to each of the game's (2x). Its frame generation is experimental: DittoSR's author turned it off by default (0.5.6) and it leaves trails behind moving things. For DittoSR's sharper upscaling with cleaner in-between frames, keep the DittoSR upscaler and pick AMD FSR here.",
-                    )
-                  : tr("DittoSR's files are not installed yet: use the button below, then start {0}.", meta.label)
-                : p.frameGenerator === "fsr"
-                  ? info.fsrOk
-                    ? tr("AMD FSR makes one frame to each of the game's (2x).")
-                    : tr("AMD FSR's files are not installed yet: use the button below.")
-                  : null;
-          return (
-            <div className="space-y-2 rounded-xl bg-white/[0.04] px-3 py-2 text-[12.5px] text-soft">
-              {note && <div>{note}</div>}
-              {asked > most && (
-                <div className="text-amber-200">{tr("{0} makes at most {1}x: larp uses {1}x.", GENERATORS.find(([v]) => v === p.frameGenerator)?.[1] ?? p.frameGenerator, most)}</div>
-              )}
-              {p.upscaler === "dittosr" && !info.dittoOk && <div className="text-amber-200">{tr("The DittoSR upscaler needs DittoSR's files: use the button below.")}</div>}
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="min-w-0 flex-1 text-white/50">
-                  {missing
-                    ? tr("Frame generator files: AMD FSR {0}, DittoSR {1}. MVFG and DLSS need none.", info.fsrOk ? tr("installed") : tr("missing"), info.dittoOk ? tr("installed") : tr("missing"))
-                    : tr("Frame generator files installed: AMD FSR and DittoSR. MVFG and DLSS need none.")}
-                </span>
-                {isTauri && (
-                  <Button size="sm" variant={missing ? "primary" : "ghost"} disabled={!!job?.running || !!info.fsrJob?.running} onClick={() => void stores[edition].getState().installFgFiles()}>
-                    {job?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
-                    {job?.running
-                      ? tr("Downloading") + (job.total > 0 ? ` ${Math.floor((job.received * 100) / job.total)}%` : "…")
-                      : job?.failed
-                        ? tr("Try again")
-                        : missing
-                          ? tr("Install frame generator files")
-                          : tr("Reinstall frame generator files")}
-                  </Button>
-                )}
-                {job && (job.running || job.failed) && <span className={cn("basis-full text-[12px]", job.failed ? "text-red-300" : "text-white/50")}>{job.message}</span>}
-              </div>
-              {ditto && (
-                <>
-                  <div className={row}>
-                    {label("DittoSR sharpness", "dittosr.ini")}
-                    {select("dittoSharpness", DITTO_SHARPNESS)}
-                  </div>
-                  <div className={row}>
-                    {label("DittoSR frame weight", "dittosr.ini")}
-                    {select("dittoFrameWeight", DITTO_FRAME_WEIGHT)}
-                  </div>
-                </>
+    <div className="space-y-4 text-sm">
+      <div className="grid items-start gap-4">
+        <Group title="Picture">
+          <Row label="Display mode" hint="larp has no exclusive fullscreen: Fullscreen and Borderless both cover the monitor with a frameless window.">
+            {select("displayMode", DISPLAY_MODES)}
+          </Row>
+          <Row label="Resolution">{select("resolution", resolutions)}</Row>
+          <Row label="Upscaler">{select("upscaler", UPSCALERS)}</Row>
+          <Row label="Render scale">{select("upscalerScale", scales)}</Row>
+          <Row label="Sharpening">{select("sharpening", SHARPENING)}</Row>
+          <Row label="Texture detail" hint="1 level down uses about ¾ less video memory for near textures.">
+            {select("textureDetail", TEXTURE_DETAIL)}
+          </Row>
+          <Toggle label="Ray tracing" hint="Off is faster; on looks like the console." checked={p.rt} onChange={(v) => set("rt", v)} />
+          <Toggle label="HDR" checked={p.hdr} onChange={(v) => set("hdr", v)} />
+        </Group>
+
+        <Group title="Frames">
+          <Row
+            label="Frame generation"
+            hint={p.frameGeneration !== "off" ? `The game's ${p.frameRate} fps times ${Math.min(asked, most)}.` : "Off: you see the game's own frames."}
+          >
+            {select("frameGeneration", FRAME_GEN)}
+          </Row>
+          <Row label="Generator" hint={generatorHint}>
+            {select("frameGenerator", GENERATORS)}
+          </Row>
+          {ditto && (
+            <>
+              <Row label="DittoSR sharpness">{select("dittoSharpness", DITTO_SHARPNESS)}</Row>
+              <Row label="DittoSR frame weight">{select("dittoFrameWeight", DITTO_FRAME_WEIGHT)}</Row>
+            </>
+          )}
+          <Row label="Frame-rate cap">
+            {select("frameRate", [
+              ["30", "30"],
+              ["40", "40"],
+              ["60", "60"],
+            ])}
+          </Row>
+          <Row label="NVIDIA Reflex">{select("reflex", REFLEX)}</Row>
+          <Toggle
+            label="Limit frame-time spikes"
+            hint="A pipeline still compiling waits at most 8 ms a frame instead of freezing the game 0.3 to 3 s. Something can pop in a frame late."
+            checked={!!p.limitSpikes}
+            onChange={(v) => set("limitSpikes", v)}
+          />
+          {(fgNeedsFiles || asked > most || info.dlssFgCard === false) && (
+            <div className="space-y-2 py-2 text-[12.5px] text-amber-200">
+              {asked > most && <div>{tr("This generator makes at most {0}x: larp uses {0}x.", most)}</div>}
+              {info.dlssFgCard === false && <div>{tr("No DLSS frame generation on this card: FSR frame generation is used instead.")}</div>}
+              {fgNeedsFiles && isTauri && installFg}
+              {!info.fsrOk && info.dlssFgCard === false && isTauri && (
+                <Button size="sm" variant="primary" disabled={!!info.fsrJob?.running} onClick={() => void stores[edition].getState().installFsr()}>
+                  {info.fsrJob?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
+                  {info.fsrJob?.running ? tr("Downloading") + (info.fsrJob.total > 0 ? ` ${Math.floor((info.fsrJob.received * 100) / info.fsrJob.total)}%` : "…") : tr("Download FSR frame generation")}
+                </Button>
               )}
             </div>
-          );
-        })()}
-        {info.dlssFgCard === false && (
-          <div className="flex flex-wrap items-center gap-3 rounded-xl bg-white/[0.04] px-3 py-2 text-[12.5px] text-soft">
-            <span className="min-w-0 flex-1">
-              {info.fsrOk
-                ? tr("This card has no DLSS frame generation (RTX 40 and 50 only): with frame generation on, {0} uses AMD FSR frame generation instead.", meta.label)
-                : tr("This card has no DLSS frame generation (RTX 40 and 50 only; DLSS upscaling still works). AMD FSR frame generation works on it: the launcher downloads it by itself.")}
-            </span>
-            {!info.fsrOk && isTauri && (
-              <Button size="sm" variant="primary" disabled={!!info.fsrJob?.running} onClick={() => void stores[edition].getState().installFsr()}>
-                {info.fsrJob?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
-                {info.fsrJob?.running
-                  ? tr("Downloading") + (info.fsrJob.total > 0 ? ` ${Math.floor((info.fsrJob.received * 100) / info.fsrJob.total)}%` : "…")
-                  : info.fsrJob?.failed
-                    ? tr("Try again")
-                    : tr("Download FSR frame generation")}
-              </Button>
-            )}
-            {/* the launcher downloads it by itself on these cards; its progress and a failure show here */}
-            {!info.fsrOk && info.fsrJob && (info.fsrJob.running || info.fsrJob.failed) && (
-              <span className={cn("basis-full text-[12px]", info.fsrJob.failed ? "text-red-300" : "text-white/50")}>{info.fsrJob.message}</span>
-            )}
+          )}
+          {job && (job.running || job.failed) && <div className={cn("py-1 text-[12px]", job.failed ? "text-red-300" : "text-white/50")}>{job.message}</div>}
+          {info.fsrJob && (info.fsrJob.running || info.fsrJob.failed) && <div className={cn("py-1 text-[12px]", info.fsrJob.failed ? "text-red-300" : "text-white/50")}>{info.fsrJob.message}</div>}
+        </Group>
+
+        <Group title="Game">
+          <Row label="Console">
+            {select("console", [
+              ["series-s", "Series S"],
+              ["series-x", "Series X"],
+            ])}
+          </Row>
+          <Row label="Controls">{select("controls", CONTROLS)}</Row>
+        </Group>
+
+        <Group
+          title="larp's F10 settings"
+          right={
+            ut && ut.items.length > 0 ? (
+              <button type="button" className="cursor-pointer text-xs text-muted hover:text-white" onClick={() => setUtOpen((o) => !o)}>
+                {utOpen ? tr("Hide") : tr("Show all {0}", ut.items.length)}
+              </button>
+            ) : null
+          }
+        >
+          <p className="py-1.5 text-[12.5px] text-muted">
+            {ut?.path ? (changedF10 ? tr("{0} changed from default.", changedF10) : tr("All at default.")) : tr("Start {0} once to see them.", meta.label)}
+          </p>
+          {utOpen &&
+            UT_PAGES.flatMap(([page, title]) => {
+              const items = ut?.items.filter((i) => (i.section ?? "untested") === page) ?? [];
+              if (!items.length) return [];
+              return [
+                <div key={`h-${page}`} className="label-micro pt-3 text-white/40">
+                  {tr(title)}
+                </div>,
+                ...items.map((i) => {
+                  const v = utEdits[i.key] ?? i.value;
+                  const opts = i.values.includes(v) ? i.values : [v, ...i.values];
+                  return (
+                    <Row key={i.key} label={i.label} hint={[i.desc, i.when].filter(Boolean).join(" ")} strong={v !== "default"}>
+                      <Select
+                        label={i.label}
+                        className="w-full min-w-0"
+                        value={v}
+                        onChange={(nv) =>
+                          setUtEdits((x) => {
+                            const n = { ...x };
+                            if (nv === i.value) delete n[i.key];
+                            else n[i.key] = nv;
+                            return n;
+                          })
+                        }
+                        options={opts.map((o) => ({ value: o, label: o === "default" ? tr("Default") : o === i.pick ? tr("{0} (FurrVI pick)", o) : o }))}
+                      />
+                    </Row>
+                  );
+                }),
+              ];
+            })}
+        </Group>
+      </div>
+
+      <div>
+        <button type="button" onClick={() => setAdvanced((a) => !a)} className="flex cursor-pointer items-center gap-1.5 text-[13px] text-muted hover:text-white">
+          <ChevronDown className={cn("h-4 w-4 transition-transform", advanced && "rotate-180")} /> {tr("Advanced")}
+        </button>
+        {advanced && (
+          <div className="mt-3 grid items-start gap-4">
+            <Group title="Shaders and files">
+              <Toggle
+                label="Pre-compile new builds by itself"
+                hint={`When the ${meta.label} build changes, its pipelines are warmed in the background (window off screen), once per build. Play stops it.`}
+                checked={p.autoPrecompile !== false}
+                onChange={(v) => set("autoPrecompile", v)}
+              />
+              {isTauri && <div className="py-2">{installFg}</div>}
+              <div className="space-y-0.5 py-2 text-xs text-muted">
+                <div>{info.agilityOk ? tr("Agility SDK found.") : tr("Agility SDK missing: D3D12\\D3D12Core.dll must sit next to larp.exe.")}</div>
+                <div>{info.dlssDir ? tr("DLSS found.") : tr("DLSS: no Streamline folder found (download ASTRA or HIGH).")}</div>
+              </div>
+            </Group>
+            <Group title="Paths">
+              <Stacked label="larp.exe">
+                <input className={field} value={p.exe} onChange={(e) => set("exe", e.target.value)} placeholder={info.exe} />
+              </Stacked>
+              <Stacked label="game_scarlett_master.exe">
+                <input className={field} value={p.gameExe} onChange={(e) => set("gameExe", e.target.value)} placeholder={info.gameExe} />
+              </Stacked>
+              <Stacked label="Cache, saves, logs">
+                <input className={field} value={p.root} onChange={(e) => set("root", e.target.value)} placeholder={info.root} />
+              </Stacked>
+              <Stacked label="Extra larp settings (test runs)" hint="LARP_ names only; they win over the settings above and show in the log's name. Pre-compile leaves them out.">
+                <input className={field} value={p.extraEnv ?? ""} onChange={(e) => set("extraEnv", e.target.value)} placeholder="LARP_RT_WHOLE=1; LARP_RT_POSITIONS_MB=1024" spellCheck={false} />
+              </Stacked>
+            </Group>
           </div>
         )}
-        <div className={row}>
-          {label("Game frame-rate cap", "LARP_FRAME_RATE")}
-          {select("frameRate", [
-            ["30", "30"],
-            ["40", "40"],
-            ["60", "60"],
-          ])}
-        </div>
-        <div className={row}>
-          {label("NVIDIA Reflex", "LARP_REFLEX")}
-          {select("reflex", REFLEX)}
-        </div>
-        <div className="flex items-center justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
-          <div>
-            <div className="font-semibold text-strong">{tr("Limit frame-time spikes")}</div>
-            <div className="mt-0.5 text-[12.5px] text-soft">
-              {tr(
-                "A pipeline still compiling in play waits at most 8 ms a frame (its draws skipped meanwhile) instead of the game stopping 0.3 to 3 s for it. Something can pop in a frame late. (LARP_PIPELINE_WAIT_MS=8, LARP_PIPELINE_WAIT_MULTI_DROP, LARP_QUAD_NO_WAIT)",
-              )}
-            </div>
-          </div>
-          <Switch checked={!!p.limitSpikes} onChange={(v) => set("limitSpikes", v)} label="Limit frame-time spikes" />
-        </div>
-        <p className="text-[12px] text-muted">
-          {p.frameGeneration !== "off"
-            ? tr(
-                "You see about {0} fps: the game's {1} times {2}.",
-                p.frameRate * Math.min(Number.parseInt(p.frameGeneration, 10), GENERATOR_MOST[p.frameGenerator] ?? 4),
-                p.frameRate,
-                `${Math.min(Number.parseInt(p.frameGeneration, 10), GENERATOR_MOST[p.frameGenerator] ?? 4)}x`,
-              )
-            : tr("Frame generation is off: you see the game's own frames, up to {0} fps.", p.frameRate)}
-        </p>
-      </section>
-      <section className="space-y-2">
-        <h3 className="label-micro text-white/60">{tr("Game")}</h3>
-        <div className={row}>
-          {label("Console", "--console")}
-          {select("console", [
-            ["series-s", "Series S"],
-            ["series-x", "Series X"],
-          ])}
-        </div>
-        <div className={row}>
-          {label("Controls", "LARP_CONTROLS")}
-          {select("controls", CONTROLS)}
-        </div>
-      </section>
-      <section className="space-y-2">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="label-micro text-white/60">{tr("Game settings (larp's F10)")}</h3>
-          {ut && ut.items.length > 0 && (
-            <Button size="sm" variant="secondary" onClick={() => setUtOpen((o) => !o)}>
-              {utOpen ? tr("Hide settings") : tr("Show all {0} settings", ut.items.length)}
-            </Button>
-
-          )}
-        </div>
-        <p className="text-[12px] text-muted">
-          {ut?.path
-            ? tr("The settings of larp's F10 menu: its Picture and Untested pages. Saved into larp's settings.ini, used from the next start (same as F10). {0} changed from default.", ut.items.filter((i) => (utEdits[i.key] ?? i.value) !== "default").length)
-            : tr("Start {0} once: larp writes its settings.ini, and these show here.", meta.label)}
-        </p>
-        {utOpen &&
-          UT_PAGES.flatMap(([page, title, about]) => {
-            const items = ut?.items.filter((i) => (i.section ?? "untested") === page) ?? [];
-            if (!items.length) return [];
-            return [
-              <div key={`h-${page}`} className="pt-2">
-                <h4 className="text-[12px] font-medium text-white/70">
-                  {tr(title)} <span className="text-white/35">· {items.length}</span>
-                </h4>
-                <p className="text-[11px] text-muted">{tr(about)}</p>
-              </div>,
-              ...items.map((i) => {
-            const v = utEdits[i.key] ?? i.value;
-            const opts = i.values.includes(v) ? i.values : [v, ...i.values];
-            return (
-              <div key={i.key} className={row} title={[i.desc, i.when].filter(Boolean).join(" ")}>
-                <span className={cn("text-[13px]", v !== "default" ? "text-strong" : "text-soft")}>
-                  {i.label} <span className="text-[11px] text-white/35">{i.key}</span>
-                </span>
-                <select
-                  className={field}
-                  value={v}
-                  onChange={(e) =>
-                    setUtEdits((x) => {
-                      const n = { ...x };
-                      if (e.target.value === i.value) delete n[i.key];
-                      else n[i.key] = e.target.value;
-                      return n;
-                    })
-                  }
-                >
-                  {opts.map((o) => (
-                    <option key={o} value={o}>
-                      {o === "default" ? tr("Default (the game's)") : o === i.pick ? tr("{0} (FurrVI pick)", o) : o}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            );
-              }),
-            ];
-          })}
-      </section>
-      <section className="space-y-2">
-        <h3 className="label-micro text-white/60">{tr("Shaders")}</h3>
-        <div className="flex items-center justify-between gap-4 rounded-xl bg-white/[0.04] p-3 ring-1 ring-white/10">
-          <div>
-            <div className="font-semibold text-strong">{tr("Pre-compile new builds by itself")}</div>
-            <div className="mt-0.5 text-[12.5px] text-soft">
-              {tr(
-                "When the {0} build changes (an update, another larp.exe), the launcher warms its pipelines in the background, with the game's window kept off screen, so Play doesn't wait at the start screen. Play stops it if you start sooner.",
-                meta.label,
-              )}
-            </div>
-          </div>
-          <Switch checked={p.autoPrecompile !== false} onChange={(v) => set("autoPrecompile", v)} label="Pre-compile new builds by itself" />
-        </div>
-      </section>
-      <section className="space-y-2">
-        <h3 className="label-micro text-white/60">{tr("Test settings")}</h3>
-        <label className={row}>
-          <span className="text-[13px] text-soft">{tr("Extra larp settings")}</span>
-          <input className={field} value={p.extraEnv ?? ""} onChange={(e) => set("extraEnv", e.target.value)} placeholder="LARP_RT_WHOLE=1; LARP_RT_POSITIONS_MB=1024" spellCheck={false} />
-        </label>
-        <p className="text-[12px] text-muted">{tr("For test runs: LARP_ names only, they win over the settings above and show in the log's name. Pre-compile leaves them out.")}</p>
-      </section>
-      <section className="space-y-2">
-        <h3 className="label-micro text-white/60">{tr("Paths")}</h3>
-        <label className={row}>
-          <span className="text-[13px] text-soft">larp.exe</span>
-          <input className={field} value={p.exe} onChange={(e) => set("exe", e.target.value)} placeholder={info.exe} />
-        </label>
-        <label className={row}>
-          <span className="text-[13px] text-soft">game_scarlett_master.exe</span>
-          <input className={field} value={p.gameExe} onChange={(e) => set("gameExe", e.target.value)} placeholder={info.gameExe} />
-        </label>
-        <label className={row}>
-          <span className="text-[13px] text-soft">{tr("Cache, saves, logs")}</span>
-          <input className={field} value={p.root} onChange={(e) => set("root", e.target.value)} placeholder={info.root} />
-        </label>
-        <div className="space-y-0.5 pt-1 text-xs text-muted">
-          <div>{info.agilityOk ? tr("Agility SDK: found next to larp.exe.") : tr("Agility SDK missing: D3D12\\D3D12Core.dll must sit next to larp.exe.")}</div>
-          <div>{info.dlssDir ? tr("DLSS: {0}", info.dlssDir) : tr("DLSS: no Streamline folder found (download ASTRA or HIGH).")}</div>
-          <div>{tr("The FurrVI mod menu loads when it is on (Mods page); press F4 in game.")}</div>
-        </div>
-      </section>
+      </div>
     </div>
-  );
-  const buttons = (
+  );  const buttons = (
     <>
       {onCancel ? (
         <Button variant="ghost" onClick={onCancel}>
@@ -1032,8 +931,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
       open
       wide
       onOpenChange={(o) => !o && onCancel?.()}
-      title={tr("{0} options (larp)", meta.label)}
-      description={<span className="text-[12.5px]">{tr("Set as LARP_ variables at every start and pre-compile; they win over larp's own settings.ini.")}</span>}
+      title={tr("{0} options", meta.label)}
       footer={buttons}
     >
       <div className="max-h-[62vh] overflow-y-auto pr-1">{body}</div>
@@ -1041,6 +939,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
   );
 }
 
+/** A titled card of settings rows (the ASTRA / POTATO form). */
 function AstraOptions({ info, edition, onClose }: { info: AstraInfo; edition: Edition; onClose: () => void }) {
   return <AstraSettingsForm info={{ ...info, edition }} onDone={onClose} onCancel={onClose} />;
 }

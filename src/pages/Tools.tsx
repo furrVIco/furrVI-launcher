@@ -1,12 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { ChevronRight, ClipboardCopy, FileSearch, FolderOpen, Power, RotateCcw, Save, ScrollText, Terminal, Undo2, Wrench } from "lucide-react";
+import { Activity, ChevronRight, ClipboardCopy, FileSearch, FolderOpen, Power, RotateCcw, ScrollText, Terminal, Undo2 } from "lucide-react";
 import type { LaunchPlan, Tier } from "@/types/api";
 import { api, copyText } from "@/services/api";
 import { useApp } from "@/stores/app";
 import { useLaunchPlan, useMonitor } from "@/hooks";
-import { Callout, PageHeader, PageTabs, Panel, PanelTitle, SectionLabel } from "@/components/ui/primitives";
+import { Callout, PageHeader, Panel, PanelTitle } from "@/components/ui/primitives";
 import { SavesSection } from "@/pages/Saves";
-import { TierSwitch } from "@/components/layout/TierSwitch";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { PreflightList, useCloseGame, useRestartGame } from "@/components/launcher/GameControls";
@@ -18,69 +17,47 @@ import { tierLabel } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 import { tr } from "@/lib/i18n";
-function ToolRow({ icon, title, subtitle, onClick, disabled, danger }: { icon: ReactNode; title: string; subtitle: string; onClick: () => void; disabled?: boolean; danger?: boolean }) {
+/** One action: icon and name on a slim tile; what it does is its tooltip. */
+function ToolTile({ icon, title, hint, onClick, disabled, danger }: { icon: ReactNode; title: string; hint?: string; onClick: () => void; disabled?: boolean; danger?: boolean }) {
   return (
     <button
       onClick={onClick}
       disabled={disabled}
-      title={tr(subtitle)}
+      title={hint ? tr(hint) : undefined}
       className={cn(
-        "glass group flex min-h-[clamp(112px,14vh,164px)] cursor-pointer flex-col rounded-[20px] p-[clamp(16px,2vh,22px)] text-left transition-colors hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40",
+        "glass group flex h-[clamp(52px,6vh,62px)] cursor-pointer items-center gap-3 rounded-2xl px-4 text-left transition-colors hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40",
         danger ? "hover:border-bad/40" : "hover:border-white/20",
       )}
     >
-      <div className="flex w-full items-center justify-between">
-        <span className={cn("flex h-[clamp(36px,4vh,44px)] w-[clamp(36px,4vh,44px)] shrink-0 items-center justify-center rounded-full ring-1", danger ? "bg-bad/10 text-bad ring-bad/25" : "bg-white/[0.06] text-white ring-white/10")}>{tr(icon)}</span>
-        <ChevronRight className="h-4 w-4 text-muted transition-transform group-hover:translate-x-0.5" />
-      </div>
-      <span className="mt-[clamp(12px,1.6vh,20px)] block text-[clamp(14px,1.55vh,17px)] font-semibold tracking-[-0.015em] text-strong">{tr(title)}</span>
-      <span className="mt-1 line-clamp-2 block text-[clamp(12px,1.25vh,13.5px)] leading-snug text-muted [overflow-wrap:anywhere]">{tr(subtitle)}</span>
+      <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-full ring-1", danger ? "bg-bad/10 text-bad ring-bad/25" : "bg-white/[0.06] text-white ring-white/10")}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate text-[clamp(13.5px,1.45vh,15px)] font-medium text-strong">{tr(title)}</span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted transition-transform group-hover:translate-x-0.5" />
     </button>
   );
 }
 
-const TABS = [
-  { id: "tools" as const, label: "Tools", icon: Wrench },
-  { id: "saves" as const, label: "Saves", icon: Save },
-];
-
 /**
- * Tools and Saves, one page with two tabs. The tab is the screen itself (tools or saves), so the rail, "last screen"
- * and links keep working; App renders this page for both.
+ * Tools, and Saves on its own rail button (the same page file: App renders this for both screens). Tools work for
+ * every build: the log and live readout follow the game that is running, or the one played last.
  */
 export function Tools() {
   const screen = useApp((s) => s.screen);
-  const go = useApp((s) => s.go);
-  const tab = screen === "saves" ? "saves" : "tools";
   const selected = useApp((s) => s.config!.selectedTier);
   const runningTier = useApp((s) => s.runtime?.processes.find((p) => p.tier)?.tier ?? undefined);
-  const [tier, setTier] = useState<Tier>(runningTier ?? selected);
+  const saves = screen === "saves";
 
   return (
     <div>
       <PageHeader
         image="/assets/pages/tools.webp"
-        eyebrow={tab === "saves" ? tr("Keep. Move. Continue.") : tr("Fix. Verify. Inspect.")}
-        title={tab === "saves" ? tr("Saves") : tr("Tools")}
-        description={tab === "saves" ? tr("Where each build loads its saves: import, copy slots between builds, back up and restore.") : tr("Utilities, maintenance and troubleshooting.")}
-        right={
-          <>
-            <PageTabs label={tr("Tools and saves")} tabs={TABS} value={tab} onChange={go} />
-            {/* which tier the actions, log and live readout are for, in the same row as the tabs */}
-            {tab === "tools" && (
-              <>
-                <span aria-hidden className="mx-1 h-8 w-px bg-white/15" />
-                <TierSwitch value={tier} onChange={setTier} />
-              </>
-            )}
-          </>
-        }
+        eyebrow={saves ? tr("Keep. Move. Continue.") : tr("Fix. Verify. Inspect.")}
+        title={saves ? tr("Saves") : tr("Tools")}
+        description={saves ? tr("Import, copy slots between builds, back up and restore.") : tr("Fix, check and look into your game.")}
       />
-      {tab === "saves" ? <SavesSection /> : <ToolsSection tier={tier} />}
+      {saves ? <SavesSection /> : <ToolsSection tier={runningTier ?? selected} />}
     </div>
   );
 }
-
 function ToolsSection({ tier }: { tier: Tier }) {
   const runtime = useApp((s) => s.runtime);
   const boot = useApp((s) => s.boot);
@@ -127,34 +104,31 @@ function ToolsSection({ tier }: { tier: Tier }) {
 
   return (
     <div className="@container">
-      <SectionLabel>{tr("Actions")}</SectionLabel>
-      {/* the actions run across the window (four a row when wide); log and live performance sit side by side below */}
-      <div className="grid grid-cols-2 gap-[clamp(12px,1.4vh,18px)] @min-[1000px]:grid-cols-4">
-        <ToolRow icon={<RotateCcw className="h-4 w-4" />} title={tr("Restart game ({0})", tierLabel(tier))} subtitle={tr(BANDING_NOTICE)} onClick={restart.open} />
-        <ToolRow
+      <div className="grid grid-cols-2 gap-[clamp(10px,1.2vh,14px)] @min-[860px]:grid-cols-4">
+        <ToolTile icon={<RotateCcw className="h-4 w-4" />} title={tr("Restart game")} hint={BANDING_NOTICE} onClick={restart.open} />
+        <ToolTile
           icon={<Power className="h-4 w-4" />}
-          title={tr("Close running game")}
-          subtitle={running ? runtime!.processes.map((p) => `${p.name} · pid ${p.pid}`).join(", ") : tr("No game is running.")}
+          title={tr("Close game")}
+          hint={running ? runtime!.processes.map((p) => `${p.name} · pid ${p.pid}`).join(", ") : tr("No game is running.")}
           onClick={close.open}
           disabled={!running}
           danger
         />
-        <ToolRow icon={<FileSearch className="h-4 w-4" />} title={tr("Verify game files")} subtitle={tr("Package files, frozen MID hash, HIGH host and arguments, trainer markers. Read-only.")} onClick={runVerify} disabled={verifying} />
-        <ToolRow icon={<FolderOpen className="h-4 w-4" />} title={tr("Open game folder")} subtitle={boot?.layout.packageDir ?? tr("Game package")} onClick={() => open(boot?.layout.packageDir, "the game folder")} />
-        <ToolRow icon={<ScrollText className="h-4 w-4" />} title={tr("View logs")} subtitle={tr("Open the folder with runtime.log (MID) or the host's play logs (HIGH).")} onClick={async () => open(await api.logsFolder(tier).catch(() => undefined), "the logs folder")} />
-        <ToolRow icon={<ClipboardCopy className="h-4 w-4" />} title={tr("Copy current log path")} subtitle={mon.path ?? tr("No runtime log found yet.")} onClick={copyLog} />
-        <ToolRow
+        <ToolTile icon={<FileSearch className="h-4 w-4" />} title={tr("Verify game files")} hint={tr("Read-only checks of the game package, hosts and trainer.")} onClick={runVerify} disabled={verifying} />
+        <ToolTile icon={<FolderOpen className="h-4 w-4" />} title={tr("Open game folder")} hint={boot?.layout.packageDir} onClick={() => open(boot?.layout.packageDir, "the game folder")} />
+        <ToolTile icon={<ScrollText className="h-4 w-4" />} title={tr("Open logs folder")} hint={tr("The folder of the last game's log.")} onClick={async () => open(await api.logsFolder(tier).catch(() => undefined), "the logs folder")} />
+        <ToolTile icon={<ClipboardCopy className="h-4 w-4" />} title={tr("Copy log path")} hint={mon.path ?? tr("No log yet.")} onClick={copyLog} />
+        <ToolTile
           icon={<Terminal className="h-4 w-4" />}
-          title={tr("Show current launch command")}
-          subtitle={tr("The exact script, arguments and environment FurrVI uses — useful for support.")}
+          title={tr("Launch command")}
+          hint={tr("The exact command and environment FurrVI runs, for support.")}
           onClick={() => {
             refresh();
             setShowCmd(true);
           }}
         />
-        <ToolRow icon={<Undo2 className="h-4 w-4" />} title={tr("Reset launcher settings")} subtitle={tr("Restore graphics, tuning and trainer options to defaults. Paths are kept.")} onClick={() => setConfirmReset(true)} />
+        <ToolTile icon={<Undo2 className="h-4 w-4" />} title={tr("Reset settings")} hint={tr("Graphics, hardware and trainer options back to defaults. Paths are kept.")} onClick={() => setConfirmReset(true)} danger />
       </div>
-
       <div className="mt-[clamp(24px,3.2vh,40px)]">
         <ShaderPrecompile />
       </div>
@@ -162,7 +136,7 @@ function ToolsSection({ tier }: { tier: Tier }) {
       <div className="mt-[clamp(24px,3.2vh,40px)] grid items-start @min-[760px]:grid-cols-[minmax(0,1fr)_clamp(340px,34vw,560px)] gap-[clamp(16px,1.8vh,24px)]">
         <div className="space-y-[clamp(16px,1.8vh,24px)]">
           <Panel>
-            <PanelTitle icon={<ScrollText className="h-4 w-4" />} title={tr("Recent log lines")} hint={tr("ANSI colour codes removed")} />
+            <PanelTitle icon={<ScrollText className="h-4 w-4" />} title={tr("Recent log lines")} />
             <pre className="selectable h-[clamp(224px,30vh,380px)] overflow-auto whitespace-pre-wrap break-all rounded-2xl bg-black/40 p-3.5 font-mono text-[11px] leading-relaxed text-soft ring-1 ring-inset ring-white/[0.06]">
               {mon.lines.length ? mon.lines.join("\n") : tr("Nothing yet.")}
             </pre>
@@ -172,12 +146,10 @@ function ToolsSection({ tier }: { tier: Tier }) {
           </Panel>
         </div>
 
-        <div>
-          <SectionLabel>{tr("Live performance")}</SectionLabel>
-          <Panel>
-            <PerfReadout mon={mon} accent="brand" />
-          </Panel>
-        </div>
+        <Panel>
+          <PanelTitle icon={<Activity className="h-4 w-4" />} title={tr("Live performance")} />
+          <PerfReadout mon={mon} accent="brand" />
+        </Panel>
       </div>
 
       {tr(close.dialog)}
@@ -209,7 +181,7 @@ function ToolsSection({ tier }: { tier: Tier }) {
         </div>
         {verify && verify.some((p) => p.checks.some((c) => c.id === "single-instance" && !c.ok)) && <Callout className="mt-4">{tr("A game is running, so a new launch is refused until it closes.")}</Callout>}
       </Dialog>
-      <Dialog open={showCmd} onOpenChange={setShowCmd} title={tr("{0} launch command", tierLabel(tier))} description={tr("Exactly what FurrVI runs (arguments are passed separately, never as one string).")} wide>
+      <Dialog open={showCmd} onOpenChange={setShowCmd} title={tr("Launch command")} description={tr("Exactly what FurrVI runs (arguments are passed separately, never as one string).")} wide>
         {plan ? (
           <div className="max-h-[60vh] space-y-4 overflow-auto pr-2">
             <section>

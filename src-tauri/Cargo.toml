@@ -45,6 +45,8 @@ windows = { version = "0.61", features = [
   "Win32_System_LibraryLoader",
   "Win32_UI_WindowsAndMessaging",
   "Win32_UI_Input_KeyboardAndMouse",
+  # sign-up: does an email's domain take mail (MX lookup, src/email_check.rs)
+  "Win32_NetworkManagement_Dns",
 ] }
 
 [dev-dependencies]

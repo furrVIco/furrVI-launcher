@@ -175,21 +175,22 @@ export function useRestartGame(tier: Tier) {
     <ConfirmDialog
       open={open}
       onOpenChange={setOpen}
-      title={tr("Restart the game ({0})?", tierLabel(tier))}
+      title={tr("Restart the game?")}
       busy={busy}
       confirmLabel={tr("Restart")}
       body={
         <>
           <p>{tr(BANDING_NOTICE)}</p>
-          <p className="mt-2 text-muted">{tr("FurrVI closes the running game (unsaved progress is lost), waits for it to exit, then launches {0} again with your saved settings.", tierLabel(tier))}</p>
+          <p className="mt-2 text-muted">{tr("FurrVI closes the running game (unsaved progress is lost), waits for it to exit, then starts the same build again with your saved settings.")}</p>
         </>
       }
       onConfirm={async () => {
         setBusy(true);
         try {
-          await api.restartGame(true, tier);
+          const snap = await api.restartGame(true, tier);
           setOpen(false);
-          useApp.getState().setLaunching({ tier, since: Date.now() });
+          // MID / HIGH show their launch progress; the other builds start on their own
+          if (snap) useApp.getState().setLaunching({ tier, since: Date.now() });
         } catch (e) {
           toast({ kind: "error", title: tr("Restart failed"), body: errMsg(e) });
         } finally {

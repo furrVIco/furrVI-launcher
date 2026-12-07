@@ -2,7 +2,7 @@
 // is a multi-select listbox. Clicking a card that isn't the current one makes it current, sliding the row only if that
 // card is partly out of view; clicking the current card picks or unpicks it. The arrows (and the arrow keys, Home
 // and End) move the current card; Space or Enter picks it. The current card is the only one in the tab order.
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { ModInfo } from "@/lib/mods";
 import { cn } from "@/lib/cn";
@@ -47,6 +47,17 @@ export function ModCarousel({
   labelId: string;
 }) {
   const row = useRef<HTMLDivElement>(null);
+  // the arrows only show when the cards don't all fit
+  const [overflow, setOverflow] = useState(false);
+  useEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const check = () => setOverflow(el.scrollWidth > el.clientWidth + 1);
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    check();
+    return () => ro.disconnect();
+  }, [items.length]);
   const cards = useRef<(HTMLDivElement | null)[]>([]);
 
   /** make card i current, slide the row just enough to show it whole, and focus it when the keyboard moved there */
@@ -93,7 +104,8 @@ export function ModCarousel({
 
   return (
     <div className="flex flex-col gap-[clamp(8px,1.1vh,12px)]">
-      <div className="flex items-center justify-between gap-4 px-0.5">
+      {!overflow && heading}
+      {overflow && <div className="flex items-center justify-between gap-4 px-0.5">
         <div className="min-w-0 [text-shadow:0_1px_10px_rgb(0_0_0/0.6)]">{tr(heading)}</div>
         <div className="flex shrink-0 items-center gap-2">
           <button type="button" className={ARROW} aria-label={tr("Previous mod")} aria-controls="mods-row" disabled={current === 0} onClick={() => go(current - 1, false)}>
@@ -110,7 +122,7 @@ export function ModCarousel({
             <ChevronRight className="size-[48%]" aria-hidden />
           </button>
         </div>
-      </div>
+      </div>}
 
       {/* the row keeps 6px around the cards for their rings; the outer box takes that back, so the cards line up with
           the page's edges */}

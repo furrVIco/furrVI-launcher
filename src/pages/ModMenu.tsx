@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { motion } from "framer-motion";
-import { Check, Gauge, Keyboard, Plus, Power, RefreshCw, Upload } from "lucide-react";
+import { Check, Gauge, Keyboard, Plus, Power, Upload } from "lucide-react";
 import type { SyncResult } from "@/types/api";
 import { api } from "@/services/api";
 import { useApp } from "@/stores/app";
@@ -13,6 +13,9 @@ import { SettingRow } from "@/components/settings/SettingRow";
 import { MOD_CARD_SCALE, ModThumb, StatusPill, type PillTone } from "@/components/mods/ModCard";
 import { ModCarousel } from "@/components/mods/ModCarousel";
 import { ALWAYS_ON, loadSelection, MODS, saveSelection, type ModId, type ModInfo } from "@/lib/mods";
+
+// only what is out: unreleased mods stay off the page until they ship
+const SHOWN = MODS.filter((m) => m.status !== "soon");
 import { ChaosChat } from "@/components/launcher/ChaosChat";
 import { cn } from "@/lib/cn";
 import { StartSettings } from "@/components/launcher/StartSettings";
@@ -102,10 +105,8 @@ export function ModMenu() {
   // the card the panel under the row describes (the trainer first)
   const [current, setCurrent] = useState(0);
   const [trainerTab, setTrainerTab] = useState<TrainerTab>("controls");
-  const mod = MODS[current];
+  const mod = SHOWN[current] ?? SHOWN[0];
   const menuOn = config.trainer.enabled;
-  // the trainer and what ships inside it follow the Mod menu switch, not a pick
-  const fixed = (m: ModInfo) => ALWAYS_ON.has(m.id) || m.status === "trainer";
   const toggle = (id: ModId) => {
     if (ALWAYS_ON.has(id) || MODS.find((m) => m.id === id)?.status === "trainer") return;
     setPicked((cur) => {
@@ -173,21 +174,16 @@ export function ModMenu() {
   const trainerPill = <StatusPill tone={trainerTone}>{tr(trainerLabel)}</StatusPill>;
   const insidePill = <StatusPill tone={menuOn && trainer?.state !== "missing" ? "ok" : "warn"}>{menuOn ? tr("In the trainer") : tr("Off with the trainer")}</StatusPill>;
   const pillFor = (m: ModInfo) => (ALWAYS_ON.has(m.id) ? trainerPill : m.status === "trainer" ? insidePill : <StatusPill tone="soon">{tr("Coming soon")}</StatusPill>);
-  const upcomingPicked = MODS.filter((m) => m.status === "soon" && picked.has(m.id)).length;
-  const inGame = menuOn && trainer?.state !== "missing" ? MODS.filter((m) => m.status !== "soon").length : 0;
   const isPicked = picked.has(mod.id);
 
   return (
     <div className="flex flex-1 flex-col">
       <PageHeader
         image="/assets/pages/mods.webp"
+        compact
         eyebrow={tr("Spawn. Tweak. Play.")}
         title={tr("Mods")}
-        description={menuOn ? tr("Pick what goes into your game. The FurrVI Trainer and its chaos mod load on every launch.") : tr("The mod menu is off: games start with nothing injected.")}
-        right={
-          <Button size="lg" onClick={() => void refresh()}>
-            <RefreshCw className="h-4 w-4" />{" "}{tr("Refresh")}</Button>
-        }
+        description={menuOn ? tr("Loads with every game you start.") : tr("Mod menu off: games start untouched.")}
       />
 
       <section aria-labelledby="mods-pick" style={MOD_CARD_SCALE} className="flex flex-col gap-[clamp(12px,1.5vh,18px)]">
@@ -195,18 +191,13 @@ export function ModMenu() {
         <ModCarousel
           labelId="mods-pick"
           heading={
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h2 id="mods-pick" className="label-micro text-[length:var(--mc-kind)] text-white/60">{tr("Choose your mods")}</h2>
-              <span className="text-[length:var(--mc-note)] text-white/50" aria-live="polite">{tr("{0} in game", tr(inGame))}{upcomingPicked > 0 && tr(" · {0} upcoming picked, loads once out", upcomingPicked)}
-              </span>
-            </div>
+            <h2 id="mods-pick" className="sr-only">{tr("Mods")}</h2>
           }
-          items={MODS.map((m, i) => ({
+          items={SHOWN.map((m, i) => ({
             mod: m,
             // the check marks the card whose details are open below; picks live in the detail panel
             selected: i === current,
             status: pillFor(m),
-            note: fixed(m) ? (menuOn ? tr("On with the Mod menu switch.") : tr("Off: the Mod menu switch is off.")) : undefined,
           }))}
           current={current}
           onCurrentChange={setCurrent}
@@ -225,14 +216,12 @@ export function ModMenu() {
                     <SettingRow
                       icon={<Power />}
                       title={tr("Mod menu")}
-                      description={menuOn ? tr("Loaded into every game you start: MID, HIGH, MAX, ASTRA and custom builds.") : tr("Off: games start untouched, with no mod menu and no chaos voting. Graphics settings still apply.")}
                       app={trainerApp}
                       control={<Switch label={tr("Mod menu")} checked={menuOn} onChange={(v) => update((c) => void (c.trainer.enabled = v))} />}
                     />
                     <SettingRow
                       icon={<Keyboard />}
                       title={tr("Menu key")}
-                      description={tr("Opens the mod menu in game. Now {0}; a change applies next launch.", trainer?.menuKey ?? "…")}
                       tags={conflicts.length ? <Badge tone="warn">{tr("Conflicts with {0}", conflicts.map((c) => c.action).join(", "))}</Badge> : undefined}
                       control={
                         <div className="flex items-center gap-2">
@@ -255,7 +244,6 @@ export function ModMenu() {
                     <SettingRow
                       icon={<Gauge />}
                       title={tr("FPS counter")}
-                      description={tr("Shows your frame rate on screen while you play.")}
                       app={fpsApp}
                       control={<Switch label={tr("FPS counter")} checked={config.trainer.fpsCounter} onChange={(v) => update((c) => void (c.trainer.fpsCounter = v))} />}
                     />
@@ -297,8 +285,7 @@ export function ModMenu() {
                         )}
                       </div>
                       <div>
-                        <p className="text-[clamp(12.5px,1.3vh,14px)] leading-relaxed text-muted">{tr("Every launch stages the trainer by itself. Use this only to re-stage without starting the game. FurrVI\\dist is never changed.")}</p>
-                        <Button variant="primary" className="mt-4 w-full" onClick={() => setConfirmSync(true)} disabled={!trainer.syncScript.present || running}>
+                        <Button variant="primary" className="w-full" onClick={() => setConfirmSync(true)} disabled={!trainer.syncScript.present || running}>
                           <Upload className="h-4 w-4" />{" "}{tr("Stage trainer now")}</Button>
                         {running && <div className="mt-2 text-center text-[clamp(11px,1.15vh,12.5px)] text-muted">{tr("Close the game first.")}</div>}
                       </div>

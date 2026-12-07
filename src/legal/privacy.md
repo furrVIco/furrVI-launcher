@@ -26,7 +26,7 @@ Accounts are run on Supabase (supabase.com), which stores the data on our behalf
 Your account data is kept while your account exists. When an account is deleted, its data is removed, except security logs, which the provider keeps for a limited time.
 
 ## 5. Your rights
-You can ask to see, correct, export or delete your account data, and you can withdraw consent by deleting your account. Ask on the FurrVI Discord, discord.gg/furrVI. Where data-protection law applies to you (for example the GDPR), you can also complain to your local data-protection authority.
+You can delete your account and its data yourself at any time in the launcher: Settings → Account → Delete account. To see, correct or export your account data, ask on the FurrVI Discord, discord.gg/furrVI. Deleting your account also withdraws your consent. Where data-protection law applies to you (for example the GDPR), you can also complain to your local data-protection authority.
 
 ## 6. Signing in on your computer
 The launcher keeps your session on your computer, in its own data folder, so you stay signed in between restarts. Signing out in Settings → Account removes it.

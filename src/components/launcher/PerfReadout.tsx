@@ -3,6 +3,7 @@ import type { PerfSample } from "@/types/api";
 import type { MonitorState } from "@/hooks";
 import { fmtNum, shortPath, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/cn";
+import { useApp } from "@/stores/app";
 
 import { tr } from "@/lib/i18n";
 function median(xs: number[]) {
@@ -52,8 +53,12 @@ export function shownFps(rendered: number | null | undefined, on: MonitorState["
 }
 
 export function PerfReadout({ mon, accent = "brand", compact }: { mon: MonitorState; accent?: "brand" | "cyan"; compact?: boolean }) {
-  const last = mon.samples.at(-1);
-  const med = median(mon.samples.map((s) => s.fps));
+  const running = useApp((s) => s.runtime?.running ?? false);
+  // a finished run's last frame line covers the game closing (the window gone, the title suspending): it reads
+  // about half the real rate, so the readout of a finished run ends on the line before it
+  const samples = !running && mon.samples.length > 2 ? mon.samples.slice(0, -1) : mon.samples;
+  const last = samples.at(-1);
+  const med = median(samples.map((s) => s.fps));
   const on = mon.onScreen;
   const adds = !!on && on.factors.length > 0;
   return (
@@ -66,13 +71,13 @@ export function PerfReadout({ mon, accent = "brand", compact }: { mon: MonitorSt
           <Metric label={tr("On screen FPS")} value={fmtNum(shownFps(last?.fps, on))} accent={accent} big title={tr("Rendered FPS times the frame generators listed below")} />
           <Metric label={tr("Rendered FPS")} value={fmtNum(last?.fps)} big title={tr("Frames the game renders, from the frame lines in its log")} />
           <Metric label={tr("ms / rendered frame")} value={fmtNum(last?.frameMs)} small />
-          <Metric label={tr("median rendered ({0})", mon.samples.length)} value={fmtNum(med)} small />
+          <Metric label={tr("median rendered ({0})", samples.length)} value={fmtNum(med)} small />
         </div>
       ) : (
         <div className="grid grid-cols-3 gap-3">
           <Metric label={tr("FPS")} value={fmtNum(last?.fps)} accent={accent} big />
           <Metric label={tr("ms / frame")} value={fmtNum(last?.frameMs)} />
-          <Metric label={tr("median ({0})", mon.samples.length)} value={fmtNum(med)} />
+          <Metric label={tr("median ({0})", samples.length)} value={fmtNum(med)} />
         </div>
       )}
       {on && (
@@ -99,7 +104,7 @@ export function PerfReadout({ mon, accent = "brand", compact }: { mon: MonitorSt
             ))}
         </div>
       )}
-      <Sparkline samples={mon.samples} accent={accent} />
+      <Sparkline samples={samples} accent={accent} />
       {!compact && (
         <div className="grid grid-cols-3 gap-3">
           <Metric label={tr("preparing ms")} value={fmtNum(last?.preparingMs)} small />
