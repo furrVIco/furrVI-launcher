@@ -866,12 +866,6 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
         {advanced && (
           <div className="mt-3 grid items-start gap-4">
             <Group title="Shaders and files">
-              <Toggle
-                label="Pre-compile new builds by itself"
-                hint={`When the ${meta.label} build changes, its pipelines are warmed in the background (window off screen), once per build. Play stops it.`}
-                checked={p.autoPrecompile !== false}
-                onChange={(v) => set("autoPrecompile", v)}
-              />
               {isTauri && <div className="py-2">{installFg}</div>}
               <div className="space-y-0.5 py-2 text-xs text-muted">
                 <div>{info.agilityOk ? tr("Agility SDK found.") : tr("Agility SDK missing: D3D12\\D3D12Core.dll must sit next to larp.exe.")}</div>
