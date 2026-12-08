@@ -526,6 +526,31 @@ function DarnerOptions({ info, onClose, inline }: { info: DarnerInfo; onClose: (
     return prefs;
   });
   const [busy, setBusy] = useState(false);
+  // inline (the Graphics page) saves each change by itself, half a second after the last one, one save at a time,
+  // and what is left when the page closes
+  const [saved, setSaved] = useState(false);
+  const latest = useRef(p);
+  latest.current = p;
+  const sent = useRef(JSON.stringify(p));
+  const saving = useRef(Promise.resolve());
+  const autoSave = () => {
+    saving.current = saving.current.then(async () => {
+      const now = latest.current;
+      const json = JSON.stringify(now);
+      if (json === sent.current) return;
+      sent.current = json;
+      setBusy(true);
+      const ok = await save(now);
+      setBusy(false);
+      setSaved(ok);
+    });
+  };
+  useEffect(() => {
+    if (!inline || JSON.stringify(p) === sent.current) return;
+    const t = setTimeout(autoSave, 500);
+    return () => clearTimeout(t);
+  }, [p, inline]);
+  useEffect(() => () => void (inline && autoSave()), [inline]);
   const [newKey, setNewKey] = useState("");
   const [newVal, setNewVal] = useState("");
   const [advanced, setAdvanced] = useState(false);
@@ -558,6 +583,9 @@ function DarnerOptions({ info, onClose, inline }: { info: DarnerInfo; onClose: (
         </span>
       }
       footer={
+        inline ? (
+          <span className="flex h-5 items-center text-xs text-muted">{busy ? tr("Saving…") : saved ? tr("Saved") : null}</span>
+        ) : (
         <>
           <Button variant="ghost" onClick={onClose}>
             {tr("Cancel")}
@@ -578,6 +606,7 @@ function DarnerOptions({ info, onClose, inline }: { info: DarnerInfo; onClose: (
             {tr("Save")}
           </Button>
         </>
+        )
       }
     >
       <div className={cn("space-y-4 text-sm", !inline && "max-h-[62vh] overflow-y-auto pr-1")}>
@@ -692,10 +721,9 @@ function InlineShell({ description, footer, children }: ComponentProps<typeof Di
   );
 }
 
-/** MAX's settings on the Graphics page (the same as its card's ⋯ → Options). Cancel and Save start it over from what is saved. */
+/** MAX's settings on the Graphics page (the same as its card's ⋯ → Options), saved as they change. */
 export function DarnerGraphicsPanel() {
   const info = useDarnerInfo();
-  const [round, setRound] = useState(0);
   if (!info) return <p className="text-sm text-muted">{tr("Loading…")}</p>;
-  return <DarnerOptions key={round} info={info} inline onClose={() => setRound((n) => n + 1)} />;
+  return <DarnerOptions info={info} inline onClose={() => {}} />;
 }

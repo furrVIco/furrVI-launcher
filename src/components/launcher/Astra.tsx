@@ -659,7 +659,16 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
   const save = stores[edition]((s) => s.save);
   const [p, setP] = useState<AstraPrefs>(() => normalized(info.prefs));
   const [busy, setBusy] = useState(false);
-  useEffect(() => setP(normalized(info.prefs)), [info.prefs]);
+  // inline (the Graphics page) saves each change by itself: editSeq counts edits, savedSeq the last one sent to a save
+  const editSeq = useRef(0);
+  const savedSeq = useRef(0);
+  const [edits, setEdits] = useState(0);
+  const [saved, setSaved] = useState(false);
+  const edited = () => setEdits((editSeq.current += 1));
+  // what is saved replaces the form, unless the form holds edits newer than the last save
+  useEffect(() => {
+    if (editSeq.current <= savedSeq.current) setP(normalized(info.prefs));
+  }, [info.prefs]);
   // larp's untested settings: read from (and written to) its settings.ini, not the launcher's prefs
   const [ut, setUt] = useState<UntestedList | null>(null);
   const [utEdits, setUtEdits] = useState<Record<string, string>>({});
@@ -672,14 +681,20 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
       .catch(() => setUt({ path: null, items: [] }));
   }, [info.prefs, edition]);
   const utChanged = Object.keys(utEdits).length;
-  const set = <K extends keyof AstraPrefs>(k: K, v: AstraPrefs[K]) => setP((x) => ({ ...x, [k]: v }));
+  const set = <K extends keyof AstraPrefs>(k: K, v: AstraPrefs[K]) => {
+    setP((x) => ({ ...x, [k]: v }));
+    edited();
+  };
   const dirty = JSON.stringify(p) !== JSON.stringify(normalized(info.prefs)) || utChanged > 0;
-  const submit = async () => {
+  const submit = async (auto = false) => {
+    savedSeq.current = editSeq.current;
     setBusy(true);
     if (utChanged) {
+      const sent = utEdits;
       try {
-        setUt(await invoke<UntestedList>("astra_untested_set", { values: utEdits, edition }));
-        setUtEdits({});
+        setUt(await invoke<UntestedList>("astra_untested_set", { values: sent, edition }));
+        // keep what was changed again while saving
+        setUtEdits((x) => Object.fromEntries(Object.entries(x).filter(([k, v]) => sent[k] !== v)));
       } catch (e) {
         setBusy(false);
         useApp.getState().toast({ kind: "error", title: tr("Untested settings not saved"), body: String(e) });
@@ -688,11 +703,25 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
     }
     const ok = await save({ ...p, frameGen: p.frameGeneration !== "off" });
     setBusy(false);
-    if (ok) {
+    if (ok && auto) setSaved(true);
+    if (ok && !auto) {
       useApp.getState().toast({ kind: "ok", title: tr("{0} options saved", meta.label), body: tr("Used from the next start and pre-compile.") });
       onDone?.();
     }
   };
+  // inline: save half a second after the last change, one save at a time, and what is left when the page closes
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  const saving = useRef(Promise.resolve());
+  const autoSave = () => {
+    saving.current = saving.current.then(() => (editSeq.current > savedSeq.current ? submitRef.current(true) : undefined));
+  };
+  useEffect(() => {
+    if (!inline || edits === 0) return;
+    const t = setTimeout(autoSave, 500);
+    return () => clearTimeout(t);
+  }, [edits, inline]);
+  useEffect(() => () => void (inline && autoSave()), [inline]);
   const select = <K extends keyof AstraPrefs>(k: K, opts: [string, string][]) => (
     <Select
       label={String(k)}
@@ -841,14 +870,15 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
                         label={i.label}
                         className="w-full min-w-0"
                         value={v}
-                        onChange={(nv) =>
+                        onChange={(nv) => {
                           setUtEdits((x) => {
                             const n = { ...x };
                             if (nv === i.value) delete n[i.key];
                             else n[i.key] = nv;
                             return n;
-                          })
-                        }
+                          });
+                          edited();
+                        }}
                         options={opts.map((o) => ({ value: o, label: o === "default" ? tr("Default") : o === i.pick ? tr("{0} (FurrVI pick)", o) : o }))}
                       />
                     </Row>
@@ -917,7 +947,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
     return (
       <div>
         {body}
-        <div className="mt-4 flex justify-end gap-2">{buttons}</div>
+        <div className="mt-4 flex h-5 justify-end text-xs text-muted">{busy ? tr("Saving…") : saved ? tr("Saved") : null}</div>
       </div>
     );
   return (
@@ -943,5 +973,6 @@ export function AstraGraphicsPanel({ edition = "astra" }: { edition?: Edition })
   const info = useAstraInfo(edition);
 
   if (!info) return <p className="text-sm text-muted">{tr("Loading…")}</p>;
-  return <AstraSettingsForm info={info} inline />;
+  // keyed: switching ASTRA / POTATO saves the one left and starts the other afresh
+  return <AstraSettingsForm key={edition} info={info} inline />;
 }
