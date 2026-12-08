@@ -2,10 +2,20 @@
 //!
 //! An item the player owns downloads as a pack (`.fvpack`, made by FurrVI's pack tool): a gzip of
 //! `FVPACK1\n`, a u32 LE manifest length, the JSON manifest and a blob of new bytes. The pack holds no game data,
-//! only what the mod changed: each patched file is described as copies from the player's own stock file plus new
-//! bytes. Installing rebuilds each patched file next to the stock one (`<file>.furrvi-new`), checks it by SHA-256,
-//! then renames the stock file to `<file>.furrvi-original` and the new one into its place. Renaming (never writing
-//! into the stock file) keeps any other hard link to the stock file untouched. Remove renames the stock file back.
+//! only what the mod changed. A pack can change a game file three ways:
+//!
+//! - `files` (format 1): the whole file, as copies from the player's own stock file plus new bytes. Installing
+//!   rebuilds it next to the stock one (`<file>.furrvi-new`), checks it by SHA-256, then renames the stock file to
+//!   `<file>.furrvi-original` and the new one into its place. Renaming (never writing into the stock file) keeps any
+//!   other hard link to the stock file untouched. Remove renames the stock file back. One item per file.
+//! - `ranges` (format 2): byte ranges of a same-size archive, written in place. Each range is checked against the
+//!   SHA-256 of its stock bytes first, and the player's stock bytes are kept in the config folder for Remove. Items
+//!   whose ranges don't overlap share the file (every ported car changes its own rows of `levels.rpf`). A file with
+//!   other hard links is refused: writing into it would change every copy.
+//! - `textures` (format 2): whole textures of a `.ttpf` texture pack, as pieces. The stock pack is renamed to
+//!   `<file>.furrvi-original` and the pack in place is rebuilt from it with the pieces of every installed item
+//!   (FurrVI's `furrvi-ttpf` tool), so items whose textures change size still combine. Pieces are kept in the
+//!   config folder so a Remove can rebuild the pack without the item's textures.
 //!
 //! The launcher keeps what it installed in `market-installed.json` (config folder) and tells the FurrVI menu which
 //! items are in the game through `mods\viper-trainer\extras.txt` (one item id per line): the menu's Extra page
@@ -18,6 +28,7 @@ use crate::commands::{layout_from, AppState};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -26,9 +37,11 @@ use tauri::State;
 const MAGIC: &[u8] = b"FVPACK1\n";
 const MAX_PACK: u64 = 512 << 20;
 const RECORD: &str = "market-installed.json";
+const STORE: &str = "market";
 const EXTRAS: &str = r"mods\viper-trainer\extras.txt";
 const ORIGINAL: &str = "furrvi-original";
 const NEW: &str = "furrvi-new";
+const FORMAT: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -60,12 +73,43 @@ struct PackFile {
     ops: Vec<[u64; 3]>,
 }
 
+/// Byte ranges of a same-size file: `parts` are [offset in the file, length, offset in the blob]; `old` and `new`
+/// the SHA-256 of each part's stock and new bytes.
+#[derive(Debug, Clone, Deserialize)]
+struct RangeFile {
+    path: String,
+    size: u64,
+    parts: Vec<[u64; 3]>,
+    old: Vec<String>,
+    new: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Piece {
+    index: u32,
+    blob: u64,
+    len: u64,
+    sha256: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct TexFile {
+    path: String,
+    stock: FileId,
+    pieces: Vec<Piece>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct Manifest {
     format: u32,
     id: String,
     version: String,
+    #[serde(default)]
     files: Vec<PackFile>,
+    #[serde(default)]
+    ranges: Vec<RangeFile>,
+    #[serde(default)]
+    textures: Vec<TexFile>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -78,10 +122,34 @@ struct InstalledFile {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct InstalledRanges {
+    path: String,
+    size: u64,
+    /// [offset, length]
+    parts: Vec<[u64; 2]>,
+    old: Vec<String>,
+    new: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct InstalledTextures {
+    path: String,
+    stock_size: u64,
+    stock_sha256: String,
+    pieces: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct InstalledItem {
     version: String,
     game_dir: String,
     files: Vec<InstalledFile>,
+    #[serde(default)]
+    ranges: Vec<InstalledRanges>,
+    #[serde(default)]
+    textures: Vec<InstalledTextures>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -97,17 +165,125 @@ pub struct Installed {
     pub version: String,
 }
 
-fn record_path(state: &AppState) -> PathBuf {
-    state.config_dir.join(RECORD)
+fn store_root(state: &AppState) -> PathBuf {
+    state.config_dir.join(STORE)
 }
 
 fn read_record(state: &AppState) -> Record {
-    std::fs::read(record_path(state)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    read_record_at(&state.config_dir)
 }
 
 fn write_record(state: &AppState, r: &Record) -> Result<(), String> {
+    write_record_at(&state.config_dir, r)
+}
+
+fn read_record_at(config: &Path) -> Record {
+    std::fs::read(config.join(RECORD)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+fn write_record_at(config: &Path, r: &Record) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(r).map_err(|e| e.to_string())?;
-    std::fs::write(record_path(state), json).map_err(|e| format!("couldn't save the list of installed items: {e}"))
+    std::fs::write(config.join(RECORD), json).map_err(|e| format!("couldn't save the list of installed items: {e}"))
+}
+
+/// The launcher's config folder, for work that runs without the app state (the game folder's staging).
+static CONFIG: once_cell::sync::OnceCell<PathBuf> = once_cell::sync::OnceCell::new();
+
+pub fn set_config_dir(dir: PathBuf) {
+    let _ = CONFIG.set(dir);
+}
+
+/// The Marketplace item the launcher's emote pack is.
+const EMOTES_ID: &str = "fortnite-emotes";
+
+#[derive(Deserialize)]
+struct EmoteRange {
+    offset: u64,
+    length: u64,
+    blob_offset: u64,
+    original_sha256: String,
+    patched_sha256: String,
+}
+
+#[derive(Deserialize)]
+struct EmotePack {
+    archive: String,
+    archive_size: u64,
+    ranges: Vec<EmoteRange>,
+    blob: String,
+    blob_sha256: String,
+}
+
+/// Launchers before 1.0.57 put the emotes into every game's anim.rpf on every launch (`dist\emotes`, an XOR pack).
+/// They are the Marketplace's Fortnite Emotes Pack now. A game that has them keeps them: the first launch takes them
+/// in as that item, installed, with the stock bytes worked out from the XOR difference and kept like an install's,
+/// so Remove works, and the menu lists them through extras.txt. A game without them gets nothing (the Marketplace
+/// installs them for owners). Returns whether it took them in.
+pub fn adopt_emotes(game: &Path, emotes: &Path) -> Result<bool, String> {
+    let Some(config) = CONFIG.get() else { return Ok(false) };
+    adopt_emotes_at(config, game, emotes)
+}
+
+fn adopt_emotes_at(config: &Path, game: &Path, emotes: &Path) -> Result<bool, String> {
+    let here = game.display().to_string();
+    let mut r = read_record_at(config);
+    if r.items.get(EMOTES_ID).is_some_and(|i| i.game_dir == here) {
+        return Ok(false);
+    }
+    let m: EmotePack = std::fs::read(emotes.join("furrvi-emotes.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .ok_or("the emote pack's list is missing")?;
+    let archive = target(game, &m.archive)?;
+    let Ok(mut f) = File::open(&archive) else { return Ok(false) };
+    if f.metadata().map(|x| x.len()).unwrap_or(0) != m.archive_size {
+        return Ok(false);
+    }
+    let mut now = Vec::new();
+    for x in &m.ranges {
+        let b = read_at(&mut f, x.offset, x.length, &archive)?;
+        if hex(&Sha256::digest(&b)) != x.patched_sha256 {
+            return Ok(false); // not (all) in: nothing to take in
+        }
+        now.push(b);
+    }
+    let mut gz = Vec::new();
+    let raw = std::fs::read(emotes.join(&m.blob)).map_err(|e| format!("the emote pack is missing: {e}"))?;
+    flate2::read::GzDecoder::new(&raw[..]).read_to_end(&mut gz).map_err(|e| format!("the emote pack is damaged: {e}"))?;
+    if hex(&Sha256::digest(&gz)) != m.blob_sha256 {
+        return Err("the emote pack is damaged (checksum)".into());
+    }
+    let mut stock = Vec::new();
+    for (x, b) in m.ranges.iter().zip(&now) {
+        let d = gz.get(x.blob_offset as usize..(x.blob_offset + x.length) as usize).ok_or("the emote pack is cut short")?;
+        let s: Vec<u8> = b.iter().zip(d).map(|(a, c)| a ^ c).collect();
+        if hex(&Sha256::digest(&s)) != x.original_sha256 {
+            return Err("the emote pack doesn't give the stock bytes back (checksum)".into());
+        }
+        stock.extend(s);
+    }
+    let store = config.join(STORE);
+    std::fs::create_dir_all(store.join(EMOTES_ID)).map_err(|e| e.to_string())?;
+    std::fs::write(stock_path(&store, EMOTES_ID, 0), &stock).map_err(|e| format!("can't keep the stock bytes: {e}"))?;
+    r.items.insert(
+        EMOTES_ID.into(),
+        InstalledItem {
+            version: "1.0".into(),
+            game_dir: here,
+            files: Vec::new(),
+            ranges: vec![InstalledRanges {
+                path: m.archive.clone(),
+                size: m.archive_size,
+                parts: m.ranges.iter().map(|x| [x.offset, x.length]).collect(),
+                old: m.ranges.iter().map(|x| x.original_sha256.clone()).collect(),
+                new: m.ranges.iter().map(|x| x.patched_sha256.clone()).collect(),
+            }],
+            textures: Vec::new(),
+        },
+    );
+    write_record_at(config, &r)?;
+    write_extras(game, &r)?;
+    Ok(true)
 }
 
 fn game_dir(state: &AppState) -> PathBuf {
@@ -137,6 +313,20 @@ fn target(game: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(out)
 }
 
+/// Two pack paths naming the same game file (either slash, any case).
+fn same_path(a: &str, b: &str) -> bool {
+    let norm = |s: &str| s.replace('\\', "/").to_ascii_lowercase();
+    norm(a) == norm(b)
+}
+
+fn piece_path(store: &Path, item: &str, index: u32) -> PathBuf {
+    store.join(item).join(format!("tex-{index}.fvtex"))
+}
+
+fn stock_path(store: &Path, item: &str, k: usize) -> PathBuf {
+    store.join(item).join(format!("stock-{k}.bin"))
+}
+
 /// Writes the menu's list of items in the game (only the items installed into this game folder).
 fn write_extras(game: &Path, r: &Record) -> Result<(), String> {
     let here = game.display().to_string();
@@ -151,7 +341,7 @@ fn write_extras(game: &Path, r: &Record) -> Result<(), String> {
 }
 
 fn sha_file(path: &Path, job: &Job) -> Result<String, String> {
-    let f = std::fs::File::open(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    let f = File::open(path).map_err(|e| format!("can't read {}: {e}", path.display()))?;
     let mut r = BufReader::with_capacity(1 << 20, f);
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
@@ -225,18 +415,35 @@ fn unpack(gz: &[u8]) -> Result<(Manifest, Vec<u8>), String> {
         .ok_or("The pack is cut short.")
         .and_then(|b| serde_json::from_slice(b).map_err(|_| "The pack's list of files is damaged."))
         .map_err(str::to_string)?;
-    if man.format != 1 {
+    if man.format == 0 || man.format > FORMAT {
         return Err("This pack needs a newer launcher. Update FurrVI.".into());
     }
-    Ok((man, raw[start + n..].to_vec()))
+    let blob = raw[start + n..].to_vec();
+    let fits = |at: u64, len: u64| at.checked_add(len).is_some_and(|end| end <= blob.len() as u64);
+    for r in &man.ranges {
+        if r.parts.len() != r.old.len() || r.parts.len() != r.new.len() {
+            return Err("The pack's list of files is damaged.".into());
+        }
+        let mut end = 0;
+        for &[at, len, b] in &r.parts {
+            if at < end || at.checked_add(len).is_none_or(|e| e > r.size) || !fits(b, len) {
+                return Err("The pack's list of files is damaged.".into());
+            }
+            end = at + len;
+        }
+    }
+    if man.textures.iter().flat_map(|t| &t.pieces).any(|p| !fits(p.blob, p.len)) {
+        return Err("The pack is cut short.".into());
+    }
+    Ok((man, blob))
 }
 
 /// Rebuilds the patched file from the stock one and the pack's new bytes, as `<file>.furrvi-new`.
 fn build(src: &Path, f: &PackFile, blob: &[u8], job: &Job) -> Result<PathBuf, String> {
     let out = with_ext(src, NEW);
     let result = (|| -> Result<(), String> {
-        let mut a = BufReader::with_capacity(1 << 20, std::fs::File::open(src).map_err(|e| format!("can't read {}: {e}", src.display()))?);
-        let w = std::fs::File::create(&out).map_err(|e| format!("can't write {}: {e}", out.display()))?;
+        let mut a = BufReader::with_capacity(1 << 20, File::open(src).map_err(|e| format!("can't read {}: {e}", src.display()))?);
+        let w = File::create(&out).map_err(|e| format!("can't write {}: {e}", out.display()))?;
         let mut w = BufWriter::with_capacity(1 << 20, w);
         let mut h = Sha256::new();
         let mut buf = vec![0u8; 1 << 20];
@@ -285,16 +492,212 @@ fn build(src: &Path, f: &PackFile, blob: &[u8], job: &Job) -> Result<PathBuf, St
     }
 }
 
+/// How many names the file has: writing into a file with more than one changes every copy.
+#[cfg(windows)]
+fn link_count(f: &File) -> u32 {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    match unsafe { GetFileInformationByHandle(HANDLE(f.as_raw_handle()), &mut info) } {
+        Ok(()) => info.nNumberOfLinks,
+        Err(_) => 1,
+    }
+}
+
+#[cfg(not(windows))]
+fn link_count(_: &File) -> u32 {
+    1
+}
+
+fn read_at(f: &mut File, at: u64, len: u64, path: &Path) -> Result<Vec<u8>, String> {
+    let mut b = vec![0u8; len as usize];
+    f.seek(SeekFrom::Start(at)).and_then(|_| f.read_exact(&mut b)).map_err(|e| format!("can't read {}: {e}", path.display()))?;
+    Ok(b)
+}
+
+/// Which parts of the file already hold their new bytes (true) or still their stock bytes (false); an error when a
+/// part holds anything else, or the file is another size.
+fn range_states(t: &Path, path: &str, size: u64, parts: &[[u64; 2]], old: &[String], new: &[String], job: &Job) -> Result<Vec<bool>, String> {
+    let mut f = File::open(t).map_err(|_| format!("{path} isn't in your game folder."))?;
+    let len = f.metadata().map_err(|e| e.to_string())?.len();
+    if len != size {
+        return Err(format!("{path} isn't the game file this item was made for (another mod or game version changed it). Nothing was changed."));
+    }
+    let mut out = Vec::with_capacity(parts.len());
+    for (i, &[at, n]) in parts.iter().enumerate() {
+        let h = hex(&Sha256::digest(read_at(&mut f, at, n, t)?));
+        job.lock().unwrap().done += n;
+        if h == new[i] {
+            out.push(true);
+        } else if h == old[i] {
+            out.push(false);
+        } else {
+            return Err(format!("{path} isn't the game file this item was made for (another mod or game version changed it). Nothing was changed."));
+        }
+    }
+    Ok(out)
+}
+
+/// The stock bytes kept for Remove, if the file is there and right.
+fn saved_stock(p: &Path, parts: &[[u64; 2]], old: &[String]) -> Option<Vec<u8>> {
+    let b = std::fs::read(p).ok()?;
+    let mut at = 0usize;
+    for (i, &[_, n]) in parts.iter().enumerate() {
+        let piece = b.get(at..at + n as usize)?;
+        if hex(&Sha256::digest(piece)) != old[i] {
+            return None;
+        }
+        at += n as usize;
+    }
+    (at == b.len()).then_some(b)
+}
+
+/// Writes `bytes` (the parts' bytes, one after another) into the parts of `t` where `which` says.
+fn write_parts(t: &Path, parts: &[[u64; 2]], bytes: &[u8], which: &[bool], job: &Job) -> Result<(), String> {
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .open(t)
+        .map_err(|e| format!("can't write {} (is the game running?): {e}", t.display()))?;
+    let mut at = 0usize;
+    for (i, &[off, n]) in parts.iter().enumerate() {
+        if which[i] {
+            f.seek(SeekFrom::Start(off))
+                .and_then(|_| f.write_all(&bytes[at..at + n as usize]))
+                .map_err(|e| format!("can't write {}: {e}", t.display()))?;
+            job.lock().unwrap().done += n;
+        }
+        at += n as usize;
+    }
+    f.sync_all().map_err(|e| format!("can't write {}: {e}", t.display()))
+}
+
+/// FurrVI's texture pack tool: bundled with the launcher (`furrvi\tools\furrvi-ttpf.exe`), or FURRVI_TTPF.
+fn ttpf_tool() -> Result<PathBuf, String> {
+    if let Some(p) = std::env::var_os("FURRVI_TTPF").map(PathBuf::from).filter(|p| p.is_file()) {
+        return Ok(p);
+    }
+    crate::tierbuild::bundled()
+        .map(|d| d.join("tools").join("furrvi-ttpf.exe"))
+        .filter(|p| p.is_file())
+        .ok_or_else(|| "This launcher can't install textures (its texture tool is missing). Update FurrVI.".to_string())
+}
+
+/// Rebuilds a texture pack: `stock` with every piece put in, written to `<target>.furrvi-new` and renamed over `target`.
+fn compose(stock: &Path, target_file: &Path, pieces: &[PathBuf]) -> Result<(), String> {
+    let tool = ttpf_tool()?;
+    let out = with_ext(target_file, NEW);
+    let mut cmd = std::process::Command::new(&tool);
+    cmd.arg("compose").arg(stock).arg(&out).args(pieces);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let run = cmd.output().map_err(|e| format!("couldn't run the texture tool: {e}"))?;
+    if !run.status.success() {
+        let _ = std::fs::remove_file(&out);
+        let why = String::from_utf8_lossy(&run.stderr).trim().to_string();
+        return Err(format!("couldn't rebuild {}: {why}", target_file.display()));
+    }
+    std::fs::rename(&out, target_file).map_err(|e| {
+        let _ = std::fs::remove_file(&out);
+        format!("can't put the new {} in place (is the game running?): {e}", target_file.display())
+    })
+}
+
+/// The pieces every other installed item put into texture pack `path`.
+fn other_pieces(store: &Path, path: &str, others: &[(String, InstalledItem)]) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for (id, it) in others {
+        for t in it.textures.iter().filter(|t| same_path(&t.path, path)) {
+            out.extend(t.pieces.iter().map(|&i| piece_path(store, id, i)));
+        }
+    }
+    out
+}
+
+/// Refuses, before anything changes, a pack that changes what another installed item changed.
+fn conflicts(man: &Manifest, others: &[(String, InstalledItem)]) -> Result<(), String> {
+    let clash = |id: &str, path: &str| {
+        Err(format!("This item and \"{id}\" both change the same part of {path}. Remove \"{id}\" first. Nothing was changed."))
+    };
+    for (id, it) in others {
+        let whole = |p: &str| it.files.iter().any(|g| same_path(&g.path, p));
+        for f in &man.files {
+            let shared = it.ranges.iter().any(|g| same_path(&g.path, &f.path)) || it.textures.iter().any(|g| same_path(&g.path, &f.path));
+            if whole(&f.path) || shared {
+                return clash(id, &f.path);
+            }
+        }
+        for r in &man.ranges {
+            if whole(&r.path) {
+                return clash(id, &r.path);
+            }
+            for o in it.ranges.iter().filter(|o| same_path(&o.path, &r.path)) {
+                let overlap = r.parts.iter().any(|&[a, n, _]| o.parts.iter().any(|&[b, m]| a < b + m && b < a + n));
+                if overlap {
+                    return clash(id, &r.path);
+                }
+            }
+        }
+        for t in &man.textures {
+            if whole(&t.path) {
+                return clash(id, &t.path);
+            }
+            for o in it.textures.iter().filter(|o| same_path(&o.path, &t.path)) {
+                if t.pieces.iter().any(|p| o.pieces.contains(&p.index)) {
+                    return clash(id, &t.path);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn installed_ranges(man: &Manifest) -> Vec<InstalledRanges> {
+    man.ranges
+        .iter()
+        .map(|r| InstalledRanges {
+            path: r.path.clone(),
+            size: r.size,
+            parts: r.parts.iter().map(|&[a, n, _]| [a, n]).collect(),
+            old: r.old.clone(),
+            new: r.new.clone(),
+        })
+        .collect()
+}
+
+fn installed_textures(man: &Manifest) -> Vec<InstalledTextures> {
+    man.textures
+        .iter()
+        .map(|t| InstalledTextures {
+            path: t.path.clone(),
+            stock_size: t.stock.size,
+            stock_sha256: t.stock.sha256.clone(),
+            pieces: t.pieces.iter().map(|p| p.index).collect(),
+        })
+        .collect()
+}
+
 /// Patches the game folder with an unpacked pack; returns the manifest. Refuses, before changing anything, when a
-/// file is neither the stock file the pack was made from nor already patched.
-fn apply(game: &Path, item: &str, pack: &[u8], job: &Job) -> Result<Manifest, String> {
+/// file is neither the stock file the pack was made from nor already patched, or another installed item (`others`,
+/// installed into this game folder) changes the same bytes or textures. `store` is the folder for kept stock bytes
+/// and texture pieces (one folder per item).
+fn apply(game: &Path, item: &str, pack: &[u8], job: &Job, others: &[(String, InstalledItem)], store: &Path) -> Result<Manifest, String> {
     let (man, blob) = unpack(pack)?;
     if man.id != item {
         return Err("The download is a different item.".into());
     }
+    conflicts(&man, others)?;
+    if !man.textures.is_empty() {
+        ttpf_tool()?;
+    }
 
     // what each file is now: stock, already this item's, or something else
-    let total: u64 = man.files.iter().map(|f| f.original.size).sum();
+    let total: u64 = man.files.iter().map(|f| f.original.size).sum::<u64>()
+        + man.ranges.iter().flat_map(|r| &r.parts).map(|p| p[1]).sum::<u64>()
+        + man.textures.iter().map(|t| t.stock.size).sum::<u64>();
     set(job, "check", "Checking your game files", total);
     let mut todo = Vec::new();
     for f in &man.files {
@@ -323,9 +726,76 @@ fn apply(game: &Path, item: &str, pack: &[u8], job: &Job) -> Result<Manifest, St
             }
         }
     }
+    let ranges = installed_ranges(&man);
+    let mut range_todo = Vec::new();
+    for (k, r) in ranges.iter().enumerate() {
+        let t = target(game, &r.path)?;
+        let states = range_states(&t, &r.path, r.size, &r.parts, &r.old, &r.new, job)?;
+        if states.iter().all(|&s| s) {
+            continue; // already in
+        }
+        let f = File::open(&t).map_err(|e| format!("can't read {}: {e}", t.display()))?;
+        if link_count(&f) > 1 {
+            return Err(format!(
+                "{} is shared with another copy of the game (a hard link), so it can't be changed in place. Nothing was changed.",
+                r.path
+            ));
+        }
+        range_todo.push((k, t, states));
+    }
+    for t in &man.textures {
+        let p = target(game, &t.path)?;
+        let orig = with_ext(&p, ORIGINAL);
+        let base = if orig.is_file() { orig } else { p };
+        let size = std::fs::metadata(&base).map_err(|_| format!("{} isn't in your game folder.", t.path))?.len();
+        if size != t.stock.size || sha_file(&base, job)? != t.stock.sha256 {
+            return Err(format!(
+                "{} isn't the game file this item was made for (another mod or game version changed it). Nothing was changed.",
+                t.path
+            ));
+        }
+        for piece in &t.pieces {
+            let b = &blob[piece.blob as usize..(piece.blob + piece.len) as usize];
+            if hex(&Sha256::digest(b)) != piece.sha256 {
+                return Err("The pack is damaged (checksum). Try again.".into());
+            }
+        }
+    }
 
-    // build every patched file first, then swap them in
-    let total: u64 = todo.iter().map(|(_, f)| f.patched.size).sum();
+    // keep what Remove needs: the stock bytes under every range, and the texture pieces
+    let mine = store.join(item);
+    std::fs::create_dir_all(&mine).map_err(|e| format!("can't create {}: {e}", mine.display()))?;
+    let mut stock_bytes = Vec::new();
+    for (k, t, states) in &range_todo {
+        let r = &ranges[*k];
+        let saved = stock_path(store, item, *k);
+        let bytes = match saved_stock(&saved, &r.parts, &r.old) {
+            Some(b) => b,
+            None if states.iter().all(|&s| !s) => {
+                let mut f = File::open(t).map_err(|e| format!("can't read {}: {e}", t.display()))?;
+                let mut b = Vec::new();
+                for &[at, n] in &r.parts {
+                    b.extend(read_at(&mut f, at, n, t)?);
+                }
+                std::fs::write(&saved, &b).map_err(|e| format!("can't keep the stock bytes of {} ({}): {e}", r.path, saved.display()))?;
+                b
+            }
+            None => return Err(format!("{} has part of this item already, but its stock copy is missing. Verify the game files, then install again.", r.path)),
+        };
+        stock_bytes.push(bytes);
+    }
+    for t in &man.textures {
+        for piece in &t.pieces {
+            let b = &blob[piece.blob as usize..(piece.blob + piece.len) as usize];
+            let p = piece_path(store, item, piece.index);
+            std::fs::write(&p, b).map_err(|e| format!("can't keep {}: {e}", p.display()))?;
+        }
+    }
+
+    // build every whole file first, then swap them in
+    let total: u64 = todo.iter().map(|(_, f)| f.patched.size).sum::<u64>()
+        + range_todo.iter().flat_map(|(k, _, _)| &ranges[*k].parts).map(|p| p[1]).sum::<u64>()
+        + man.textures.iter().map(|t| t.stock.size).sum::<u64>();
     set(job, "patch", "Patching your game", total);
     let mut built = Vec::new();
     for (t, f) in &todo {
@@ -350,6 +820,33 @@ fn apply(game: &Path, item: &str, pack: &[u8], job: &Job) -> Result<Manifest, St
             let _ = std::fs::rename(&orig, t);
             return Err(format!("can't put the new {} in place: {e}", t.display()));
         }
+    }
+    for (k, t, states) in &range_todo {
+        let r = &man.ranges[*k];
+        let mut new_bytes = Vec::new();
+        for &[_, n, b] in &r.parts {
+            new_bytes.extend_from_slice(&blob[b as usize..(b + n) as usize]);
+        }
+        let which: Vec<bool> = states.iter().map(|&s| !s).collect();
+        write_parts(t, &ranges[*k].parts, &new_bytes, &which, job)?;
+    }
+    drop(stock_bytes);
+    for t in &man.textures {
+        let p = target(game, &t.path)?;
+        let orig = with_ext(&p, ORIGINAL);
+        let fresh = !orig.is_file();
+        if fresh {
+            std::fs::rename(&p, &orig).map_err(|e| format!("can't set {} aside (is the game running?): {e}", p.display()))?;
+        }
+        let mut pieces = other_pieces(store, &t.path, others);
+        pieces.extend(t.pieces.iter().map(|piece| piece_path(store, item, piece.index)));
+        if let Err(e) = compose(&orig, &p, &pieces) {
+            if fresh {
+                let _ = std::fs::rename(&orig, &p);
+            }
+            return Err(e);
+        }
+        job.lock().unwrap().done += t.stock.size;
     }
     Ok(man)
 }
@@ -378,8 +875,65 @@ fn restore(game: &Path, files: &[InstalledFile]) -> Result<(), String> {
     Ok(())
 }
 
+/// Takes an item's ranges and textures out: its parts get their stock bytes back, and each texture pack it changed is
+/// rebuilt from stock with the other items' pieces (or the stock pack goes back when none are left).
+fn restore_shared(game: &Path, item: &str, it: &InstalledItem, others: &[(String, InstalledItem)], store: &Path) -> Result<(), String> {
+    let job: Job = Default::default();
+    // check everything first
+    let mut writes = Vec::new();
+    for (k, r) in it.ranges.iter().enumerate() {
+        let t = target(game, &r.path)?;
+        if !t.is_file() {
+            continue; // the game was removed or reinstalled
+        }
+        let states = range_states(&t, &r.path, r.size, &r.parts, &r.old, &r.new, &job)
+            .map_err(|_| format!("{} was changed by something else since this item went in; verify the game files instead. Nothing was changed.", r.path))?;
+        if states.iter().all(|&s| !s) {
+            continue; // already stock
+        }
+        // No stock copy: the item's bytes were in the file before it was installed (nothing was written then), so
+        // they stay, as they were.
+        let Some(bytes) = saved_stock(&stock_path(store, item, k), &r.parts, &r.old) else { continue };
+        let f = File::open(&t).map_err(|e| format!("can't read {}: {e}", t.display()))?;
+        if link_count(&f) > 1 {
+            return Err(format!(
+                "{} is shared with another copy of the game (a hard link), so it can't be changed in place. Nothing was changed.",
+                r.path
+            ));
+        }
+        writes.push((t, k, bytes, states));
+    }
+    for (t, k, bytes, states) in &writes {
+        write_parts(t, &it.ranges[*k].parts, bytes, states, &job)?;
+    }
+    for tex in &it.textures {
+        let p = target(game, &tex.path)?;
+        let orig = with_ext(&p, ORIGINAL);
+        if !orig.is_file() {
+            continue; // already stock (or reinstalled)
+        }
+        if std::fs::metadata(&orig).map(|m| m.len()).unwrap_or(0) != tex.stock_size {
+            return Err(format!("{} isn't the stock file any more; nothing was changed.", orig.display()));
+        }
+        let pieces = other_pieces(store, &tex.path, others);
+        if pieces.is_empty() {
+            std::fs::rename(&orig, &p).map_err(|e| format!("can't put the stock {} back (is the game running?): {e}", p.display()))?;
+        } else {
+            compose(&orig, &p, &pieces)?;
+        }
+    }
+    let _ = std::fs::remove_dir_all(store.join(item));
+    Ok(())
+}
+
 fn installed_files(man: &Manifest) -> Vec<InstalledFile> {
     man.files.iter().map(|f| InstalledFile { path: f.path.clone(), original_size: f.original.size, patched_size: f.patched.size }).collect()
+}
+
+/// The other items installed into `game`.
+fn others_in(r: &Record, game: &Path, item: &str) -> Vec<(String, InstalledItem)> {
+    let here = game.display().to_string();
+    r.items.iter().filter(|(id, i)| id.as_str() != item && i.game_dir == here).map(|(id, i)| (id.clone(), i.clone())).collect()
 }
 
 fn install(state: &AppState, item: &str, url: &str, sha256: &str, job: &Job) -> Result<String, String> {
@@ -389,9 +943,19 @@ fn install(state: &AppState, item: &str, url: &str, sha256: &str, job: &Job) -> 
     }
     set(job, "download", "Downloading", 0);
     let pack = download(url, sha256, job)?;
-    let man = apply(&game, item, &pack, job)?;
+    let others = others_in(&read_record(state), &game, item);
+    let man = apply(&game, item, &pack, job, &others, &store_root(state))?;
     let mut r = read_record(state);
-    r.items.insert(item.to_string(), InstalledItem { version: man.version.clone(), game_dir: game.display().to_string(), files: installed_files(&man) });
+    r.items.insert(
+        item.to_string(),
+        InstalledItem {
+            version: man.version.clone(),
+            game_dir: game.display().to_string(),
+            files: installed_files(&man),
+            ranges: installed_ranges(&man),
+            textures: installed_textures(&man),
+        },
+    );
     write_record(state, &r)?;
     write_extras(&game, &r)?;
     Ok(man.version)
@@ -436,7 +1000,27 @@ pub fn market_job(item: String) -> Option<MarketJob> {
     JOBS.lock().unwrap().get(&item).map(|j| j.lock().unwrap().clone())
 }
 
-/// The items in the game folder the launcher plays (its files still the patched size, the stock copy beside them).
+/// Whether an installed item still looks in place: whole files the patched size with the stock copy beside them,
+/// range files the right size with the item's smallest part holding its new bytes, texture packs with the stock copy
+/// beside them.
+fn still_in(game: &Path, i: &InstalledItem) -> bool {
+    let files = i.files.iter().all(|f| {
+        target(game, &f.path)
+            .is_ok_and(|t| std::fs::metadata(&t).is_ok_and(|m| m.len() == f.patched_size) && with_ext(&t, ORIGINAL).is_file())
+    });
+    let ranges = i.ranges.iter().all(|r| {
+        let Ok(t) = target(game, &r.path) else { return false };
+        let Some((k, &[at, n])) = r.parts.iter().enumerate().min_by_key(|(_, p)| p[1]) else { return true };
+        File::open(&t).is_ok_and(|mut f| {
+            f.metadata().is_ok_and(|m| m.len() == r.size)
+                && read_at(&mut f, at, n, &t).is_ok_and(|b| hex(&Sha256::digest(b)) == r.new[k])
+        })
+    });
+    let textures = i.textures.iter().all(|x| target(game, &x.path).is_ok_and(|t| with_ext(&t, ORIGINAL).is_file()));
+    files && ranges && textures
+}
+
+/// The items in the game folder the launcher plays.
 #[tauri::command]
 pub fn market_installed(state: State<'_, AppState>) -> Vec<Installed> {
     let game = game_dir(&state);
@@ -444,19 +1028,12 @@ pub fn market_installed(state: State<'_, AppState>) -> Vec<Installed> {
     read_record(&state)
         .items
         .into_iter()
-        .filter(|(_, i)| i.game_dir == here)
-        .filter(|(_, i)| {
-            i.files.iter().all(|f| {
-                target(&game, &f.path).is_ok_and(|t| {
-                    std::fs::metadata(&t).is_ok_and(|m| m.len() == f.patched_size) && with_ext(&t, ORIGINAL).is_file()
-                })
-            })
-        })
+        .filter(|(_, i)| i.game_dir == here && still_in(&game, i))
         .map(|(id, i)| Installed { id, version: i.version })
         .collect()
 }
 
-/// Takes an item out of the game: its stock files go back.
+/// Takes an item out of the game: its stock files and bytes go back.
 #[tauri::command]
 pub fn market_remove(state: State<'_, AppState>, item: String) -> Result<(), String> {
     if game_running() {
@@ -467,6 +1044,8 @@ pub fn market_remove(state: State<'_, AppState>, item: String) -> Result<(), Str
         return Ok(());
     };
     let game = PathBuf::from(&it.game_dir);
+    let others = others_in(&r, &game, &item);
+    restore_shared(&game, &item, &it, &others, &store_root(&state))?;
     restore(&game, &it.files)?;
     r.items.remove(&item);
     write_record(&state, &r)?;
@@ -490,6 +1069,7 @@ mod tests {
         let game = stock.join("furrvi-market-test");
         let _ = std::fs::remove_dir_all(&game);
         let job: Job = Default::default();
+        let store = game.join("store");
         let (man, _) = unpack(&pack).unwrap();
         for f in &man.files {
             let t = target(&game, &f.path).unwrap();
@@ -497,19 +1077,439 @@ mod tests {
             std::fs::hard_link(target(&stock, &f.path).unwrap(), &t).unwrap();
         }
         let before: Vec<String> = man.files.iter().map(|f| sha_file(&target(&stock, &f.path).unwrap(), &job).unwrap()).collect();
-        apply(&game, &man.id, &pack, &job).unwrap();
+        apply(&game, &man.id, &pack, &job, &[], &store).unwrap();
         for (f, b) in man.files.iter().zip(&before) {
             assert_eq!(&sha_file(&target(&stock, &f.path).unwrap(), &job).unwrap(), b, "stock file changed");
             assert_eq!(sha_file(&target(&game, &f.path).unwrap(), &job).unwrap(), f.patched.sha256);
             assert!(with_ext(&target(&game, &f.path).unwrap(), ORIGINAL).is_file());
         }
-        assert!(apply(&game, "someone-else", &pack, &job).is_err());
-        apply(&game, &man.id, &pack, &job).unwrap(); // already in: nothing to do
+        assert!(apply(&game, "someone-else", &pack, &job, &[], &store).is_err());
+        apply(&game, &man.id, &pack, &job, &[], &store).unwrap(); // already in: nothing to do
         restore(&game, &installed_files(&man)).unwrap();
         for f in &man.files {
             assert_eq!(sha_file(&target(&game, &f.path).unwrap(), &job).unwrap(), f.original.sha256);
             assert!(!with_ext(&target(&game, &f.path).unwrap(), ORIGINAL).exists());
         }
         std::fs::remove_dir_all(&game).unwrap();
+    }
+
+    fn item_of(game: &Path, man: &Manifest) -> InstalledItem {
+        InstalledItem {
+            version: man.version.clone(),
+            game_dir: game.display().to_string(),
+            files: installed_files(man),
+            ranges: installed_ranges(man),
+            textures: installed_textures(man),
+        }
+    }
+
+    /// Every car pack in FURRVI_PACKS (a folder of .fvpack) on a scratch game folder made from FURRVI_STOCK (the
+    /// stock game): range files are sparse copies holding only the stock bytes under the packs' parts (so a 76 GB
+    /// archive costs a few MB), texture packs full copies. Installs every pack, checks every part holds its new
+    /// bytes and the texture pack is rebuilt with every piece (FURRVI_TTPF_EXPECT, when set, is the pack the dev
+    /// build has: compared texture by texture), checks a pack can't go in twice over the same bytes, removes them in
+    /// another order and checks every part and texture pack is stock again. Needs FURRVI_TTPF (the tool) and
+    /// FURRVI_SCRATCH (a folder on a drive with sparse files).
+    #[test]
+    #[ignore]
+    fn car_packs_combine_and_restore() {
+        let dir = PathBuf::from(std::env::var("FURRVI_PACKS").unwrap());
+        let stock = PathBuf::from(std::env::var("FURRVI_STOCK").unwrap());
+        let game = PathBuf::from(std::env::var("FURRVI_SCRATCH").unwrap()).join("furrvi-market-cars");
+        let store = game.join("store");
+        let _ = std::fs::remove_dir_all(&game);
+        std::fs::create_dir_all(&store).unwrap();
+        let job: Job = Default::default();
+        let mut packs: Vec<(Vec<u8>, Manifest, Vec<u8>)> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|x| x == "fvpack"))
+            .map(|p| std::fs::read(p).unwrap())
+            .map(|b| {
+                let (m, blob) = unpack(&b).unwrap();
+                (b, m, blob)
+            })
+            .filter(|(_, m, _)| m.format == 2)
+            .collect();
+        packs.sort_by(|a, b| a.1.id.cmp(&b.1.id));
+        // an item whose bytes in FURRVI_STOCK aren't stock (this PC's anim.rpf has the emotes) can't start from stock
+        packs.retain(|(_, m, _)| {
+            let stock_ok = m.ranges.iter().all(|r| {
+                let parts: Vec<[u64; 2]> = r.parts.iter().map(|&[a, n, _]| [a, n]).collect();
+                let t = target(&stock, &r.path).unwrap();
+                range_states(&t, &r.path, r.size, &parts, &r.old, &r.new, &job).is_ok_and(|s| s.iter().all(|&x| !x))
+            });
+            if !stock_ok {
+                eprintln!("{}: skipped, its bytes in {} aren't stock", m.id, stock.display());
+            }
+            stock_ok
+        });
+        assert!(packs.len() >= 2, "need car packs");
+
+        // the scratch game; FURRVI_FULL ("data.rpf|packs.rpf"): range files copied whole instead of sparse
+        let full_list = std::env::var("FURRVI_FULL").unwrap_or_default();
+        let full: Vec<&str> = full_list.split('|').filter(|p| !p.is_empty()).collect();
+        let mut made = std::collections::BTreeSet::new();
+        for (_, m, _) in &packs {
+            for r in &m.ranges {
+                let t = target(&game, &r.path).unwrap();
+                if full.iter().any(|f| same_path(f, &r.path)) {
+                    if made.insert(t.clone()) {
+                        std::fs::create_dir_all(t.parent().unwrap()).unwrap();
+                        std::fs::copy(target(&stock, &r.path).unwrap(), &t).unwrap();
+                    }
+                    continue;
+                }
+                if made.insert(t.clone()) {
+                    std::fs::create_dir_all(t.parent().unwrap()).unwrap();
+                    File::create(&t).unwrap();
+                    let ok = std::process::Command::new("fsutil").args(["sparse", "setflag"]).arg(&t).status().unwrap();
+                    assert!(ok.success(), "fsutil sparse setflag");
+                    std::fs::OpenOptions::new().write(true).open(&t).unwrap().set_len(r.size).unwrap();
+                }
+                let mut src = File::open(target(&stock, &r.path).unwrap()).unwrap();
+                let mut dst = std::fs::OpenOptions::new().write(true).open(&t).unwrap();
+                for &[at, n, _] in &r.parts {
+                    let b = read_at(&mut src, at, n, &t).unwrap();
+                    dst.seek(SeekFrom::Start(at)).unwrap();
+                    dst.write_all(&b).unwrap();
+                }
+            }
+            for x in &m.textures {
+                let t = target(&game, &x.path).unwrap();
+                if made.insert(t.clone()) {
+                    std::fs::create_dir_all(t.parent().unwrap()).unwrap();
+                    std::fs::copy(target(&stock, &x.path).unwrap(), &t).unwrap();
+                }
+            }
+        }
+
+        // all in, one after another
+        let mut installed: Vec<(String, InstalledItem)> = Vec::new();
+        for (b, m, _) in &packs {
+            apply(&game, &m.id, b, &job, &installed, &store).unwrap_or_else(|e| panic!("{}: {e}", m.id));
+            installed.push((m.id.clone(), item_of(&game, m)));
+        }
+        for (_, m, blob) in &packs {
+            for r in &m.ranges {
+                let t = target(&game, &r.path).unwrap();
+                let mut f = File::open(&t).unwrap();
+                for &[at, n, b] in &r.parts {
+                    assert_eq!(read_at(&mut f, at, n, &t).unwrap(), &blob[b as usize..(b + n) as usize], "{} {at}", m.id);
+                }
+            }
+            assert!(still_in(&game, &item_of(&game, m)), "{} not seen as installed", m.id);
+        }
+        // FURRVI_TTPF_EXPECT: "<pack path>=<expected file>|..."
+        for pair in std::env::var("FURRVI_TTPF_EXPECT").unwrap_or_default().split('|').filter(|p| !p.is_empty()) {
+            let (path, expect) = pair.split_once('=').unwrap();
+            let run = std::process::Command::new(ttpf_tool().unwrap())
+                .arg("same")
+                .arg(target(&game, path).unwrap())
+                .arg(expect)
+                .output()
+                .unwrap();
+            assert!(run.status.success(), "rebuilt {path} differs: {}", String::from_utf8_lossy(&run.stdout));
+        }
+
+        // FURRVI_EXPECT_FILES ("<pack path>=<file>|..."): whole files that must now be byte for byte that file
+        let expect_files = std::env::var("FURRVI_EXPECT_FILES").unwrap_or_default();
+        let expect_files: Vec<(&str, &str)> = expect_files.split('|').filter_map(|p| p.split_once('=')).collect();
+        let stock_sha: Vec<String> = expect_files.iter().map(|(p, _)| sha_file(&target(&stock, p).unwrap(), &job).unwrap()).collect();
+        for (path, file) in &expect_files {
+            let got = sha_file(&target(&game, path).unwrap(), &job).unwrap();
+            assert_eq!(got, sha_file(Path::new(file), &job).unwrap(), "{path} isn't {file} after every install");
+            eprintln!("{path}: byte for byte the dev file");
+        }
+
+        // the same pack again over another item's bytes is refused, and again for itself is a no-op
+        let (b0, m0, _) = &packs[0];
+        let pretend: Vec<(String, InstalledItem)> = vec![("someone-else".into(), item_of(&game, m0))];
+        assert!(apply(&game, &m0.id, b0, &job, &pretend, &store).unwrap_err().contains("someone-else"));
+        let rest: Vec<_> = installed.iter().filter(|(id, _)| *id != m0.id).cloned().collect();
+        apply(&game, &m0.id, b0, &job, &rest, &store).unwrap();
+
+        // out again, last first but the first one in the middle
+        let mut order: Vec<usize> = (0..packs.len()).rev().collect();
+        order.swap(0, packs.len() / 2);
+        for i in order {
+            let id = packs[i].1.id.clone();
+            let it = installed.iter().find(|(x, _)| *x == id).unwrap().1.clone();
+            installed.retain(|(x, _)| *x != id);
+            restore_shared(&game, &id, &it, &installed, &store).unwrap_or_else(|e| panic!("remove {id}: {e}"));
+        }
+        for (_, m, _) in &packs {
+            for r in &m.ranges {
+                let t = target(&game, &r.path).unwrap();
+                let parts: Vec<[u64; 2]> = r.parts.iter().map(|&[a, n, _]| [a, n]).collect();
+                let states = range_states(&t, &r.path, r.size, &parts, &r.old, &r.new, &job).unwrap();
+                assert!(states.iter().all(|&s| !s), "{} {} not stock", m.id, r.path);
+            }
+            for x in &m.textures {
+                let t = target(&game, &x.path).unwrap();
+                assert_eq!(sha_file(&t, &job).unwrap(), x.stock.sha256, "{} not stock", x.path);
+                assert!(!with_ext(&t, ORIGINAL).exists());
+            }
+        }
+        for ((path, _), want) in expect_files.iter().zip(&stock_sha) {
+            assert_eq!(&sha_file(&target(&game, path).unwrap(), &job).unwrap(), want, "{path} isn't stock after every remove");
+            eprintln!("{path}: byte for byte stock again");
+        }
+        std::fs::remove_dir_all(&game).unwrap();
+    }
+
+    /// A scratch game for `mans`: range files sparse (only the stock bytes under the parts), texture packs copied.
+    fn make_scratch(game: &Path, stock: &Path, mans: &[&Manifest]) {
+        let _ = std::fs::remove_dir_all(game);
+        let mut made = std::collections::BTreeSet::new();
+        for m in mans {
+            for r in &m.ranges {
+                let t = target(game, &r.path).unwrap();
+                if made.insert(t.clone()) {
+                    std::fs::create_dir_all(t.parent().unwrap()).unwrap();
+                    File::create(&t).unwrap();
+                    assert!(std::process::Command::new("fsutil").args(["sparse", "setflag"]).arg(&t).status().unwrap().success());
+                    std::fs::OpenOptions::new().write(true).open(&t).unwrap().set_len(r.size).unwrap();
+                }
+                let mut src = File::open(target(stock, &r.path).unwrap()).unwrap();
+                let mut dst = std::fs::OpenOptions::new().write(true).open(&t).unwrap();
+                for &[at, n, _] in &r.parts {
+                    let b = read_at(&mut src, at, n, &t).unwrap();
+                    dst.seek(SeekFrom::Start(at)).unwrap();
+                    dst.write_all(&b).unwrap();
+                }
+            }
+            for x in &m.textures {
+                let t = target(game, &x.path).unwrap();
+                if made.insert(t.clone()) {
+                    std::fs::create_dir_all(t.parent().unwrap()).unwrap();
+                    std::fs::copy(target(stock, &x.path).unwrap(), &t).unwrap();
+                }
+            }
+        }
+    }
+
+    fn parts_state(game: &Path, m: &Manifest) -> Vec<bool> {
+        let job: Job = Default::default();
+        let mut out = Vec::new();
+        for r in installed_ranges(m) {
+            out.extend(range_states(&target(game, &r.path).unwrap(), &r.path, r.size, &r.parts, &r.old, &r.new, &job).unwrap());
+        }
+        out
+    }
+
+    /// Edge cases on a scratch game (env as car_packs_combine_and_restore; FURRVI_GTR_ONLY = the dev texture pack with
+    /// only the GT-R's livery, ttdb_vehicles.ttpf.pre-svj5): an install cut short resumes; a game whose bytes differ
+    /// (another version or mod) is refused with nothing changed; Remove after something else changed the bytes is
+    /// refused with nothing changed; a hard-linked file is refused; a missing texture tool is refused before any change;
+    /// texture items in any install/remove order leave the pack exactly what the remaining items make.
+    #[test]
+    #[ignore]
+    fn pack_edge_cases() {
+        let dir = PathBuf::from(std::env::var("FURRVI_PACKS").unwrap());
+        let stock = PathBuf::from(std::env::var("FURRVI_STOCK").unwrap());
+        let game = PathBuf::from(std::env::var("FURRVI_SCRATCH").unwrap()).join("furrvi-market-edges");
+        let store = game.join("store");
+        let job: Job = Default::default();
+        let load = |id: &str| {
+            let b = std::fs::read(dir.join(format!("{id}-1.0.fvpack"))).unwrap();
+            let (m, _) = unpack(&b).unwrap();
+            (b, m)
+        };
+        let (hb, hm) = load("dodge-charger-hellcat");
+        let (gb, gm) = load("nissan-gt-r");
+        let (sb, sm) = load("lamborghini-aventador-svj");
+        make_scratch(&game, &stock, &[&hm, &gm, &sm]);
+        std::fs::create_dir_all(&store).unwrap();
+        let level = |m: &Manifest| target(&game, &m.ranges[0].path).unwrap();
+
+        // 1. cut short: install, then put half the parts back to stock by hand (as a crash mid-write leaves it)
+        apply(&game, &hm.id, &hb, &job, &[], &store).unwrap();
+        let r = &installed_ranges(&hm)[0];
+        let saved = saved_stock(&stock_path(&store, &hm.id, 0), &r.parts, &r.old).unwrap();
+        let half: Vec<bool> = (0..r.parts.len()).map(|i| i % 2 == 0).collect();
+        write_parts(&level(&hm), &r.parts, &saved, &half, &job).unwrap();
+        assert!(parts_state(&game, &hm).iter().any(|&s| !s) && parts_state(&game, &hm).iter().any(|&s| s));
+        apply(&game, &hm.id, &hb, &job, &[], &store).unwrap();
+        assert!(parts_state(&game, &hm).iter().all(|&s| s), "resume left stock parts");
+        // and its Remove works from there
+        restore_shared(&game, &hm.id, &item_of(&game, &hm), &[], &store).unwrap();
+        assert!(parts_state(&game, &hm).iter().all(|&s| !s));
+        eprintln!("1 ok: an install cut short resumes, and removes");
+
+        // 2. another game version: one byte of one part differs from stock; nothing may change
+        let t = level(&gm);
+        let at = gm.ranges[0].parts[1][0] + 7;
+        let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&t).unwrap();
+        let orig = read_at(&mut f, at, 1, &t).unwrap();
+        f.seek(SeekFrom::Start(at)).unwrap();
+        f.write_all(&[orig[0] ^ 0x5a]).unwrap();
+        drop(f);
+        let tex = target(&game, &gm.textures[0].path).unwrap();
+        let tex_before = sha_file(&tex, &job).unwrap();
+        let e = apply(&game, &gm.id, &gb, &job, &[], &store).unwrap_err();
+        assert!(e.contains("isn't the game file"), "{e}");
+        let st = parts_state_lenient(&game, &gm);
+        assert!(st.iter().all(|s| *s != Some(true)), "a part was written");
+        assert_eq!(sha_file(&tex, &job).unwrap(), tex_before);
+        assert!(!with_ext(&tex, ORIGINAL).exists());
+        let mut f = std::fs::OpenOptions::new().write(true).open(&t).unwrap();
+        f.seek(SeekFrom::Start(at)).unwrap();
+        f.write_all(&orig).unwrap();
+        drop(f);
+        eprintln!("2 ok: another game version is refused, nothing changed ({e})");
+
+        // 3. Remove after something else changed the item's bytes: refused, nothing changed
+        apply(&game, &gm.id, &gb, &job, &[], &store).unwrap();
+        let at = gm.ranges[0].parts[0][0] + 3;
+        let mut f = std::fs::OpenOptions::new().read(true).write(true).open(&t).unwrap();
+        let was = read_at(&mut f, at, 1, &t).unwrap();
+        f.seek(SeekFrom::Start(at)).unwrap();
+        f.write_all(&[was[0] ^ 0x33]).unwrap();
+        drop(f);
+        let composed = sha_file(&tex, &job).unwrap();
+        let e = restore_shared(&game, &gm.id, &item_of(&game, &gm), &[], &store).unwrap_err();
+        assert!(e.contains("changed by something else"), "{e}");
+        assert_eq!(sha_file(&tex, &job).unwrap(), composed, "texture pack changed by a refused Remove");
+        let mut f = std::fs::OpenOptions::new().write(true).open(&t).unwrap();
+        f.seek(SeekFrom::Start(at)).unwrap();
+        f.write_all(&was).unwrap();
+        drop(f);
+        restore_shared(&game, &gm.id, &item_of(&game, &gm), &[], &store).unwrap();
+        assert!(parts_state(&game, &gm).iter().all(|&s| !s));
+        assert_eq!(sha_file(&tex, &job).unwrap(), gm.textures[0].stock.sha256);
+        eprintln!("3 ok: Remove over bytes something else changed is refused ({e})");
+
+        // 4. a hard-linked range file is refused before any change
+        let link = with_ext(&level(&hm), "link");
+        std::fs::hard_link(level(&hm), &link).unwrap();
+        let e = apply(&game, &hm.id, &hb, &job, &[], &store).unwrap_err();
+        assert!(e.contains("hard link"), "{e}");
+        assert!(parts_state(&game, &hm).iter().all(|&s| !s));
+        std::fs::remove_file(&link).unwrap();
+        eprintln!("4 ok: hard-linked file refused ({e})");
+
+        // 5. no texture tool: refused before any change
+        let tool = std::env::var_os("FURRVI_TTPF").unwrap();
+        std::env::set_var("FURRVI_TTPF", "C:\\nowhere\\furrvi-ttpf.exe");
+        let e = apply(&game, &gm.id, &gb, &job, &[], &store);
+        std::env::set_var("FURRVI_TTPF", &tool);
+        if crate::tierbuild::bundled().is_none() {
+            let e = e.unwrap_err();
+            assert!(e.contains("texture tool"), "{e}");
+            assert!(parts_state(&game, &gm).iter().all(|&s| !s));
+            eprintln!("5 ok: missing texture tool refused ({e})");
+        }
+
+        // 6. textures in any order: GT-R in, out; SVJ in; GT-R in; SVJ out -> the pack is the GT-R-only pack
+        apply(&game, &gm.id, &gb, &job, &[], &store).unwrap();
+        restore_shared(&game, &gm.id, &item_of(&game, &gm), &[], &store).unwrap();
+        assert_eq!(sha_file(&tex, &job).unwrap(), gm.textures[0].stock.sha256);
+        apply(&game, &sm.id, &sb, &job, &[], &store).unwrap();
+        let svj_in = vec![(sm.id.clone(), item_of(&game, &sm))];
+        apply(&game, &gm.id, &gb, &job, &svj_in, &store).unwrap();
+        let gtr_in = vec![(gm.id.clone(), item_of(&game, &gm))];
+        restore_shared(&game, &sm.id, &item_of(&game, &sm), &gtr_in, &store).unwrap();
+        if let Ok(only) = std::env::var("FURRVI_GTR_ONLY") {
+            assert_eq!(sha_file(&tex, &job).unwrap(), sha_file(Path::new(&only), &job).unwrap(), "GT-R-only pack differs");
+        }
+        assert!(parts_state(&game, &sm).iter().all(|&s| !s), "SVJ parts left");
+        assert!(parts_state(&game, &gm).iter().all(|&s| s), "GT-R parts lost");
+        restore_shared(&game, &gm.id, &item_of(&game, &gm), &[], &store).unwrap();
+        assert_eq!(sha_file(&tex, &job).unwrap(), gm.textures[0].stock.sha256);
+        assert!(!with_ext(&tex, ORIGINAL).exists());
+        eprintln!("6 ok: texture items in any order");
+
+        // 7. a pack for another item id, and a damaged download
+        assert!(apply(&game, "someone-else", &gb, &job, &[], &store).is_err());
+        let mut broken = gb.clone();
+        let n = broken.len();
+        broken.truncate(n / 2);
+        assert!(apply(&game, &gm.id, &broken, &job, &[], &store).is_err());
+        assert!(parts_state(&game, &gm).iter().all(|&s| !s));
+        eprintln!("7 ok: wrong item and cut-short pack refused");
+        std::fs::remove_dir_all(&game).unwrap();
+    }
+
+    /// The emotes (env FURRVI_PACKS with fortnite-emotes-1.0.fvpack, FURRVI_STOCK, FURRVI_SCRATCH, FURRVI_EMOTES =
+    /// FurrVI\dist\emotes): a stock game isn't taken in; a game an older launcher put the emotes into is taken in as
+    /// the Marketplace item (record, extras.txt, stock bytes) and Remove puts the stock bytes back; the Marketplace
+    /// pack then installs and removes; taking in again over the item does nothing.
+    #[test]
+    #[ignore]
+    fn emotes_adopt_and_marketplace() {
+        let dir = PathBuf::from(std::env::var("FURRVI_PACKS").unwrap());
+        let stock = PathBuf::from(std::env::var("FURRVI_STOCK").unwrap());
+        let emotes = PathBuf::from(std::env::var("FURRVI_EMOTES").unwrap());
+        let root = PathBuf::from(std::env::var("FURRVI_SCRATCH").unwrap()).join("furrvi-market-emotes");
+        let game = root.join("game");
+        let config = root.join("config");
+        let store = config.join(STORE);
+        let job: Job = Default::default();
+        let pack = std::fs::read(dir.join("fortnite-emotes-1.0.fvpack")).unwrap();
+        let (man, blob) = unpack(&pack).unwrap();
+        make_scratch(&game, &stock, &[&man]);
+        std::fs::create_dir_all(&config).unwrap();
+        let r = &man.ranges[0];
+        let t = target(&game, &r.path).unwrap();
+        // the scratch file may start from a stock or an emote anim.rpf (the user's has them): make it stock
+        let parts: Vec<[u64; 2]> = r.parts.iter().map(|&[a, n, _]| [a, n]).collect();
+        let st = range_states(&t, &r.path, r.size, &parts, &r.old, &r.new, &job).unwrap();
+        if st.iter().any(|&x| x) {
+            // stock bytes from the XOR pack
+            assert!(adopt_emotes_at(&config, &game, &emotes).unwrap());
+            let it = read_record_at(&config).items[EMOTES_ID].clone();
+            restore_shared(&game, EMOTES_ID, &it, &[], &store).unwrap();
+            let mut rec = read_record_at(&config);
+            rec.items.remove(EMOTES_ID);
+            write_record_at(&config, &rec).unwrap();
+        }
+        assert!(range_states(&t, &r.path, r.size, &parts, &r.old, &r.new, &job).unwrap().iter().all(|&x| !x));
+
+        // stock: nothing taken in
+        assert!(!adopt_emotes_at(&config, &game, &emotes).unwrap());
+        assert!(!read_record_at(&config).items.contains_key(EMOTES_ID));
+        eprintln!("stock game: nothing taken in");
+
+        // an older launcher's install (the new bytes written by hand), then taken in
+        let mut new_bytes = Vec::new();
+        for &[_, n, b] in &r.parts {
+            new_bytes.extend_from_slice(&blob[b as usize..(b + n) as usize]);
+        }
+        write_parts(&t, &parts, &new_bytes, &[true, true], &job).unwrap();
+        assert!(adopt_emotes_at(&config, &game, &emotes).unwrap());
+        let rec = read_record_at(&config);
+        let it = rec.items[EMOTES_ID].clone();
+        assert!(still_in(&game, &it));
+        let extras = std::fs::read_to_string(game.join(EXTRAS)).unwrap();
+        assert!(extras.lines().any(|l| l == EMOTES_ID));
+        assert!(!adopt_emotes_at(&config, &game, &emotes).unwrap(), "taken in twice");
+        // the Marketplace install over it changes nothing
+        apply(&game, EMOTES_ID, &pack, &job, &[], &store).unwrap();
+        restore_shared(&game, EMOTES_ID, &it, &[], &store).unwrap();
+        assert!(range_states(&t, &r.path, r.size, &parts, &r.old, &r.new, &job).unwrap().iter().all(|&x| !x));
+        eprintln!("older launcher's emotes: taken in, Remove puts stock back");
+
+        // the Marketplace pack on a stock game
+        apply(&game, EMOTES_ID, &pack, &job, &[], &store).unwrap();
+        assert!(range_states(&t, &r.path, r.size, &parts, &r.old, &r.new, &job).unwrap().iter().all(|&x| x));
+        restore_shared(&game, EMOTES_ID, &item_of(&game, &man), &[], &store).unwrap();
+        assert!(range_states(&t, &r.path, r.size, &parts, &r.old, &r.new, &job).unwrap().iter().all(|&x| !x));
+        eprintln!("Marketplace emotes: install and remove");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// Each part: Some(true) new, Some(false) stock, None anything else.
+    fn parts_state_lenient(game: &Path, m: &Manifest) -> Vec<Option<bool>> {
+        let mut out = Vec::new();
+        for r in installed_ranges(m) {
+            let t = target(game, &r.path).unwrap();
+            let mut f = File::open(&t).unwrap();
+            for (i, &[at, n]) in r.parts.iter().enumerate() {
+                let h = hex(&Sha256::digest(read_at(&mut f, at, n, &t).unwrap()));
+                out.push(if h == r.new[i] { Some(true) } else if h == r.old[i] { Some(false) } else { None });
+            }
+        }
+        out
     }
 }

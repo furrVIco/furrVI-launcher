@@ -573,8 +573,8 @@ pub fn mark_multiplayer(game_dir: &Path) {
     }
 }
 
-/// Copies the bundled FurrVI menu into the game folder and puts the emote pack into its anim.rpf
-/// (a launch of a downloaded build; the original MID/HIGH scripts stage it themselves).
+/// Copies the bundled FurrVI menu into the game folder and takes emotes an older launcher put into its anim.rpf in as
+/// the Marketplace's emote item (a launch of a downloaded build; the original MID/HIGH scripts stage it themselves).
 pub fn stage_furrvi(game_dir: &Path, trainer: bool) -> Vec<String> {
     let mut notes = Vec::new();
     let Some(res) = RESOURCES.get().map(|r| r.join("furrvi")) else {
@@ -611,18 +611,10 @@ pub fn stage_furrvi(game_dir: &Path, trainer: bool) -> Vec<String> {
             }
         }
     }
-    let installer = res.join(r"emotes\Install-FurrVIEmotes.ps1");
-    if installer.is_file() {
-        let mut args = launcher::base_args(&installer);
-        args.extend(["-GameDir".to_string(), game_dir.display().to_string(), "-Quiet".to_string()]);
-        let mut cmd = Command::new(launcher::powershell_exe());
-        cmd.args(&args).stdin(Stdio::null());
-        no_window(&mut cmd);
-        match cmd.output() {
-            Ok(o) if o.status.success() => {}
-            Ok(o) => notes.push(format!("emotes not installed: {}", String::from_utf8_lossy(&o.stderr).trim())),
-            Err(e) => notes.push(format!("emotes not installed: {e}")),
-        }
+    // The emotes are a Marketplace item since 1.0.57 (the Fortnite Emotes Pack): a game that has them from an older
+    // launcher keeps them, taken in as installed; nothing is put into a game that doesn't.
+    if let Err(e) = crate::market::adopt_emotes(game_dir, &res.join("emotes")) {
+        notes.push(format!("emotes not taken in as a Marketplace item: {e}"));
     }
     notes
 }

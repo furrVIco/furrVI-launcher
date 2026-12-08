@@ -45,6 +45,7 @@ pub fn run() {
             if let Ok(res) = app.path().resource_dir() {
                 tierbuild::set_resource_dir(res);
             }
+            market::set_config_dir(dir.clone());
             app.manage(commands::AppState::new(dir));
             // MID/HIGH keyboard binds: the translator runs for the launcher's whole life and only acts
             // while a MID or HIGH window is in front

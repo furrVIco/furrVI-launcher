@@ -1,6 +1,6 @@
 [package]
 name = "furrvi-launcher"
-version = "1.0.57"
+version = "1.0.58"
 description = "FurrVI desktop launcher"
 edition = "2021"
 publish = false
@@ -39,6 +39,8 @@ windows = { version = "0.61", features = [
   "Win32_System_SystemInformation",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Threading",
+  # marketplace: refuse in-place writes into hard-linked game files
+  "Win32_Storage_FileSystem",
   "Win32_System_ProcessStatus",
   "Win32_System_Memory",
   "Win32_System_Registry",
