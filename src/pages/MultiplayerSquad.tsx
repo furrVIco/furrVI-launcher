@@ -21,7 +21,6 @@ import { tr } from "@/lib/i18n";
 
 type Tab = "host" | "join" | "servers";
 
-const COLS: Record<number, string> = { 2: "@[700px]:grid-cols-2", 3: "@[700px]:grid-cols-3", 4: "@[700px]:grid-cols-4" };
 const MAX_PLAYERS = 4;
 /** z for "on the ground wherever the pin is" (the game finds the ground there) */
 const GROUND_Z = -10000;
@@ -140,7 +139,6 @@ function SquadCard({ squad, me, real, friends }: { squad: Squad; me: string; rea
     if (issue === "reach") useApp.getState().toast({ kind: "info", title: tr("Your PC can't see {0}'s PC yet", leaderName), body: tr("Join the host's Tailscale (the Tailscale card on this page), or your game won't find theirs.") });
     void st.setMe({ ready: !mine?.ready });
   };
-  const slots = taken < squad.maxPlayers ? taken + 1 : taken;
 
   return (
     <section className="glass self-start rounded-[24px] p-[clamp(18px,2.2vh,26px)]">
@@ -177,7 +175,8 @@ function SquadCard({ squad, me, real, friends }: { squad: Squad; me: string; rea
         </div>
       )}
 
-      <div className={cn("mt-5 grid grid-cols-2 gap-3", COLS[Math.min(Math.max(slots, 2), 4)])}>
+      {/* always four columns: a card keeps the same size however many have joined */}
+      <div className="mt-5 grid grid-cols-2 gap-3 @[700px]:grid-cols-4">
         {squad.members.map((m) => (
           <MemberSlot key={m.id} m={m} leader={m.id === squad.leader} you={m.id === me} manage={iLead && m.id !== me} inGame={squad.phase === "ingame"} />
         ))}
@@ -267,7 +266,7 @@ function PlayerMenu({ m }: { m: SquadMember }) {
     <div className="absolute right-2 top-2">
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen((o) => !o)}
         aria-label={tr("Options for {0}", m.displayName)}
         className={cn(
           "grid size-8 cursor-pointer place-items-center rounded-full bg-black/45 text-white/90 backdrop-blur transition hover:bg-black/70",
@@ -320,7 +319,7 @@ function EmptySlot({ friends, inSquad, onInvite }: { friends: SocialProfile[]; i
     <div className="relative">
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => setOpen((o) => !o)}
         className="flex h-full min-h-[236px] w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-[18px] border-[1.5px] border-dashed border-white/15 text-muted transition hover:border-white/30 hover:bg-white/[0.03] hover:text-soft"
       >
         <Plus className="size-6" aria-hidden />
@@ -337,7 +336,7 @@ function InviteButton({ friends, inSquad, full, onInvite }: { friends: SocialPro
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
-      <Button size="sm" onClick={() => setOpen(true)} disabled={full}>
+      <Button size="sm" onClick={() => setOpen((o) => !o)} disabled={full}>
         <UserPlus className="size-4" aria-hidden /> {tr("Invite")}
       </Button>
       <Popover open={open} onClose={() => setOpen(false)} float className="w-72">
@@ -382,7 +381,7 @@ function CharacterChip({ value, onChange, locked }: { value: CharacterId; onChan
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
-      <button type="button" className={chip} onClick={() => setOpen(true)} disabled={locked}>
+      <button type="button" className={chip} onClick={() => setOpen((o) => !o)} disabled={locked} aria-expanded={open}>
         <img src={portrait(value)} alt="" className="size-8 rounded-full object-cover object-[50%_20%]" />
         <span className="text-left leading-tight">
           <span className="block text-[11px] uppercase tracking-[0.1em] text-muted">{tr("Playing as")}</span>
@@ -423,7 +422,7 @@ function BuildChip({ squad, locked }: { squad: Squad; locked: boolean }) {
   }, [locked]);
   return (
     <div className="relative">
-      <button type="button" className={cn(chip, "pl-3.5")} onClick={() => setOpen(true)} disabled={locked} title={locked ? tr("The squad leader picks this") : undefined}>
+      <button type="button" className={cn(chip, "pl-3.5")} onClick={() => setOpen((o) => !o)} aria-expanded={open} disabled={locked} title={locked ? tr("The squad leader picks this") : undefined}>
         <Gamepad2 className="size-4 text-muted" aria-hidden />
         <span className="text-left leading-tight">
           <span className="block text-[11px] uppercase tracking-[0.1em] text-muted">{tr("Build")}</span>
