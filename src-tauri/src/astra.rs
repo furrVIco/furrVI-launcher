@@ -1148,7 +1148,11 @@ fn command(state: &AppState, ed: Edition, precompile: bool, menu: Option<&Menu>,
         Some(crate::hardware::GpuVendor::Amd | crate::hardware::GpuVendor::Other) => crate::optiscaler::Card::Other,
         _ => crate::optiscaler::Card::Nvidia,
     };
-    crate::optiscaler::sync(&exe_dir, opti, card, dlss_dir(&cfg, &r.gta_root, &r.exe).as_deref())?;
+    if precompile {
+        crate::optiscaler::take_out(&exe_dir)?;
+    } else {
+        crate::optiscaler::sync(&exe_dir, opti, card, dlss_dir(&cfg, &r.gta_root, &r.exe).as_deref())?;
+    }
     let fg = if p.frame_generation.trim().is_empty() { if p.frame_gen { "2x" } else { "off" } } else { p.frame_generation.trim() };
     let or = |v: &str, d: &'static str| if v.trim().is_empty() { d.to_string() } else { v.trim().to_string() };
     if !p.sharpening.trim().is_empty() {

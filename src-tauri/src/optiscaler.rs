@@ -6,7 +6,8 @@
 //! sits in `bin\optiscaler`. OptiScaler loads as a DXGI proxy, so while the option is on its DLL is copied beside
 //! larp.exe as `dxgi.dll` (Windows looks in the exe's folder first), with a mark file saying FurrVI put it there;
 //! `OptiDllPath=optiscaler` sends it to its folder for the rest. Off (and every pre-compile) takes out only a
-//! `dxgi.dll` that has the mark. `OptiScaler.ini` beside larp.exe starts as the package's and keeps what its in-game
+//! `dxgi.dll` that has the mark. A player's own OptiScaler `dxgi.dll` (and ini) already there is set aside while the
+//! option is on and put back when it is turned off; another mod's `dxgi.dll` is never touched. `OptiScaler.ini` beside larp.exe starts as the package's and keeps what its in-game
 //! menu (Insert) saves, except the keys [`owned`] sets at every start.
 
 use std::path::{Path, PathBuf};
@@ -148,19 +149,51 @@ pub fn set_key(text: &str, section: &str, key: &str, value: &str) -> String {
     s
 }
 
+/// A player's own OptiScaler install (its `dxgi.dll` and `OptiScaler.ini` beside larp.exe), set aside under these
+/// names while FurrVI's is on and put back when the option is turned off.
+const THEIRS: &str = "dxgi.dll.furrvi-theirs";
+const THEIR_INI: &str = "OptiScaler.ini.furrvi-theirs";
+
+/// A DLL that is an OptiScaler build (any version, any name): its own name is in it many times over.
+fn is_optiscaler(f: &Path) -> bool {
+    std::fs::read(f).is_ok_and(|b| b.windows(10).any(|w| w == b"OptiScaler"))
+}
+
+/// Takes FurrVI's `dxgi.dll` out (a pre-compile, the option off). Leaves a player's own set-aside install where it is.
+pub fn take_out(exe_dir: &Path) -> Result<(), String> {
+    let (proxy, mark) = (exe_dir.join(PROXY), exe_dir.join(MARK));
+    if mark.exists() {
+        if proxy.exists() {
+            std::fs::remove_file(&proxy).map_err(|e| format!("Could not take OptiScaler out ({}): {e}. Close the game first.", proxy.display()))?;
+        }
+        let _ = std::fs::remove_file(&mark);
+    }
+    Ok(())
+}
+
+/// Puts back what [`sync`] set aside: a player's own OptiScaler `dxgi.dll` and ini.
+fn put_theirs_back(exe_dir: &Path) -> Result<(), String> {
+    let (proxy, theirs) = (exe_dir.join(PROXY), exe_dir.join(THEIRS));
+    if theirs.exists() && !proxy.exists() {
+        std::fs::rename(&theirs, &proxy).map_err(|e| format!("Could not put your own OptiScaler back ({}): {e}", proxy.display()))?;
+    }
+    let (ini, their_ini) = (exe_dir.join(INI), exe_dir.join(THEIR_INI));
+    if their_ini.exists() && !theirs.exists() {
+        let _ = std::fs::remove_file(&ini);
+        std::fs::rename(&their_ini, &ini).map_err(|e| format!("Could not put your own OptiScaler.ini back: {e}"))?;
+    }
+    Ok(())
+}
+
 /// Puts OptiScaler beside larp.exe (`exe_dir`) or takes it out, as `mode` says; its ini gets [`owned`]'s keys.
-/// Errors: the package missing with the option on, someone else's `dxgi.dll` in the way, a file larp holds open.
+/// A player's own OptiScaler already there is set aside while the option is on, and back when it is off.
+/// Errors: the package missing with the option on, another mod's `dxgi.dll` in the way, a file larp holds open.
 pub fn sync(exe_dir: &Path, mode: Mode, card: Card, dlss_dir: Option<&Path>) -> Result<(), String> {
     let proxy = exe_dir.join(PROXY);
     let mark = exe_dir.join(MARK);
     if mode == Mode::Off {
-        if mark.exists() {
-            if proxy.exists() {
-                std::fs::remove_file(&proxy).map_err(|e| format!("Could not take OptiScaler out ({}): {e}. Close the game first.", proxy.display()))?;
-            }
-            let _ = std::fs::remove_file(&mark);
-        }
-        return Ok(());
+        take_out(exe_dir)?;
+        return put_theirs_back(exe_dir);
     }
     let pkg = exe_dir.join(FOLDER);
     let dll = pkg.join("OptiScaler.dll");
@@ -168,10 +201,22 @@ pub fn sync(exe_dir: &Path, mode: Mode, card: Card, dlss_dir: Option<&Path>) -> 
         return Err("OptiScaler is on but its files are not installed: Graphics → OptiScaler → Install OptiScaler, or turn it off.".into());
     }
     if proxy.exists() && !mark.exists() {
-        return Err(format!(
-            "A dxgi.dll FurrVI did not put there is beside larp.exe ({}). Remove it, or turn OptiScaler off.",
-            proxy.display()
-        ));
+        if !is_optiscaler(&proxy) {
+            return Err(format!(
+                "Another mod's dxgi.dll is beside larp.exe ({}), not OptiScaler's. Remove it to use OptiScaler, or turn OptiScaler off.",
+                proxy.display()
+            ));
+        }
+        // their own OptiScaler: set aside (once), with the ini as they left it
+        let ini = exe_dir.join(INI);
+        if ini.is_file() && !exe_dir.join(THEIR_INI).exists() {
+            std::fs::copy(&ini, exe_dir.join(THEIR_INI)).map_err(|e| format!("Could not keep a copy of your OptiScaler.ini: {e}"))?;
+        }
+        if exe_dir.join(THEIRS).exists() {
+            std::fs::remove_file(&proxy).map_err(|e| format!("Could not move {} aside: {e}. Close the game first.", proxy.display()))?;
+        } else {
+            std::fs::rename(&proxy, exe_dir.join(THEIRS)).map_err(|e| format!("Could not move {} aside: {e}. Close the game first.", proxy.display()))?;
+        }
     }
     let same = std::fs::metadata(&proxy).ok().zip(std::fs::metadata(&dll).ok()).is_some_and(|(a, b)| a.len() == b.len())
         && std::fs::read(&proxy).ok() == std::fs::read(&dll).ok();
@@ -263,6 +308,38 @@ mod tests {
         std::fs::remove_file(bin.join(PROXY)).unwrap();
         std::fs::remove_dir_all(bin.join(FOLDER)).unwrap();
         assert!(sync(&bin, Mode::On, Card::Nvidia, None).unwrap_err().contains("not installed"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_players_own_optiscaler_is_set_aside_and_put_back() {
+        let root = std::env::temp_dir().join(format!("furrvi-opti-theirs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let bin = root.join("bin");
+        std::fs::create_dir_all(bin.join(FOLDER)).unwrap();
+        std::fs::write(bin.join(FOLDER).join("OptiScaler.dll"), b"ours: OptiScaler 0.9.5").unwrap();
+        std::fs::write(bin.join(FOLDER).join(INI), INI_TEXT).unwrap();
+        // their manual install: OptiScaler.dll renamed dxgi.dll, their own ini
+        std::fs::write(bin.join(PROXY), b"theirs: OptiScaler 0.9.4").unwrap();
+        std::fs::write(bin.join(INI), "[Upscalers]\r\nDx12Upscaler=xess\r\n").unwrap();
+
+        sync(&bin, Mode::XeFg, Card::Nvidia, None).unwrap();
+        assert_eq!(std::fs::read(bin.join(PROXY)).unwrap(), b"ours: OptiScaler 0.9.5");
+        assert_eq!(std::fs::read(bin.join(THEIRS)).unwrap(), b"theirs: OptiScaler 0.9.4");
+        let ini = std::fs::read_to_string(bin.join(INI)).unwrap();
+        assert!(ini.contains("Dx12Upscaler=xess") && ini.contains("FGOutput=xefg"), "their choices kept, ours added");
+
+        // a pre-compile only takes ours out; the next start puts ours in again, theirs stays aside
+        take_out(&bin).unwrap();
+        assert!(!bin.join(PROXY).exists() && bin.join(THEIRS).exists());
+        sync(&bin, Mode::On, Card::Nvidia, None).unwrap();
+        assert_eq!(std::fs::read(bin.join(THEIRS)).unwrap(), b"theirs: OptiScaler 0.9.4");
+
+        // off: theirs back exactly as it was
+        sync(&bin, Mode::Off, Card::Nvidia, None).unwrap();
+        assert_eq!(std::fs::read(bin.join(PROXY)).unwrap(), b"theirs: OptiScaler 0.9.4");
+        assert_eq!(std::fs::read_to_string(bin.join(INI)).unwrap(), "[Upscalers]\r\nDx12Upscaler=xess\r\n");
+        assert!(!bin.join(THEIRS).exists() && !bin.join(THEIR_INI).exists() && !bin.join(MARK).exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 
