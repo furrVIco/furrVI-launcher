@@ -122,3 +122,11 @@ Player data is never in the build folder:
 - the launcher's settings: its config folder.
 
 An update refuses to run while the game is running.
+
+## Save editor signing (2026-12-10)
+
+Release setups carry the save editor's signing states so players can write saves. `src-tauri/build.rs` takes them from
+the `FURRVI_SAVE_SIGNING` environment variable, else from `launcher/.env.local` (never committed). A clean release
+worktree has no `.env.local`, so the build script must export `FURRVI_SAVE_SIGNING` from the main `.env.local` along with
+the `VITE_*` values. Without it the build prints `FURRVI_SAVE_SIGNING is not set` and players get a read-only editor.
+A `save-signing.txt` beside the game or in FurrVI's settings folder still wins over the built-in states.

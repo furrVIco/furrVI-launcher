@@ -69,7 +69,8 @@ impl SignKeys {
         Ok(Self { inner: words[..8].try_into().unwrap(), outer: words[8..].try_into().unwrap() })
     }
 
-    /// The first `save-signing.txt` found in `dirs`.
+    /// The first `save-signing.txt` found in `dirs`, else the states built into this release (see build.rs:
+    /// release builds take them from `FURRVI_SAVE_SIGNING`, which never enters the public source).
     pub fn find(dirs: &[PathBuf]) -> Result<Self, String> {
         for d in dirs {
             let p = d.join(KEYS_FILE);
@@ -77,7 +78,10 @@ impl SignKeys {
                 return Self::parse(&t).map_err(|e| format!("{e} ({})", p.display()));
             }
         }
-        Err(format!("Saves can be read but not written: {KEYS_FILE} was not found beside the game or in FurrVI's settings folder."))
+        match option_env!("FURRVI_SAVE_SIGNING_EMBED") {
+            Some(t) if !t.trim().is_empty() => Self::parse(t).map_err(|e| format!("The save signing built into this FurrVI is wrong: {e}")),
+            _ => Err(format!("Saves can be read but not written: this FurrVI was built without save signing, and {KEYS_FILE} was not found beside the game or in FurrVI's settings folder.")),
+        }
     }
 
     fn compress(s: &mut [u32; 8], block: &[u8]) {
@@ -1478,6 +1482,16 @@ pub fn section_text(jsav: &[u8], id: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Builds with FURRVI_SAVE_SIGNING carry states that pass the fingerprint, and find them with no file.
+    #[test]
+    fn built_in_signing_checks_out() {
+        if option_env!("FURRVI_SAVE_SIGNING_EMBED").is_none() {
+            return;
+        }
+        let empty = std::env::temp_dir().join("furrvi-no-keys-here");
+        assert!(SignKeys::find(&[empty]).is_ok());
+    }
 
     #[test]
     fn lz4_round_trips() {
