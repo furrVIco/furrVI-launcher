@@ -1,0 +1,1 @@
+Copied unchanged from https://github.com/bilalgursen/liquid-glass (MIT, see LICENSE) at commit 476bd84. Do not edit these files; customise through props and className. Behaviour comes from @ui-sdk/react 0.1.0-beta.13 (Apache-2.0).

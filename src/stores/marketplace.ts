@@ -53,11 +53,53 @@ const DEMO_ACCESS: MarketAccess = {
   sent: [],
 };
 
+/**
+ * Counts this account's installed items in the catalog's download counts (count_market_download,
+ * 20261210010000_market_downloads.sql). The server counts an account once per item, so asking again changes nothing:
+ * `counted` only spares the calls, once per account and item each time the launcher runs.
+ */
+const counted = new Set<string>();
+async function countDownloads(ids: string[]) {
+  if (!supabase || !ids.length) return;
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user.id;
+  if (!uid) return;
+  for (const id of ids) {
+    const key = `${uid}:${id}`;
+    if (counted.has(key)) continue;
+    counted.add(key);
+    void supabase.rpc("count_market_download", { item: id });
+  }
+}
+
 async function rpc<T>(fn: string, args?: Record<string, unknown>): Promise<T> {
   if (!supabase) throw new Error("Accounts are unavailable.");
   const { data, error } = await supabase.rpc(fn, args);
   if (error) throw error;
   return data as T;
+}
+
+/** A mod's setting (src-tauri/src/market_mods.rs Setting): kind key | choice | toggle | text | secret */
+export interface ModSetting {
+  id: string;
+  label: string;
+  hint: string;
+  kind: "key" | "choice" | "toggle" | "text" | "secret";
+  default: string;
+  choices: { value: string; label: string }[];
+  scope?: string | null;
+}
+
+/** An installed mod as the Mods page shows it (market.rs ModInfo) */
+export interface InstalledMod {
+  id: string;
+  version: string;
+  enabled: boolean;
+  builds: string[];
+  requires: string[];
+  settings: ModSetting[];
+  values: Record<string, string>;
+  folder: string;
 }
 
 export type Download =
@@ -69,6 +111,8 @@ const STARS = "furrvi.market.stars";
 const INSTALLED = "furrvi.market.installed";
 /** the last catalog fetched, shown while the next fetch runs (and if it fails) */
 const CATALOG = "furrvi.market.catalog";
+/** items found not to be in the game already, by the pack checked (market_detect) */
+const ABSENT = "furrvi.market.absent";
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -113,6 +157,20 @@ interface MarketState {
   errors: Record<string, string>;
   /** reads which items are in the game (the launcher's record), replacing what the page thought */
   loadInstalled: () => Promise<void>;
+  /** installed items turned off (a mod left out of Play; a game-file item taken out of the game) */
+  off: Record<string, boolean>;
+  /** turns an installed item off or on (on again for a game-file item installs it again) */
+  setEnabled: (id: string, on: boolean) => Promise<void>;
+  /** installed items found already in the game's files (not written by the launcher) */
+  adopted: Record<string, boolean>;
+  /** owned items with a pack that aren't installed: checks whether their bytes are in the game already (a game built
+   * with them), and records each one that is as installed. An item found not to be in isn't checked again until its
+   * pack changes. */
+  detectOwned: () => Promise<void>;
+  /** the installed mods, with their settings */
+  mods: InstalledMod[];
+  loadMods: () => Promise<void>;
+  setModValue: (id: string, setting: string, value: string) => Promise<void>;
 }
 
 /** Installs patch the game for real here (the launcher, not the website's preview). */
@@ -129,6 +187,7 @@ interface MarketJob {
 
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 const busy = new Set<string>();
+let detecting = false;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : typeof e === "string" ? e : String(e));
 
 const timers = new Map<string, number>();
@@ -203,14 +262,22 @@ export const useMarket = create<MarketState>((set, get) => ({
   loadInstalled: async () => {
     if (!REAL_INSTALLS) return;
     try {
-      const list = await invoke<{ id: string; version: string }[]>("market_installed");
+      const list = await invoke<{ id: string; version: string; enabled?: boolean; kind?: string; adopted?: boolean }[]>("market_installed");
       set((s) => {
         const downloads: Record<string, Download> = {};
+        const off: Record<string, boolean> = {};
+        const adopted: Record<string, boolean> = {};
         // keep installs in progress; everything else comes from the launcher's record
         for (const [id, d] of Object.entries(s.downloads)) if (d.state !== "installed") downloads[id] = d;
-        for (const x of list) if (!busy.has(x.id)) downloads[x.id] = { state: "installed", version: x.version };
-        return { downloads };
+        for (const x of list) {
+          if (!busy.has(x.id)) downloads[x.id] = { state: "installed", version: x.version };
+          if (x.enabled === false) off[x.id] = true;
+          if (x.adopted) adopted[x.id] = true;
+        }
+        return { downloads, off, adopted };
       });
+      void countDownloads(list.map((x) => x.id));
+      if (list.some((x) => x.kind === "mod") || get().mods.length) await get().loadMods();
     } catch {
       /* keep what the page shows */
     }
@@ -303,6 +370,69 @@ export const useMarket = create<MarketState>((set, get) => ({
       delete downloads[id];
       return { downloads };
     });
+  },
+  off: {},
+  adopted: {},
+  detectOwned: async () => {
+    if (!REAL_INSTALLS || !supabase || detecting) return;
+    detecting = true;
+    let found = false;
+    try {
+      const absent = read<Record<string, string>>(ABSENT, {});
+      for (const item of get().items) {
+        const { access, downloads } = get();
+        const pack = item.pack;
+        if (!pack || item.category === "mods" || !unlocked(access, item.id)) continue;
+        if (downloads[item.id] || busy.has(item.id) || absent[item.id] === pack.sha256) continue;
+        try {
+          const { data, error } = await supabase.storage.from("market-packs").createSignedUrl(pack.path, 600);
+          if (error || !data?.signedUrl) continue;
+          if (await invoke<boolean>("market_detect", { item: item.id, url: data.signedUrl, sha256: pack.sha256 })) found = true;
+          else write(ABSENT, { ...read<Record<string, string>>(ABSENT, {}), [item.id]: pack.sha256 });
+        } catch {
+          /* offline or no game: tried again next time */
+        }
+      }
+    } finally {
+      detecting = false;
+    }
+    if (found) await get().loadInstalled();
+  },
+  mods: [],
+  loadMods: async () => {
+    if (!REAL_INSTALLS) return;
+    try {
+      set({ mods: await invoke<InstalledMod[]>("market_mods") });
+    } catch {
+      /* keep what the page shows */
+    }
+  },
+  setModValue: async (id, setting, value) => {
+    // shown at once; the launcher writes it into the mod's files at the next Play
+    set((s) => ({ mods: s.mods.map((m) => (m.id === id ? { ...m, values: { ...m.values, [setting]: value } } : m)) }));
+    if (!REAL_INSTALLS) return;
+    try {
+      await invoke("market_mod_set", { item: id, setting, value });
+    } finally {
+      await get().loadMods();
+    }
+  },
+  setEnabled: async (id, on) => {
+    set((s) => {
+      const errors = { ...s.errors };
+      delete errors[id];
+      return { errors, off: { ...s.off, [id]: !on } };
+    });
+    if (!REAL_INSTALLS) return;
+    try {
+      const r = await invoke<string>("market_set_enabled", { item: id, enabled: on });
+      // a game-file item comes back by installing it again
+      if (r === "download") get().install(id);
+    } catch (e) {
+      set((s) => ({ errors: { ...s.errors, [id]: errorText(e) } }));
+    } finally {
+      await get().loadInstalled();
+    }
   },
   uninstall: (id) => {
     if (REAL_INSTALLS) {

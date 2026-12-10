@@ -1,16 +1,18 @@
-// The Leonida map (the game's own HD map, 3 m per pixel at full size) with world coordinates: pan with the mouse,
+// The Leonida map (the game's own HD map, 6144 x 7168 at 3 m per pixel) with world coordinates: pan with the mouse,
 // zoom with the wheel, click to pick a point. World box of the image: x -12800..5632, y -9728..11776 (north up).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Minus, Plus, LocateFixed } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const IMG = "/assets/mp/leonida-map.webp";
-const IMG_W = 4096;
-const IMG_H = 4779;
+const IMG_W = 6144;
+const IMG_H = 7168;
 const MIN_X = -12800;
 const MAX_Y = 11776;
 const SPAN_X = 18432;
 const SPAN_Y = 21504;
+// closest zoom: 3 screen pixels per map pixel (closer only blurs)
+const MAX_K = 3;
 
 export function worldToImage(x: number, y: number): [number, number] {
   return [((x - MIN_X) / SPAN_X) * IMG_W, ((MAX_Y - y) / SPAN_Y) * IMG_H];
@@ -45,6 +47,8 @@ export function LeonidaMap({
   // view: image pixel at the box's top-left (ox, oy) and screen pixels per image pixel (k)
   const [view, setView] = useState({ ox: 0, oy: 0, k: 0.1 });
   const drag = useRef<{ x: number; y: number; ox: number; oy: number; moved: boolean } | null>(null);
+  // where a click would drop the pin (screen pixels in the box), shown as a ghost pin under the cursor
+  const [hover, setHover] = useState<[number, number] | null>(null);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -61,7 +65,7 @@ export function LeonidaMap({
     (wx: number, wy: number, spanM: number) => {
       if (!size.w) return;
       const [px, py] = worldToImage(wx, wy);
-      const k = Math.max(fitK, Math.min(4, size.w / ((spanM / SPAN_X) * IMG_W)));
+      const k = Math.max(fitK, Math.min(MAX_K, size.w / ((spanM / SPAN_X) * IMG_W)));
       setView({ ox: px - size.w / 2 / k, oy: py - size.h / 2 / k, k });
     },
     [size.w, size.h, fitK],
@@ -82,18 +86,29 @@ export function LeonidaMap({
 
   const zoomAt = (sx: number, sy: number, factor: number) => {
     setView((v) => {
-      const k = Math.max(fitK * 0.9, Math.min(4, v.k * factor));
+      const k = Math.max(fitK * 0.9, Math.min(MAX_K, v.k * factor));
       const ix = v.ox + sx / v.k;
       const iy = v.oy + sy / v.k;
       return { ox: ix - sx / k, oy: iy - sy / k, k };
     });
   };
 
-  const onWheel = (e: React.WheelEvent) => {
-    if (!interactive) return;
-    const r = box.current!.getBoundingClientRect();
-    zoomAt(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.2 : 1 / 1.2);
-  };
+  // the wheel zooms the map and never scrolls the page under it: React's onWheel is passive (it can't stop the
+  // scroll), so this is a native listener with passive: false
+  const zoomRef = useRef(zoomAt);
+  zoomRef.current = zoomAt;
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !interactive) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = el.getBoundingClientRect();
+      zoomRef.current(e.clientX - r.left, e.clientY - r.top, e.deltaY < 0 ? 1.2 : 1 / 1.2);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [interactive]);
 
   const onDown = (e: React.PointerEvent) => {
     if (!interactive || e.button !== 0) return;
@@ -102,6 +117,10 @@ export function LeonidaMap({
   };
   const onMove = (e: React.PointerEvent) => {
     const d = drag.current;
+    if (onPick && interactive) {
+      const r = box.current!.getBoundingClientRect();
+      setHover(d?.moved ? null : [e.clientX - r.left, e.clientY - r.top]);
+    }
     if (!d) return;
     const dx = e.clientX - d.x;
     const dy = e.clientY - d.y;
@@ -125,8 +144,12 @@ export function LeonidaMap({
   return (
     <div
       ref={box}
-      className={cn("relative overflow-hidden bg-[#3f8aa8] select-none", interactive && "cursor-grab active:cursor-grabbing", className)}
-      onWheel={onWheel}
+      className={cn(
+        "relative overflow-hidden bg-[#3f8aa8] select-none",
+        interactive && (onPick ? "cursor-crosshair active:cursor-grabbing" : "cursor-grab active:cursor-grabbing"),
+        className,
+      )}
+      onPointerLeave={() => setHover(null)}
       onPointerDown={onDown}
       onPointerMove={onMove}
       onPointerUp={onUp}
@@ -166,6 +189,11 @@ export function LeonidaMap({
           </button>
         );
       })}
+      {hover && (
+        <span className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 opacity-70" style={{ left: hover[0], top: hover[1] }} aria-hidden>
+          <span className="block h-3.5 w-3.5 rounded-full bg-white/80 ring-[3px] ring-[rgb(236_72_153)]" />
+        </span>
+      )}
       {interactive && (
         <div className="absolute right-3 top-3 flex flex-col gap-1.5">
           {[

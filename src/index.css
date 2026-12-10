@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* the glass controls (components/liquid-glass) style their dark look with `dark:`: it follows the class App sets */
+@custom-variant dark (&:where(.dark, .dark *));
 
 /* ---- Design tokens ------------------------------------------------------------------------ */
 /* The website's design language (furrvi.co, after leem-site) in the reference launcher's type: Montserrat (geometric,
@@ -309,18 +311,16 @@
 }
 
 
-/* a see-through panel: dark tint, hairline, and a blur of whatever is behind it */
+/* a plain panel: the theme's surface, nearly solid, and a hairline. The glass is on the controls
+   (components/liquid-glass), not on the boxes that hold them. */
 @utility glass {
-  background: var(--glass-fill);
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
   border: 1px solid var(--glass-line);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04), var(--shadow-panel);
-  backdrop-filter: blur(24px) saturate(140%);
 }
 
-/* a lighter tile inside a glass panel */
+/* a lighter tile inside a panel */
 @utility glass-tile {
   background: var(--glass-tile);
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.05);
 }
 
 /* the website's micro label, in capitals like the launcher's section heads */

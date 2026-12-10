@@ -240,7 +240,7 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
     case "get_autostart":
       return r({ enabled: false, currentExe: false });
     case "saves_list":
-      return r([]);
+      return r([{ id: "astra", label: "ASTRA", note: "ASTRA plays from this folder directly.", dataDir: `${ROOT}\\larp-run\\data`, container: `${ROOT}\\larp-run\\data\\saves`, importable: true, slots: [{ folder: "SARC0015~preview", kind: "save", label: "Autosave", revision: 2520, size: 409456, modified: new Date().toISOString() }] }]);
     case "tier_builds":
       return r(previewTierBuilds());
     case "launcher_update_check":
@@ -294,6 +294,43 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
     case "custom_remove":
       PREVIEW_BUILDS.splice(PREVIEW_BUILDS.findIndex((x) => x.id === args?.id) >>> 0, 1);
       return r("Deleted the build's folder and its saves.");
+    case "saves_editor_open":
+      return r({
+        slot: "SARC0015~preview", revision: 2520, title: "(Autosave) Company Cars", savedAt: new Date().toISOString(), completion: 12.87, canWrite: true, writeBlocker: null,
+        bank: { character: 1, value: 11780, limit: 100000, tier: "Silver", extraRows: 0, boxes: [
+          { label: "Standard", capacity: 15000, limitWith: 15000, status: "active", held: 11780 },
+          { label: "Silver", capacity: 85000, limitWith: 100000, status: "active", held: 0 },
+          { label: "Gold", capacity: 400000, limitWith: 500000, status: "spare", held: 0 },
+          { label: "Black", capacity: 1500000, limitWith: 2000000, status: "spare", held: 0 } ] },
+        savings: { character: 1, label: "Family Savings", value: 700, max: 2000000 },
+        cash: [{ character: 1, label: "Lucia", value: 12367, max: 20000 }, { character: 2, label: "Jason", value: 20000, max: 20000 }],
+        world: { hour: 14, minute: 24, health: 102.456, healthMax: 250, armour: 0, armourMax: 0 },
+        ammo: [{ character: 1, label: "Pistol ammo", value: 74, max: 100 }, { character: 1, label: "SMG ammo", value: 62, max: 300 }, { character: 2, label: "Assault rifle ammo", value: 84, max: 300 }],
+        consumables: [{ character: 1, label: "Zombix", value: 3, max: 5 }, { character: 2, label: "Cigarettes", value: 20, max: 40 }],
+        sections: [{ id: "765fb4e3", name: "Clock and world", size: 1200 }, { id: "d3f59a5e", name: "Inventory", size: 640000 }, { id: "0635cbd9", name: "Stats", size: 310000 }],
+        jsavSize: 1380272, jsavMax: 2080000, statCount: 23760,
+        position: { character: 1, x: -5359.158691, y: 3486.42749, z: 66.623932 },
+        map: { revealed: 295, total: 889, visited: 5, visitedTotal: 52 },
+        characters: [
+          { character: 1, label: "Lucia", meter: 50, skills: 50, growth: [65, 65, 75, 50], profile: -77.25 },
+          { character: 2, label: "Jason", meter: 50, skills: 50, growth: [65, 60, 75, 75], profile: -77.25 },
+        ],
+        items: [
+          { character: 1, item: "a1", label: "Assault rifle ammo", kind: "ammo", value: 205, max: 300 }, { character: 1, item: "a2", label: "Shotgun ammo", kind: "ammo", value: 100, max: 100 },
+          { character: 1, item: "a3", label: "Pistol ammo", kind: "ammo", value: 42, max: 100 }, { character: 2, item: "a3", label: "Pistol ammo", kind: "ammo", value: 12, max: 100 },
+          { character: 2, item: "a4", label: "SMG ammo", kind: "ammo", value: 203, max: 300 }, { character: 1, item: "c1", label: "Cigarettes", kind: "consumable", value: 40, max: 40 },
+          { character: 2, item: "c2", label: "Zombix", kind: "consumable", value: 5, max: 5 }, { character: 1, item: "c3", label: "Driip Vape", kind: "consumable", value: 1, max: 2 },
+        ],
+        missingItems: [{ character: 1, item: "a9", label: "Minigun ammo", kind: "ammo", value: 0, max: 300 }, { character: 2, item: "c4", label: "Adrenaline", kind: "consumable", value: 0, max: 3 }],
+      });
+    case "saves_editor_stats":
+      return r({ total: 23760, matched: 2, rows: [
+        { group: "$0x97232209", kind: "int64_array", row: 2027, name: "a3f1c2d4", label: "Money in the bank", qualifier: "00000000", owner: 2, value: "11780" },
+        { group: "$0x77096582", kind: "bool", row: 82, name: "0f4a0603", label: "Region visited", qualifier: "6f2d0b11", owner: 0, value: "false" } ] });
+    case "saves_editor_places":
+      return r([{ slot: "SARC0001~p", label: "Save slot 1", character: 1, x: 1643.57, y: 1745.54, z: 2.94 }, { slot: "SARC0004~p", label: "Save slot 4", character: 1, x: -1717.83, y: 420.33, z: 3.91 }]);
+    case "saves_editor_section":
+      return r('{"$0x7a47cb05":{"$0x765fb4e3":{"$0xc8893d05":14,"$0xfb8c5018":24,"$0xae65d6cb":22}}}');
     case "saves_inspect":
       return r({
         slot: "SARC0015~preview",
@@ -324,7 +361,7 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
       return r(`${ROOT}\\victory-dev-v2\\runs`);
     // multiplayer (browser preview only: sample data so the page can be laid out)
     case "mp_status":
-      return r({ available: true, canHost: true, gameServer: null, serverBuilt: true, processes: 1, bind: "100.101.102.103:7777", recording: true, recordingSamples: 640, recordingPath: "", onlineLine: null, serverLog: [], botLog: [], gameLog: [] });
+      return r({ available: true, dev: true, bundled: true, installed: true, canHost: true, gameServer: null, serverBuilt: true, processes: 1, bind: "100.101.102.103:7777", recording: true, recordingSamples: 640, recordingPath: "", onlineLine: null, serverLog: [], botLog: [], gameLog: [] });
     case "mp_tailscale":
       return r({ installed: true, connected: true, ip: "100.101.102.103", dnsName: "my-pc.tail1234.ts.net", firewall: false, warp: false, state: "Running", peersOnline: 1 });
     case "mp_tailscale_connect":
@@ -357,6 +394,10 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
       return r(args?.settings);
     case "mp_set_server":
       return r(String(args?.addr ?? ""));
+    case "mp_reach":
+      return r(true);
+    case "mp_install":
+      return r("installed");
     case "mp_autoconnect":
     case "mp_start":
     case "mp_stop":

@@ -21,6 +21,12 @@
 //! items are in the game through `mods\viper-trainer\extras.txt` (one item id per line): the menu's Extra page
 //! shows a row for each.
 //!
+//! Format 3 (2026-12-09) adds mods (`mod`): script mods and menus that change no game file; see `market_mods.rs`.
+//!
+//! Items can be turned off and on again. A game-file item turned off is taken out of the game (as Remove does) and
+//! kept in the record as off; turning it on installs it again. A mod turned off stays in the launcher's folder and is
+//! left out of the next Play.
+//!
 //! The download URL is a short-lived signed URL of the private `market-packs` storage bucket, which the launcher
 //! asks Supabase for as the signed-in player: the bucket's policy only signs it for an account that owns the item.
 
@@ -41,7 +47,11 @@ const STORE: &str = "market";
 const EXTRAS: &str = r"mods\viper-trainer\extras.txt";
 const ORIGINAL: &str = "furrvi-original";
 const NEW: &str = "furrvi-new";
-const FORMAT: u32 = 2;
+const FORMAT: u32 = mods::MOD_FORMAT;
+
+#[path = "market_mods.rs"]
+mod mods;
+pub use mods::{stop_helpers, Prepared};
 
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +120,8 @@ struct Manifest {
     ranges: Vec<RangeFile>,
     #[serde(default)]
     textures: Vec<TexFile>,
+    #[serde(default, rename = "mod")]
+    r#mod: Option<mods::ModSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -150,11 +162,40 @@ struct InstalledItem {
     ranges: Vec<InstalledRanges>,
     #[serde(default)]
     textures: Vec<InstalledTextures>,
+    /// found already in the game (a game whose files carry it), not written by the launcher: no stock copy is kept,
+    /// so Remove and Off leave its bytes where they are and only take it off the menu's list
+    #[serde(default)]
+    adopted: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Record {
     items: BTreeMap<String, InstalledItem>,
+    /// adopted items turned off: still in the game's files, left off the menu's list
+    #[serde(default)]
+    hidden: std::collections::BTreeSet<String>,
+    /// game-file items turned off: out of the game, installed again when turned on
+    #[serde(default)]
+    off: BTreeMap<String, OffItem>,
+    /// mods (format 3), in the launcher's folder
+    #[serde(default)]
+    mods: BTreeMap<String, ModEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OffItem {
+    version: String,
+    game_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ModEntry {
+    version: String,
+    enabled: bool,
+    #[serde(rename = "mod")]
+    m: mods::InstalledMod,
 }
 
 /// An item in the game, as the Marketplace shows it.
@@ -163,6 +204,12 @@ struct Record {
 pub struct Installed {
     pub id: String,
     pub version: String,
+    /// on (in the game, or loaded at Play)
+    pub enabled: bool,
+    /// "game" (changes game files) or "mod"
+    pub kind: String,
+    /// found already in the game's files (see `InstalledItem::adopted`)
+    pub adopted: bool,
 }
 
 fn store_root(state: &AppState) -> PathBuf {
@@ -279,6 +326,7 @@ fn adopt_emotes_at(config: &Path, game: &Path, emotes: &Path) -> Result<bool, St
                 new: m.ranges.iter().map(|x| x.patched_sha256.clone()).collect(),
             }],
             textures: Vec::new(),
+            adopted: false,
         },
     );
     write_record_at(config, &r)?;
@@ -330,7 +378,7 @@ fn stock_path(store: &Path, item: &str, k: usize) -> PathBuf {
 /// Writes the menu's list of items in the game (only the items installed into this game folder).
 fn write_extras(game: &Path, r: &Record) -> Result<(), String> {
     let here = game.display().to_string();
-    let ids: Vec<&str> = r.items.iter().filter(|(_, i)| i.game_dir == here).map(|(id, _)| id.as_str()).collect();
+    let ids: Vec<&str> = r.items.iter().filter(|(id, i)| i.game_dir == here && !r.hidden.contains(*id)).map(|(id, _)| id.as_str()).collect();
     let path = game.join(EXTRAS);
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p).map_err(|e| format!("couldn't create {}: {e}", p.display()))?;
@@ -938,11 +986,30 @@ fn others_in(r: &Record, game: &Path, item: &str) -> Vec<(String, InstalledItem)
 
 fn install(state: &AppState, item: &str, url: &str, sha256: &str, job: &Job) -> Result<String, String> {
     let game = game_dir(state);
+    set(job, "download", "Downloading", 0);
+    let pack = download(url, sha256, job)?;
+    let (man, blob) = unpack(&pack)?;
+    if man.id != item {
+        return Err("The download is a different item.".into());
+    }
+    if man.r#mod.is_some() {
+        let store = store_root(state);
+        let m = mods::install_mod(&store, item, &man, &blob, job)?;
+        let mut r = read_record(state);
+        // on again after an update or a reinstall, as it was before
+        let enabled = r.mods.get(item).map_or(true, |e| e.enabled);
+        r.mods.insert(item.to_string(), ModEntry { version: man.version.clone(), enabled, m });
+        write_record(state, &r)?;
+        return Ok(man.version);
+    }
+    drop(blob);
     if !game.join("game_scarlett_master.exe").is_file() {
         return Err(format!("No game in {} (Settings → Paths).", game.display()));
     }
-    set(job, "download", "Downloading", 0);
-    let pack = download(url, sha256, job)?;
+    if let Some(ranges) = already_in(&game, &man, job)? {
+        adopt(state, &game, item, &man, ranges)?;
+        return Ok(man.version);
+    }
     let others = others_in(&read_record(state), &game, item);
     let man = apply(&game, item, &pack, job, &others, &store_root(state))?;
     let mut r = read_record(state);
@@ -954,11 +1021,102 @@ fn install(state: &AppState, item: &str, url: &str, sha256: &str, job: &Job) -> 
             files: installed_files(&man),
             ranges: installed_ranges(&man),
             textures: installed_textures(&man),
+            adopted: false,
         },
     );
+    r.off.remove(item);
+    r.hidden.remove(item);
     write_record(state, &r)?;
     write_extras(&game, &r)?;
     Ok(man.version)
+}
+
+/// Whether an item is in the game already without the launcher having put it there (a game whose files were built with
+/// it, such as a developer's): every range file is its size, holds the item's new bytes in at least nine parts in ten
+/// and its stock bytes in none, and every texture pack it changes is no longer the stock one. Returns the parts that
+/// hold the new bytes (what `still_in` checks later), or None. Whole-file and mod packs are never found this way.
+fn already_in(game: &Path, man: &Manifest, job: &Job) -> Result<Option<Vec<InstalledRanges>>, String> {
+    if !man.files.is_empty() || man.r#mod.is_some() || (man.ranges.is_empty() && man.textures.is_empty()) {
+        return Ok(None);
+    }
+    let mut out = Vec::new();
+    for r in &man.ranges {
+        let t = target(game, &r.path)?;
+        let Ok(mut f) = File::open(&t) else { return Ok(None) };
+        if f.metadata().map(|m| m.len()).unwrap_or(0) != r.size {
+            return Ok(None);
+        }
+        let mut keep = InstalledRanges { path: r.path.clone(), size: r.size, parts: Vec::new(), old: Vec::new(), new: Vec::new() };
+        for (i, &[at, n, _]) in r.parts.iter().enumerate() {
+            let h = hex(&Sha256::digest(read_at(&mut f, at, n, &t)?));
+            job.lock().unwrap().done += n;
+            if h == r.old[i] {
+                return Ok(None); // stock bytes: not (all) in
+            }
+            if h == r.new[i] {
+                keep.parts.push([at, n]);
+                keep.old.push(r.old[i].clone());
+                keep.new.push(r.new[i].clone());
+            }
+        }
+        if keep.parts.is_empty() || keep.parts.len() * 10 < r.parts.len() * 9 {
+            return Ok(None);
+        }
+        out.push(keep);
+    }
+    for x in &man.textures {
+        let p = target(game, &x.path)?;
+        if !p.is_file() || with_ext(&p, ORIGINAL).is_file() {
+            return Ok(None);
+        }
+        let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+        if size == x.stock.size && sha_file(&p, job)? == x.stock.sha256 {
+            return Ok(None); // the stock pack
+        }
+    }
+    Ok(Some(out))
+}
+
+/// Records an item found in the game (`already_in`) as installed and on, without writing to the game.
+fn adopt(state: &AppState, game: &Path, item: &str, man: &Manifest, ranges: Vec<InstalledRanges>) -> Result<(), String> {
+    let mut r = read_record(state);
+    r.items.insert(
+        item.to_string(),
+        InstalledItem { version: man.version.clone(), game_dir: game.display().to_string(), files: Vec::new(), ranges, textures: Vec::new(), adopted: true },
+    );
+    r.off.remove(item);
+    r.hidden.remove(item);
+    write_record(state, &r)?;
+    write_extras(game, &r)
+}
+
+/// Checks whether an item the account owns is in the game already (its pack is downloaded to compare; nothing is
+/// written to the game) and records it as installed if so. Returns whether it is in.
+#[tauri::command(async)]
+pub fn market_detect(state: State<'_, AppState>, item: String, url: String, sha256: String) -> Result<bool, String> {
+    let game = game_dir(&state);
+    let here = game.display().to_string();
+    let r = read_record(&state);
+    if r.items.get(&item).is_some_and(|i| i.game_dir == here) || r.mods.contains_key(&item) {
+        return Ok(true);
+    }
+    if !game.join("game_scarlett_master.exe").is_file() {
+        return Ok(false);
+    }
+    let job: Job = Default::default();
+    let pack = download(&url, &sha256, &job)?;
+    let (man, blob) = unpack(&pack)?;
+    drop(blob);
+    if man.id != item {
+        return Err("The download is a different item.".into());
+    }
+    match already_in(&game, &man, &job)? {
+        Some(ranges) => {
+            adopt(&state, &game, &item, &man, ranges)?;
+            Ok(true)
+        }
+        None => Ok(false),
+    }
 }
 
 /// Starts downloading and installing an item (see `market_job` for its progress).
@@ -1025,12 +1183,22 @@ fn still_in(game: &Path, i: &InstalledItem) -> bool {
 pub fn market_installed(state: State<'_, AppState>) -> Vec<Installed> {
     let game = game_dir(&state);
     let here = game.display().to_string();
-    read_record(&state)
+    let store = store_root(&state);
+    let r = read_record(&state);
+    let mut out: Vec<Installed> = r
         .items
         .into_iter()
         .filter(|(_, i)| i.game_dir == here && still_in(&game, i))
-        .map(|(id, i)| Installed { id, version: i.version })
-        .collect()
+        .map(|(id, i)| Installed { enabled: !r.hidden.contains(&id), id, version: i.version, kind: "game".into(), adopted: i.adopted })
+        .collect();
+    out.extend(r.off.into_iter().filter(|(_, i)| i.game_dir == here).map(|(id, i)| Installed { id, version: i.version, enabled: false, kind: "game".into(), adopted: false }));
+    out.extend(
+        r.mods
+            .into_iter()
+            .filter(|(id, e)| mods::mod_present(&store, id, &e.m))
+            .map(|(id, e)| Installed { id, version: e.version, enabled: e.enabled, kind: "mod".into(), adopted: false }),
+    );
+    out
 }
 
 /// Takes an item out of the game: its stock files and bytes go back.
@@ -1040,6 +1208,12 @@ pub fn market_remove(state: State<'_, AppState>, item: String) -> Result<(), Str
         return Err("Close the game first.".into());
     }
     let mut r = read_record(&state);
+    if r.mods.remove(&item).is_some() || r.off.remove(&item).is_some() {
+        mods::remove_mod(&store_root(&state), &item)?;
+        write_record(&state, &r)?;
+        JOBS.lock().unwrap().remove(&item);
+        return Ok(());
+    }
     let Some(it) = r.items.get(&item).cloned() else {
         return Ok(());
     };
@@ -1048,10 +1222,137 @@ pub fn market_remove(state: State<'_, AppState>, item: String) -> Result<(), Str
     restore_shared(&game, &item, &it, &others, &store_root(&state))?;
     restore(&game, &it.files)?;
     r.items.remove(&item);
+    r.hidden.remove(&item);
     write_record(&state, &r)?;
     write_extras(&game, &r)?;
     JOBS.lock().unwrap().remove(&item);
     Ok(())
+}
+
+/// Turns an item off or on. A mod: left out of (or back in) the next Play. A game-file item turned off: taken out of
+/// the game (its stock files and bytes back) and kept as off. Turning that on needs its pack again: returns "download"
+/// (the Marketplace installs it as usual); otherwise "ok".
+#[tauri::command]
+pub fn market_set_enabled(state: State<'_, AppState>, item: String, enabled: bool) -> Result<String, String> {
+    let mut r = read_record(&state);
+    if let Some(e) = r.mods.get_mut(&item) {
+        e.enabled = enabled;
+        write_record(&state, &r)?;
+        return Ok("ok".into());
+    }
+    if let Some(it) = r.items.get(&item).filter(|i| i.adopted).cloned() {
+        // its bytes are part of the game's files: off only takes it off the menu's list
+        if enabled {
+            r.hidden.remove(&item);
+        } else {
+            r.hidden.insert(item.clone());
+        }
+        write_record(&state, &r)?;
+        write_extras(Path::new(&it.game_dir), &r)?;
+        return Ok("ok".into());
+    }
+    if enabled {
+        return Ok(if r.off.contains_key(&item) { "download" } else { "ok" }.into());
+    }
+    let Some(it) = r.items.get(&item).cloned() else {
+        return Ok("ok".into());
+    };
+    if game_running() {
+        return Err("Close the game first.".into());
+    }
+    let game = PathBuf::from(&it.game_dir);
+    let others = others_in(&r, &game, &item);
+    restore_shared(&game, &item, &it, &others, &store_root(&state))?;
+    restore(&game, &it.files)?;
+    r.items.remove(&item);
+    r.off.insert(item.clone(), OffItem { version: it.version, game_dir: it.game_dir });
+    write_record(&state, &r)?;
+    write_extras(&game, &r)?;
+    JOBS.lock().unwrap().remove(&item);
+    Ok("ok".into())
+}
+
+/// A mod as the Mods page shows it: what it runs on, what it needs, and its settings with their values.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModInfo {
+    pub id: String,
+    pub version: String,
+    pub enabled: bool,
+    pub builds: Vec<String>,
+    pub requires: Vec<String>,
+    pub settings: Vec<mods::Setting>,
+    pub values: BTreeMap<String, String>,
+    pub folder: String,
+}
+
+#[tauri::command]
+pub fn market_mods(state: State<'_, AppState>) -> Vec<ModInfo> {
+    let values = mods::read_values(&state.config_dir);
+    let store = store_root(&state);
+    read_record(&state)
+        .mods
+        .into_iter()
+        .filter(|(id, e)| mods::mod_present(&store, id, &e.m))
+        .map(|(id, e)| ModInfo {
+            values: e.m.settings.iter().map(|s| (s.id.clone(), mods::value_of(&values, &id, s))).collect(),
+            settings: e.m.settings.iter().map(|s| s.public()).collect(),
+            builds: e.m.builds.clone(),
+            requires: e.m.requires.clone(),
+            folder: mods::run_root(&state.config_dir).join(&e.m.folder).display().to_string(),
+            version: e.version,
+            enabled: e.enabled,
+            id,
+        })
+        .collect()
+}
+
+/// Sets one of a mod's settings (written into its files at the next Play).
+#[tauri::command]
+pub fn market_mod_set(state: State<'_, AppState>, item: String, setting: String, value: String) -> Result<(), String> {
+    let r = read_record(&state);
+    let e = r.mods.get(&item).ok_or("That mod isn't installed.")?;
+    let s = e.m.settings.iter().find(|s| s.id == setting).ok_or("That mod has no such setting.")?;
+    let mut v = mods::read_values(&state.config_dir);
+    mods::set_value(&mut v, &item, s, &value)?;
+    mods::write_values(&state.config_dir, &v)
+}
+
+/// Stages the mods turned on for a Play of `build` ("max", "astra", "potato") and says what to load. `title`: the
+/// image the build runs.
+pub fn prepare_mods(config: &Path, build: &str, title: Option<&Path>) -> Result<Prepared, String> {
+    let r = read_record_at(config);
+    let store = config.join(STORE);
+    let items: BTreeMap<String, (bool, mods::InstalledMod)> =
+        r.mods.into_iter().filter(|(id, e)| mods::mod_present(&store, id, &e.m)).map(|(id, e)| (id, (e.enabled, e.m))).collect();
+    if items.is_empty() && !mods::run_root(config).is_dir() {
+        return Ok(Prepared::default());
+    }
+    mods::prepare_with(config, &store, &items, build, title)
+}
+
+/// Starts the mods' helpers (AI NPCs' voice and chat) beside the game; returns what didn't start.
+pub fn start_mod_helpers(config: &Path, p: &Prepared) -> Vec<String> {
+    if p.helpers.is_empty() {
+        return Vec::new();
+    }
+    mods::start_helpers(config, &p.helpers)
+}
+
+/// `VICTORY_LOAD_DLLS`: the FurrVI menu's core first (when on), then the mods'.
+pub fn load_list(core: Option<&Path>, p: &Prepared) -> Option<std::ffi::OsString> {
+    let all: Vec<&Path> = core.into_iter().chain(p.dlls.iter().map(PathBuf::as_path)).collect();
+    if all.is_empty() {
+        return None;
+    }
+    let mut s = std::ffi::OsString::new();
+    for (i, d) in all.iter().enumerate() {
+        if i > 0 {
+            s.push(";");
+        }
+        s.push(d.as_os_str());
+    }
+    Some(s)
 }
 
 #[cfg(test)]
@@ -1093,6 +1394,73 @@ mod tests {
         std::fs::remove_dir_all(&game).unwrap();
     }
 
+    /// A game file that already holds an item's bytes is found; a stock one, or one with too few of them, is not.
+    #[test]
+    fn already_in_needs_the_new_bytes_and_no_stock_ones() {
+        let t = tempfile::tempdir().unwrap();
+        let game = t.path();
+        let stock: Vec<u8> = (0..200u8).collect();
+        let parts = [[10u64, 5], [40, 5], [90, 5], [120, 5], [150, 5], [170, 5], [180, 5], [185, 5], [190, 5], [195, 5]];
+        let sha = |b: &[u8]| hex(&Sha256::digest(b));
+        let newb = |k: usize| vec![0xA0 + k as u8; 5];
+        let man: Manifest = serde_json::from_value(serde_json::json!({
+            "format": 2, "id": "x", "version": "1.0",
+            "ranges": [{
+                "path": "x.rpf", "size": 200,
+                "parts": parts.iter().enumerate().map(|(k, p)| [p[0], p[1], (k * 5) as u64]).collect::<Vec<_>>(),
+                "old": parts.iter().map(|p| sha(&stock[p[0] as usize..(p[0] + p[1]) as usize])).collect::<Vec<_>>(),
+                "new": (0..parts.len()).map(|k| sha(&newb(k))).collect::<Vec<_>>(),
+            }],
+        }))
+        .unwrap();
+        let job: Job = Default::default();
+        let write = |which: &dyn Fn(usize) -> Option<Vec<u8>>| {
+            let mut b = stock.clone();
+            for (k, p) in parts.iter().enumerate() {
+                if let Some(x) = which(k) {
+                    b[p[0] as usize..(p[0] + p[1]) as usize].copy_from_slice(&x);
+                }
+            }
+            std::fs::write(game.join("x.rpf"), b).unwrap();
+        };
+        write(&|_| None);
+        assert!(already_in(game, &man, &job).unwrap().is_none(), "stock");
+        write(&|k| Some(newb(k)));
+        assert_eq!(already_in(game, &man, &job).unwrap().unwrap()[0].parts.len(), 10);
+        // one part changed by something else: still in, that part left out of the record
+        write(&|k| Some(if k == 3 { vec![1; 5] } else { newb(k) }));
+        let r = already_in(game, &man, &job).unwrap().unwrap();
+        assert_eq!(r[0].parts.len(), 9);
+        assert!(!r[0].parts.contains(&parts[3]));
+        // one part still stock: not in
+        write(&|k| (k != 5).then(|| newb(k)));
+        assert!(already_in(game, &man, &job).unwrap().is_none(), "a stock part");
+        // two parts in ten something else: too few
+        write(&|k| Some(if k < 2 { vec![1; 5] } else { newb(k) }));
+        assert!(already_in(game, &man, &job).unwrap().is_none(), "80%");
+    }
+
+    /// The real packs against a game that carries them (a developer's game): read only. FURRVI_PACKS, FURRVI_GAME.
+    #[test]
+    #[ignore]
+    fn already_in_real_packs() {
+        let dir = PathBuf::from(std::env::var("FURRVI_PACKS").unwrap());
+        let game = PathBuf::from(std::env::var("FURRVI_GAME").unwrap());
+        let job: Job = Default::default();
+        let mut found = 0;
+        for e in std::fs::read_dir(&dir).unwrap().flatten() {
+            let p = e.path();
+            if p.extension().is_none_or(|x| x != "fvpack") {
+                continue;
+            }
+            let (m, _) = unpack(&std::fs::read(&p).unwrap()).unwrap();
+            let r = already_in(&game, &m, &job).unwrap();
+            eprintln!("{} {}: {}", m.id, m.version, r.as_ref().map_or("not in".to_string(), |x| format!("in ({} range files)", x.len())));
+            found += r.is_some() as usize;
+        }
+        assert!(found > 0);
+    }
+
     fn item_of(game: &Path, man: &Manifest) -> InstalledItem {
         InstalledItem {
             version: man.version.clone(),
@@ -1100,6 +1468,7 @@ mod tests {
             files: installed_files(man),
             ranges: installed_ranges(man),
             textures: installed_textures(man),
+            adopted: false,
         }
     }
 

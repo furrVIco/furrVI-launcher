@@ -123,6 +123,25 @@ fn exe(dir: &Path) -> PathBuf {
     dir.join(r"server\target\release\furrvi-mp.exe")
 }
 
+/// Where the server runs and keeps its files (logs, spawn.txt, host.json): the multiplayer project where this PC has
+/// it, else the launcher's own folder (%LOCALAPPDATA%\FurrVI\multiplayer), used with the server the launcher carries.
+fn work_dir(state: &AppState) -> PathBuf {
+    let dev = mp_dir(state);
+    if dev.is_dir() {
+        return dev;
+    }
+    std::env::var_os("LOCALAPPDATA").map(|l| PathBuf::from(l).join("FurrVI").join("multiplayer")).unwrap_or(dev)
+}
+
+/// The server to run: the multiplayer project's own build where this PC has the project, else the launcher's.
+fn server_bin(state: &AppState) -> Option<PathBuf> {
+    let dev = mp_dir(state);
+    if dev.is_dir() {
+        return Some(exe(&dev)).filter(|p| p.is_file());
+    }
+    crate::tierbuild::bundled_mp().map(|d| d.join("furrvi-mp.exe")).filter(|p| p.is_file())
+}
+
 fn recording(package: &Path) -> PathBuf {
     package.join(r"mods\viper-trainer\mp_recording.bin")
 }
@@ -205,9 +224,15 @@ fn running_count() -> usize {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MpStatus {
-    /// `FurrVI-mp` exists on this PC (the page and the rail button are shown only then).
+    /// `FurrVI-mp` exists on this PC, or the game has the multiplayer plugin (the page is shown then).
     pub available: bool,
-    /// FurrVI-mp (the server project) is on this PC: hosting and bots are possible
+    /// the multiplayer project (`FurrVI-mp`) is on this PC: the test tools (bots, recordings) are shown
+    pub dev: bool,
+    /// this launcher carries multiplayer (plugin and server): it can put it into the game when a squad plays
+    pub bundled: bool,
+    /// the game has the multiplayer plugin now
+    pub installed: bool,
+    /// a server can be started here (the multiplayer project's, or the one the launcher carries)
     pub can_host: bool,
     /// what the game connects to next (mods\viper-trainer\mp_server.txt), "ip:port"; none = 127.0.0.1:7777
     pub game_server: Option<String>,
@@ -233,13 +258,18 @@ pub async fn mp_status(state: State<'_, AppState>) -> Result<MpStatus, String> {
     // the page shows where the multiplayer project is (hosting) or where the game has the multiplayer plugin (joining)
     let has_plugin = package.join(r"shvi\plugins\furrvi_mp.asi").is_file();
     let available = dir.is_dir() || has_plugin;
+    let bundled = crate::tierbuild::bundled_mp().is_some();
+    let server = server_bin(&state);
     let bound = BOUND.lock().unwrap().clone();
     let bind = if bound.is_empty() { BIND.to_string() } else { bound };
     let game_server = read_server_file(&package);
     if !available {
         return Ok(MpStatus {
             available,
-            can_host: false,
+            dev: false,
+            bundled,
+            installed: has_plugin,
+            can_host: server.is_some(),
             game_server,
             server_built: false,
             processes: 0,
@@ -253,7 +283,7 @@ pub async fn mp_status(state: State<'_, AppState>) -> Result<MpStatus, String> {
             game_log: Vec::new(),
         });
     }
-    let logs = dir.join("logs");
+    let logs = work_dir(&state).join("logs");
     let server_log = newest_log(&logs, "server-").map(|p| tail(&p, 14)).unwrap_or_default();
     let bot_log = newest_log(&logs, "bot-").map(|p| tail(&p, 6)).unwrap_or_default();
     let online_line = server_log.iter().rev().find(|l| l.contains("online")).cloned();
@@ -271,9 +301,12 @@ pub async fn mp_status(state: State<'_, AppState>) -> Result<MpStatus, String> {
     let game_log = game_log.into_iter().skip(n.saturating_sub(16)).collect();
     Ok(MpStatus {
         available,
-        can_host: dir.is_dir(),
+        dev: dir.is_dir(),
+        bundled,
+        installed: has_plugin,
+        can_host: server.is_some() || dir.is_dir(),
         game_server,
-        server_built: exe(&dir).is_file(),
+        server_built: server.is_some(),
         processes: running_count(),
         bind,
         recording: recording_samples > 0,
@@ -312,15 +345,16 @@ pub async fn mp_start(
     };
     let follow = follow.unwrap_or(false);
     let idle = idle.unwrap_or(false);
-    let dir = mp_dir(&state);
+    let dir = work_dir(&state);
     let package = state.layout().package_dir;
-    if !dir.is_dir() {
-        return Err("FurrVI-mp isn't on this PC.".into());
-    }
-    let bin = exe(&dir);
-    if !bin.is_file() {
-        return Err("The multiplayer server isn't built yet: run `cargo build --release --offline` in FurrVI-mp\\server.".into());
-    }
+    let Some(bin) = server_bin(&state) else {
+        return Err(if mp_dir(&state).is_dir() {
+            "The multiplayer server isn't built yet: run `cargo build --release --offline` in FurrVI-mp\\server.".into()
+        } else {
+            "This launcher build doesn't carry the multiplayer server.".into()
+        });
+    };
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     stop_all();
     let logs = dir.join("logs");
     fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
@@ -419,7 +453,7 @@ pub async fn mp_stop() -> Result<(), String> {
 /// Opens FurrVI-mp's logs folder.
 #[tauri::command]
 pub async fn mp_open_logs(state: State<'_, AppState>) -> Result<(), String> {
-    let logs = mp_dir(&state).join("logs");
+    let logs = work_dir(&state).join("logs");
     fs::create_dir_all(&logs).map_err(|e| e.to_string())?;
     let mut cmd = Command::new("explorer");
     cmd.arg(&logs);
@@ -445,6 +479,24 @@ pub async fn mp_autoconnect(state: State<'_, AppState>, on: bool) -> Result<(), 
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     fs::write(&file, format!("connect {secs}")).map_err(|e| e.to_string())
+}
+
+/// Puts the multiplayer plugin this launcher carries into the game (`on`), or takes it out again. Returns "dev" on a
+/// PC with the multiplayer project (its own build is staged by its scripts and never replaced), else "installed" /
+/// "removed". The game has to be closed, unless it already runs with the same plugin.
+#[tauri::command]
+pub async fn mp_install(state: State<'_, AppState>, on: bool) -> Result<String, String> {
+    if mp_dir(&state).is_dir() {
+        return Ok("dev".into());
+    }
+    let package = state.layout().package_dir;
+    if on {
+        crate::tierbuild::install_multiplayer(&package)?;
+        Ok("installed".into())
+    } else {
+        crate::tierbuild::remove_multiplayer(&package)?;
+        Ok("removed".into())
+    }
 }
 
 #[derive(Serialize)]
@@ -597,7 +649,7 @@ pub async fn mp_tailscale() -> Result<TailscaleStatus, String> {
 /// launcher runs as admin; if this one doesn't, the error carries the command to run in an admin PowerShell.
 #[tauri::command]
 pub async fn mp_firewall(state: State<'_, AppState>, on: bool) -> Result<bool, String> {
-    let bin = exe(&mp_dir(&state));
+    let bin = server_bin(&state).unwrap_or_else(|| exe(&mp_dir(&state)));
     let mut cmd = Command::new("netsh");
     if on {
         if firewall_rule_exists() {
@@ -752,6 +804,30 @@ fn tailnet() -> (Option<String>, Option<String>, Vec<(String, String, Option<Str
         }
     }
     (my_ip, my_dns, peers)
+}
+
+/// Whether this PC's Tailscale knows the machine at `addr` ("100.x.y.z" or "100.x.y.z:port"): this PC itself, a
+/// machine of its network, or one shared with it. The squad lobby asks it about the leader's PC. (Listed is enough,
+/// online or not: the address only ever comes from the leader's own running launcher.)
+#[tauri::command]
+pub async fn mp_reach(addr: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ip = addr.rsplit_once(':').map_or(addr.as_str(), |(h, _)| h).trim().to_string();
+        if ip.parse::<std::net::Ipv4Addr>().is_err() {
+            return false;
+        }
+        let Some((true, out)) = tailscale(&["status", "--json"]) else { return false };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&out) else { return false };
+        tailnet_knows(&v, &ip)
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// `tailscale status --json`: is `ip` this PC or one of the machines it lists?
+fn tailnet_knows(v: &serde_json::Value, ip: &str) -> bool {
+    let has = |n: &serde_json::Value| n.get("TailscaleIPs").and_then(|a| a.as_array()).is_some_and(|a| a.iter().any(|x| x.as_str() == Some(ip)));
+    v.get("Self").is_some_and(has) || v.get("Peer").and_then(|p| p.as_object()).is_some_and(|m| m.values().any(has))
 }
 
 /// Every server reachable now: the test server on this PC, yours on Tailscale, and one on each online tailnet machine.
@@ -948,17 +1024,15 @@ fn read_host(dir: &Path) -> HostSettings {
 
 #[tauri::command]
 pub async fn mp_host_get(state: State<'_, AppState>) -> Result<HostSettings, String> {
-    Ok(read_host(&mp_dir(&state)))
+    Ok(read_host(&work_dir(&state)))
 }
 
 /// Saves the host settings; the spawn point goes to FurrVI-mp\spawn.txt, which a running server picks up by itself
 /// (name, description and player limit apply when the server starts).
 #[tauri::command]
 pub async fn mp_host_set(state: State<'_, AppState>, settings: HostSettings) -> Result<HostSettings, String> {
-    let dir = mp_dir(&state);
-    if !dir.is_dir() {
-        return Err("Hosting needs FurrVI-mp on this PC.".into());
-    }
+    let dir = work_dir(&state);
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut h = settings;
     h.name = h.name.trim().chars().take(48).collect();
     h.desc = h.desc.trim().chars().take(160).collect();
@@ -972,4 +1046,25 @@ pub async fn mp_host_set(state: State<'_, AppState>, settings: HostSettings) -> 
     }
     fs::write(dir.join("host.json"), serde_json::to_vec_pretty(&h).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     Ok(h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lobby_knows_which_pcs_tailscale_lists() {
+        let v = serde_json::json!({
+            "Self": { "TailscaleIPs": ["100.64.0.1", "fd7a:115c:a1e0::1"] },
+            "Peer": {
+                "a": { "TailscaleIPs": ["100.64.0.2"], "Online": true },
+                "b": { "TailscaleIPs": ["100.64.0.3"], "Online": false }
+            }
+        });
+        assert!(tailnet_knows(&v, "100.64.0.1"), "this PC");
+        assert!(tailnet_knows(&v, "100.64.0.2"));
+        assert!(tailnet_knows(&v, "100.64.0.3"), "listed is enough");
+        assert!(!tailnet_knows(&v, "100.64.0.9"));
+        assert!(!tailnet_knows(&serde_json::json!({}), "100.64.0.1"));
+    }
 }

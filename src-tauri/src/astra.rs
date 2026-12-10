@@ -90,6 +90,10 @@ pub struct Prefs {
     pub reflex: String,
     /// LARP_CONTROLS: mnk, pad or auto
     pub controls: String,
+    /// set once `controls` has been moved off the old `mnk` default: `auto` lets the prompts follow the device in hand
+    /// (a file without it still has the old default)
+    #[serde(default)]
+    pub controls_auto: bool,
     /// LARP_SHARPENING: 0 to 1 (empty: larp's)
     pub sharpening: String,
     /// LARP_HDR=1
@@ -136,7 +140,8 @@ impl Default for Prefs {
             ditto_sharpness: String::new(),
             ditto_frame_weight: String::new(),
             reflex: "on".into(),
-            controls: "mnk".into(),
+            controls: "auto".into(),
+            controls_auto: true,
             sharpening: String::new(),
             hdr: false,
             console: "series-s".into(),
@@ -251,7 +256,16 @@ fn prefs_path(config_dir: &Path, ed: Edition) -> PathBuf {
 }
 
 pub fn load(config_dir: &Path, ed: Edition) -> Prefs {
-    std::fs::read_to_string(prefs_path(config_dir, ed)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| Prefs::for_edition(ed))
+    let mut p: Prefs =
+        std::fs::read_to_string(prefs_path(config_dir, ed)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_else(|| Prefs::for_edition(ed));
+    // once: the old mouse-and-keyboard default becomes automatic, so a controller gets its own button prompts
+    if !p.controls_auto {
+        if p.controls.trim() == "mnk" {
+            p.controls = "auto".into();
+        }
+        p.controls_auto = true;
+    }
+    p
 }
 
 fn store(config_dir: &Path, ed: Edition, p: &Prefs) -> Result<(), String> {
@@ -584,7 +598,8 @@ pub fn astra_save(state: State<AppState>, prefs: Prefs, edition: Option<String>)
     pick(&mut p.reflex, &["off", "on", "boost"], "on");
     pick(&mut p.texture_detail, &["", "full", "1 level down", "2 levels down"], "");
     pick(&mut p.display_mode, &["", "windowed", "borderless", "fullscreen"], "");
-    pick(&mut p.controls, &["mnk", "pad", "auto"], "mnk");
+    pick(&mut p.controls, &["mnk", "pad", "auto"], "auto");
+    p.controls_auto = true;
     if !p.sharpening.trim().is_empty() && p.sharpening.trim().parse::<f64>().map_or(true, |s| !(0.0..=1.0).contains(&s)) {
         p.sharpening.clear();
     }
@@ -1090,7 +1105,7 @@ fn command(state: &AppState, ed: Edition, precompile: bool, menu: Option<&Menu>,
         cmd.env("LARP_BUILD_OF", &r.game).env("VICTORY_LOAD_DLLS", &m.core).env("VICTORY_SHVI_CORE", &m.core);
     }
     // the menu reads F4 from the game's keyboard: a pad-only choice keeps the keyboard from it, so auto then
-    let controls = if menu.is_some() && p.controls.trim() == "pad" { "auto".to_string() } else { or(&p.controls, "mnk") };
+    let controls = if menu.is_some() && p.controls.trim() == "pad" { "auto".to_string() } else { or(&p.controls, "auto") };
     cmd.env("LARP_CONTROLS", controls)
         .env("LARP_RESOLUTION", p.resolution.trim())
         .env("LARP_UPSCALER", if nvidia { or(&p.upscaler, "dlss") } else { not_dlss(&p.upscaler) })
@@ -1228,6 +1243,19 @@ pub async fn launch_edition(state: &AppState, ed: Edition, build: Option<&LarpBu
         apply_picks(state, ed);
     }
     let (mut cmd, log, exe) = command(state, ed, false, menu.as_ref(), build)?;
+    // Marketplace mods turned on: loaded by the same list as the menu's core (a larp without FurrVI's loader can't)
+    let mods = if loads_menu {
+        crate::market::prepare_mods(&state.config_dir, ed.key(), menu.as_ref().map(|m| m.title.as_path()))
+            .map_err(|e| format!("Marketplace mods: {e}\nTurn the mod off on the Mods page to play without it."))?
+    } else {
+        Default::default()
+    };
+    if let Some(list) = crate::market::load_list(menu.as_ref().map(|m| m.core.as_path()), &mods) {
+        cmd.env("VICTORY_LOAD_DLLS", list);
+    }
+    for (k, v) in &mods.env {
+        cmd.env(k, v);
+    }
     let out = std::fs::File::create(&log).map_err(|e| format!("Could not write {}: {e}", log.display()))?;
     let err = out.try_clone().map_err(|e| e.to_string())?;
     cmd.stdin(Stdio::null()).stdout(out).stderr(err);
@@ -1235,8 +1263,10 @@ pub async fn launch_edition(state: &AppState, ed: Edition, build: Option<&LarpBu
         state.config_dir.join(format!("{}-launch.log", ed.key())),
 
         format!(
-            "FurrVI {}\n{} {}\n{}\nlog: {}\n",
+            "FurrVI {}\nmarketplace mods: {}{}\n{} {}\n{}\nlog: {}\n",
             env!("CARGO_PKG_VERSION"),
+            if mods.items.is_empty() { "none".to_string() } else { mods.items.join(", ") },
+            mods.notes.iter().map(|n| format!("\n  not loaded: {n}")).collect::<String>(),
             exe.display(),
             cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" "),
             cmd.get_envs().filter_map(|(k, v)| Some(format!("{}={}", k.to_string_lossy(), v?.to_string_lossy()))).collect::<Vec<_>>().join("\n"),
@@ -1251,6 +1281,9 @@ pub async fn launch_edition(state: &AppState, ed: Edition, build: Option<&LarpBu
         cmd.creation_flags(0x0800_0000);
     }
     cmd.spawn().map_err(|e| format!("Could not start larp: {e}"))?;
+    for n in crate::market::start_mod_helpers(&state.config_dir, &mods) {
+        eprintln!("FurrVI: {n}");
+    }
     if cfg.trainer.fps_counter {
         if let Some(name) = exe.file_stem() {
             crate::fps_overlay::start(&state.config_dir, &name.to_string_lossy(), None);

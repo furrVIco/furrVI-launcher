@@ -1,20 +1,29 @@
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AtSign, Check, ChevronDown, Copy, Inbox, LogOut, MoreHorizontal, PanelRightClose, Search, Settings2, UserMinus, UserPlus, UserRound, Users, X } from "lucide-react";
+import { AtSign, Check, ChevronDown, ChevronRight, Copy, Gamepad2, Inbox, LogIn, LogOut, MoreHorizontal, PanelRightClose, Search, Settings2, UserMinus, UserPlus, UserRound, Users, X } from "lucide-react";
 import { useApp } from "@/stores/app";
 import { useAuth } from "@/stores/auth";
 import { showSettingsTab } from "@/pages/Settings";
 import { Callout } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
 import { Avatar, MenuItem, Popover, presenceTone } from "@/components/social/parts";
-import { ago, isOnline, presenceLine, socialMessage, useSocial, type SocialProfile } from "@/stores/social";
+import { ago, isOnline, socialMessage, useSocial, type SocialProfile } from "@/stores/social";
+import { myId, useSquad } from "@/stores/squad";
+import { friendAction, friendActivity, myActivity, squadWorthShowing, type FriendActivity } from "@/lib/activity";
 import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
 
 /**
  * The friends panel on the right: me at the top, then two icon tabs: the friends list (online first) and adding a
  * friend, with the requests received and sent under the add form. ("requests" opens the add tab.)
+ *
+ * The friends tab is also the activity feed: squad invites to answer, players asking into my squad, my squad, and
+ * for each friend what they are doing (in a squad, in a squad's game, playing) with Invite / Join on the row.
  */
+/** squad invites to me, plus (as leader) the players asking to join: what the friends tab's badge counts */
+export function useSquadWaiting(): number {
+  return useSquad((s) => s.incoming.length + (s.squad && s.squad.leader === myId() ? s.squad.invites.filter((i) => i.kind === "request").length : 0));
+}
 /** Inline, so it wins over the app's global white focus outline: the field's ring shows focus instead. */
 const NO_OUTLINE = { outline: "none" } as const;
 
@@ -24,6 +33,7 @@ export function FriendsDrawer() {
   const open = useSocial((s) => s.openDrawer);
   const incoming = useSocial((s) => s.incoming);
   const error = useSocial((s) => s.error);
+  const waiting = useSquadWaiting();
   const view = tab === "friends" ? "friends" : "add";
   return (
     <AnimatePresence>
@@ -52,7 +62,7 @@ export function FriendsDrawer() {
             </header>
 
             <nav className="mx-4 flex gap-1 rounded-xl bg-[var(--surface-0)]/60 p-1 ring-1 ring-[var(--surface-line)]">
-              <TabButton on={view === "friends"} label={tr("Friends")} onClick={() => open("friends")}>
+              <TabButton on={view === "friends"} label={tr("Friends")} badge={waiting} onClick={() => open("friends")}>
                 <Users className="h-[18px] w-[18px]" />
               </TabButton>
               <TabButton on={view === "add"} label={tr("Add friend")} badge={incoming.length} onClick={() => open("add")}>
@@ -81,6 +91,7 @@ function MeMenu() {
   const go = useApp((s) => s.go);
   const signOut = useAuth((s) => s.signOut);
   const meta = useAuth((s) => s.session?.user.user_metadata) as { username?: string } | undefined;
+  const squad = useSquad((s) => s.squad);
   const [open, setOpen] = useState(false);
   const self = me ?? { id: "me", displayName: meta?.username ?? "?", avatarUrl: null, status: "launcher" as const };
   return (
@@ -98,7 +109,7 @@ function MeMenu() {
             {self.displayName}
             <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 text-white/50 transition-transform", open && "rotate-180")} />
           </span>
-          <span className={cn("block truncate text-xs", presenceTone(self.status))}>{me ? presenceLine(me) : tr("Online")}</span>
+          <span className={cn("block truncate text-xs", presenceTone(self.status))}>{me ? myActivity(me, squad) : tr("Online")}</span>
         </span>
       </button>
       <Popover open={open} onClose={() => setOpen(false)} className="left-0 right-auto top-[calc(100%+4px)] w-[220px]">
@@ -153,15 +164,106 @@ function SearchBox({ value, onChange }: { value: string; onChange: (v: string) =
   );
 }
 
+/** Opens the Multiplayer page (and closes the panel). */
+function useOpenMultiplayer() {
+  const go = useApp((s) => s.go);
+  const close = useSocial((s) => s.closeDrawer);
+  return () => (close(), go("multiplayer"));
+}
+
+const CARD = "rounded-xl bg-white/[0.04] ring-1 ring-inset ring-[var(--surface-line)]";
+
+/** Squad invites to answer, players asking into my squad, and my squad: the top of the friends tab. */
+function SquadNow() {
+  const squad = useSquad((s) => s.squad);
+  const incoming = useSquad((s) => s.incoming);
+  const respond = useSquad((s) => s.respond);
+  const answer = useSquad((s) => s.answer);
+  const openMp = useOpenMultiplayer();
+  const [busy, setBusy] = useState<number | null>(null);
+  const me = myId();
+  const requests = squad && squad.leader === me ? squad.invites.filter((i) => i.kind === "request") : [];
+  const showSquad = !!squad && squadWorthShowing({ players: squad.members.length, phase: squad.phase });
+  if (!incoming.length && !requests.length && !showSquad) return null;
+  const act = async (id: number, f: () => Promise<void>, then?: () => void) => {
+    setBusy(id);
+    try {
+      await f();
+      then?.();
+    } finally {
+      setBusy(null);
+    }
+  };
+  return (
+    <section className="mb-4 flex flex-col gap-2" aria-label={tr("Squad")}>
+      {incoming.map((inv) => {
+        const full = inv.squad.players >= inv.squad.maxPlayers;
+        return (
+          <div key={`i${inv.id}`} className={cn(CARD, "flex items-center gap-3 bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] px-3 py-2.5 ring-[color-mix(in_srgb,var(--accent-hi)_30%,transparent)]")}>
+            <Avatar p={inv.from} size={38} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm font-semibold text-white">{tr("{0} invited you", inv.from.displayName)}</span>
+              <span className="block truncate text-xs text-white/60">
+                {inv.squad.phase === "ingame" ? tr("Squad game · {0} · {1}/{2}", inv.squad.buildLabel, inv.squad.players, inv.squad.maxPlayers) : tr("Squad · {0} · {1}/{2}", inv.squad.buildLabel, inv.squad.players, inv.squad.maxPlayers)}
+              </span>
+            </span>
+            <Square label={full ? tr("The squad is full") : tr("Join the squad")} primary disabled={busy === inv.id || full} onClick={() => void act(inv.id, () => respond(inv.id, true), openMp)}>
+              <Check className="h-4 w-4" strokeWidth={3} />
+            </Square>
+            <Square label={tr("Decline")} disabled={busy === inv.id} onClick={() => void act(inv.id, () => respond(inv.id, false))}>
+              <X className="h-4 w-4" strokeWidth={3} />
+            </Square>
+          </div>
+        );
+      })}
+      {requests.map((r) => (
+        <div key={`r${r.id}`} className={cn(CARD, "flex items-center gap-3 px-3 py-2.5")}>
+          <Avatar p={r.profile} size={38} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-white">{r.profile.displayName}</span>
+            <span className="block truncate text-xs text-white/60">{tr("Wants to join your squad")}</span>
+          </span>
+          <Square label={tr("Let them in")} primary disabled={busy === r.id || squad!.members.length >= squad!.maxPlayers} onClick={() => void act(r.id, () => answer(r.id, true))}>
+            <Check className="h-4 w-4" strokeWidth={3} />
+          </Square>
+          <Square label={tr("Decline")} disabled={busy === r.id} onClick={() => void act(r.id, () => answer(r.id, false))}>
+            <X className="h-4 w-4" strokeWidth={3} />
+          </Square>
+        </div>
+      ))}
+      {showSquad && squad && (
+        <button type="button" onClick={openMp} className={cn(CARD, "group flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left transition-colors hover:bg-white/[0.07]")} style={NO_OUTLINE}>
+          <span className="flex shrink-0 -space-x-2.5">
+            {squad.members.slice(0, 4).map((m) => (
+              <Avatar key={m.id} p={m} size={30} dot={false} className="rounded-full ring-2 ring-[#151a24]" />
+            ))}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-semibold text-white">{tr("Your squad")}</span>
+            <span className={cn("block truncate text-xs", squad.phase === "ingame" ? "text-cyan-300" : "text-white/60")}>
+              {squad.phase === "ingame" ? tr("In game · {0} · {1}/{2}", squad.buildLabel, squad.members.length, squad.maxPlayers) : tr("In the lobby · {0}/{1}", squad.members.length, squad.maxPlayers)}
+            </span>
+          </span>
+          <ChevronRight className="h-4 w-4 shrink-0 text-white/40 transition-colors group-hover:text-white" />
+        </button>
+      )}
+    </section>
+  );
+}
+
 function FriendsList() {
   const friends = useSocial((s) => s.friends);
   const openDrawer = useSocial((s) => s.openDrawer);
+  const squad = useSquad((s) => s.squad);
+  const friendSquads = useSquad((s) => s.friendSquads);
   const [q, setQ] = useState("");
   const shown = useMemo(() => {
     const k = q.trim().toLowerCase();
     return k ? friends.filter((f) => f.displayName.toLowerCase().includes(k) || f.username.toLowerCase().includes(k)) : friends;
   }, [friends, q]);
-  const rank = (p: SocialProfile) => (p.status === "playing" ? 0 : p.status === "launcher" ? 1 : 2);
+  const acts = useMemo(() => new Map(friends.map((f) => [f.id, friendActivity(f, squad, friendSquads)])), [friends, squad, friendSquads]);
+  // my squad first, then friends in a squad, in game, in the launcher
+  const rank = (p: SocialProfile) => (acts.get(p.id)?.mine ? 0 : acts.get(p.id)?.squad ? 1 : p.status === "playing" ? 2 : p.status === "launcher" ? 3 : 4);
   const on = shown.filter(isOnline).sort((a, b) => rank(a) - rank(b));
   const off = shown.filter((p) => !isOnline(p));
   if (friends.length === 0) {
@@ -180,18 +282,19 @@ function FriendsList() {
   }
   return (
     <>
+      <SquadNow />
       <SearchBox value={q} onChange={setQ} />
       {on.length > 0 && (
         <Group label={tr("Online")} n={on.length}>
           {on.map((p) => (
-            <FriendRow key={p.id} p={p} />
+            <FriendRow key={p.id} p={p} a={acts.get(p.id)!} />
           ))}
         </Group>
       )}
       {off.length > 0 && (
         <Group label={tr("Offline")} n={off.length}>
           {off.map((p) => (
-            <FriendRow key={p.id} p={p} />
+            <FriendRow key={p.id} p={p} a={acts.get(p.id)!} />
           ))}
         </Group>
       )}
@@ -211,19 +314,48 @@ function Group({ label, n, children }: { label: string; n: number; children: Rea
   );
 }
 
-function FriendRow({ p }: { p: SocialProfile }) {
+/** The pill on a friend's row: invite them to my squad, or ask to join theirs. */
+const PILL = "flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-[12px] font-semibold transition-colors";
+
+function FriendRow({ p, a }: { p: SocialProfile; a: FriendActivity }) {
   const view = useSocial((s) => s.view);
   const remove = useSocial((s) => s.remove);
+  const squad = useSquad((s) => s.squad);
+  const invite = useSquad((s) => s.invite);
+  const request = useSquad((s) => s.request);
   const [menu, setMenu] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const action = friendAction(p, a, squad);
+  const full = !!squad && squad.members.length >= squad.maxPlayers;
+  const alreadyInvited = !!squad?.invites.some((i) => i.kind === "invite" && i.profile.id === p.id);
+  const run = (f: () => Promise<void>) => {
+    setBusy(true);
+    void f().finally(() => setBusy(false));
+  };
+  const tone = !isOnline(p) ? "text-muted" : a.mine ? "text-[var(--accent-hi)]" : a.squad ? "text-cyan-300" : presenceTone(p.status);
   return (
-    <li className="group relative flex items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-white/[0.05]">
+    <li className="group relative flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-white/[0.05]">
       <button type="button" className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left" onClick={() => view(p)}>
         <Avatar p={p} size={40} />
         <span className="min-w-0">
           <span className={cn("block truncate text-sm font-semibold", isOnline(p) ? "text-white" : "text-white/80")}>{p.displayName}</span>
-          <span className={cn("block truncate text-xs", isOnline(p) ? presenceTone(p.status) : "text-muted")}>{presenceLine(p)}</span>
+          <span className={cn("flex items-center gap-1 truncate text-xs", tone)} title={a.line}>
+            {(a.mine || a.squad) && isOnline(p) && <Gamepad2 className="h-3 w-3 shrink-0" aria-hidden />}
+            <span className="truncate">{a.line}</span>
+          </span>
         </span>
       </button>
+      {action === "invite" && (
+        <button type="button" disabled={busy} onClick={() => run(() => invite(p.id))} title={tr("Invite {0} to your squad", p.displayName)} className={cn(PILL, "cursor-pointer bg-white/[0.1] text-white hover:bg-white/[0.18] disabled:opacity-50")} style={NO_OUTLINE}>
+          <UserPlus className="h-3.5 w-3.5" aria-hidden /> {tr("Invite")}
+        </button>
+      )}
+      {action === "join" && a.squad && (
+        <button type="button" disabled={busy} onClick={() => run(() => request(a.squad!.id))} title={tr("Ask to join their squad")} className={cn(PILL, "cursor-pointer bg-white text-[#111] hover:bg-white/85 disabled:opacity-50")} style={NO_OUTLINE}>
+          <LogIn className="h-3.5 w-3.5" aria-hidden /> {tr("Join")}
+        </button>
+      )}
+      {(action === "invited" || action === "asked") && <span className={cn(PILL, "bg-white/[0.05] text-white/50")}>{action === "invited" ? tr("Invited") : tr("Asked")}</span>}
       <div className="relative">
         <button
           type="button"
@@ -237,6 +369,16 @@ function FriendRow({ p }: { p: SocialProfile }) {
           <MenuItem icon={<UserRound className="h-4 w-4" />} onClick={() => (setMenu(false), view(p))}>
             {tr("View profile")}
           </MenuItem>
+          {isOnline(p) && !a.mine && !alreadyInvited && !full && (
+            <MenuItem icon={<UserPlus className="h-4 w-4" />} onClick={() => (setMenu(false), run(() => invite(p.id)))}>
+              {tr("Invite to your squad")}
+            </MenuItem>
+          )}
+          {a.theirs?.canAsk && !a.theirs.requested && a.theirs.players < a.theirs.maxPlayers && (
+            <MenuItem icon={<LogIn className="h-4 w-4" />} onClick={() => (setMenu(false), run(() => request(a.theirs!.id)))}>
+              {tr("Ask to join their squad")}
+            </MenuItem>
+          )}
           <MenuItem danger icon={<UserMinus className="h-4 w-4" />} onClick={() => (setMenu(false), p.friendshipId && void remove(p.friendshipId))}>
             {tr("Remove friend")}
           </MenuItem>

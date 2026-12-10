@@ -1522,6 +1522,151 @@ pub async fn saves_inspect(state: State<'_, AppState>, location: String, slot: S
     .map_err(|e| e.to_string())?
 }
 
+// ---- save editor -----------------------------------------------------------------------------
+
+struct EditorSlot {
+    dir: PathBuf,
+    revision: u32,
+    data: Vec<u8>,
+    blob1: Option<Vec<u8>>,
+    cipher: crate::saves::inspect::SaveCipher,
+    keys: Result<crate::saves::edit::SignKeys, String>,
+}
+
+fn editor_slot(state: &AppState, location: &str, slot: &str) -> Result<(PathBuf, impl FnOnce() -> Result<EditorSlot, String>), String> {
+    let data_dir = save_source(state, location)?;
+    let package = state.layout().package_dir;
+    let key_dirs = vec![package.clone(), state.config_dir.clone()];
+    let slot = slot.to_string();
+    let dd = data_dir.clone();
+    Ok((data_dir, move || {
+        let dir = crate::saves::slot_path(&dd, &slot)?;
+        let revision = crate::saves::edit::latest_revision(&dir)?;
+        let v = dir.join(format!("v{revision}"));
+        let data = std::fs::read(v.join("0")).map_err(|e| format!("Could not read the save: {e}"))?;
+        let blob1 = std::fs::read(v.join("1")).ok();
+        let cipher = crate::saves::inspect::SaveCipher::from_exe(&package.join("game_scarlett_master.exe"))?;
+        let keys = crate::saves::edit::SignKeys::find(&key_dirs);
+        Ok(EditorSlot { dir, revision, data, blob1, cipher, keys })
+    }))
+}
+
+/// Opens a story save for the editor: money, world, inventory and whether it can be written.
+#[tauri::command]
+pub async fn saves_editor_open(state: State<'_, AppState>, location: String, slot: String) -> Result<crate::saves::edit::EditorState, String> {
+    let (_, load) = editor_slot(&state, &location, &slot)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = load()?;
+        let o = crate::saves::edit::open(&s.cipher, s.keys.as_ref().ok(), &s.data)?;
+        crate::saves::edit::state(&slot, s.revision, &s.data, s.blob1.as_deref(), &o, s.keys.as_ref().map_err(|e| e.clone()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// One section's JSON text (Advanced view).
+#[tauri::command]
+pub async fn saves_editor_section(state: State<'_, AppState>, location: String, slot: String, section: String) -> Result<String, String> {
+    let (_, load) = editor_slot(&state, &location, &slot)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = load()?;
+        let o = crate::saves::edit::open(&s.cipher, None, &s.data)?;
+        crate::saves::edit::section_text(&o.jsav, &section)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Stats of one save matching a name, a hash or (empty) every stat that isn't zero.
+#[tauri::command]
+pub async fn saves_editor_stats(state: State<'_, AppState>, location: String, slot: String, query: String, owner: Option<i64>) -> Result<crate::saves::edit::extra::StatPage, String> {
+    let (_, load) = editor_slot(&state, &location, &slot)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = load()?;
+        let o = crate::saves::edit::open(&s.cipher, None, &s.data)?;
+        crate::saves::edit::extra::stat_rows(&o.jsav, &query, owner, 400)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavePlace {
+    pub slot: String,
+    pub label: String,
+    pub character: u32,
+    pub x: f64,
+    pub y: f64,
+    pub z: f64,
+}
+
+/// Where each story save of a build loads in: places to send a save to.
+#[tauri::command]
+pub async fn saves_editor_places(state: State<'_, AppState>, location: String) -> Result<Vec<SavePlace>, String> {
+    let data_dir = save_source(&state, &location)?;
+    let exe = state.layout().package_dir.join("game_scarlett_master.exe");
+    tauri::async_runtime::spawn_blocking(move || {
+        use crate::saves::edit;
+        let cipher = crate::saves::inspect::SaveCipher::from_exe(&exe)?;
+        let Some(container) = crate::saves::find_container(&data_dir) else { return Ok(vec![]) };
+        let mut out = Vec::new();
+        for s in crate::saves::list_slots(&container).into_iter().filter(|s| s.kind == "save") {
+            let Ok(dir) = crate::saves::slot_path(&data_dir, &s.folder) else { continue };
+            let Ok(rev) = edit::latest_revision(&dir) else { continue };
+            let Ok(data) = std::fs::read(dir.join(format!("v{rev}")).join("0")) else { continue };
+            let Ok(o) = edit::open(&cipher, None, &data) else { continue };
+            let Ok(j) = edit::Jsav::load(&o.jsav) else { continue };
+            let Ok(p) = edit::extra::position(&j) else { continue };
+            out.push(SavePlace { slot: s.folder.clone(), label: s.label.clone(), character: p.character, x: p.x, y: p.y, z: p.z });
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveEditResult {
+    pub revision: u32,
+    pub backup: String,
+    pub changes: Vec<String>,
+}
+
+/// Applies edits to a story save: backs the build's saves up, rewrites the slot as the game writes it (signed,
+/// checked by reading it back) and commits it as the slot's next revision.
+#[tauri::command]
+pub async fn saves_editor_apply(state: State<'_, AppState>, location: String, slot: String, edits: crate::saves::edit::EditRequest) -> Result<SaveEditResult, String> {
+    saves_unlocked(&state)?;
+    let (data_dir, load) = editor_slot(&state, &location, &slot)?;
+    let backups = state.config_dir.join("save-backups");
+    tauri::async_runtime::spawn_blocking(move || {
+        use crate::saves::edit;
+        let s = load()?;
+        let keys = s.keys.map_err(|e| e.to_string())?;
+        let o = edit::open(&s.cipher, Some(&keys), &s.data)?;
+        let st = edit::state(&slot, s.revision, &s.data, s.blob1.as_deref(), &o, Ok(&keys))?;
+        if let Some(why) = st.write_blocker {
+            return Err(why);
+        }
+        let (jsav, changes) = edit::apply(&o.jsav, &edits)?;
+        if changes.is_empty() {
+            return Err("Nothing to change: the save already holds these values.".into());
+        }
+        let sealed = edit::seal(&s.cipher, &keys, &o.header, &jsav)?;
+        let back = edit::open(&s.cipher, Some(&keys), &sealed)?;
+        if back.jsav != jsav || back.tag_ok != Some(true) {
+            return Err("Internal error: the rewritten save did not read back; nothing was written.".into());
+        }
+        let backup = crate::saves::backup(&data_dir, &backups, &location)?;
+        let revision = edit::commit(&s.dir, &sealed)?;
+        Ok(SaveEditResult { revision, backup, changes })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Puts a FurrVI backup back into a build (its current saves are backed up first).
 #[tauri::command]
 pub fn saves_restore(state: State<AppState>, backup: String, target: String) -> Result<crate::saves::ImportResult, String> {

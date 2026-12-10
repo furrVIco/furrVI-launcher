@@ -1,0 +1,356 @@
+// The Mods page's Marketplace section: every Marketplace item this account owns (bought, gifted and claimed, or all
+// of them for the FurrVI account), with Install when it isn't installed, an on/off switch when it is, and a mod's
+// settings (its keys, its modes, the AI NPCs helper's keys) right there. Settings are saved at once and written into
+// the mod's files the next time Play is pressed (src-tauri/src/market_mods.rs).
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CarFront, ChevronDown, FolderOpen, PartyPopper, Puzzle, Shirt, Store, type LucideIcon } from "lucide-react";
+import { Badge, Panel, PanelTitle } from "@/components/ui/primitives";
+import { Select, Switch } from "@/components/ui/controls";
+import { Cover, InstallButton } from "@/components/marketplace/parts";
+import { StatusPill } from "@/components/mods/ModCard";
+import { CATEGORIES, type MarketItem } from "@/lib/marketplace";
+import type { CardInfo } from "@/lib/mods";
+import { cn } from "@/lib/cn";
+import { tr } from "@/lib/i18n";
+import { REAL_INSTALLS, unlocked, useMarket, type InstalledMod, type ModSetting } from "@/stores/marketplace";
+import { useApp } from "@/stores/app";
+
+const input =
+  "h-9 w-full min-w-[220px] rounded-xl bg-white/[0.06] px-3 text-sm text-white outline-none ring-1 ring-inset ring-white/[0.12] placeholder:text-muted focus:ring-white/40";
+const BUILD_NAMES: Record<string, string> = { max: "MAX", astra: "ASTRA", potato: "POTATO", high: "HIGH", mid: "MID" };
+
+/** The key a setting's value names, as people read it (for spotting two mods on one key). */
+function keyName(s: ModSetting, value: string): string | null {
+  if (s.kind !== "key") return null;
+  const c = s.choices.find((x) => x.value === value);
+  const name = (c?.label ?? value).trim();
+  return name && name.toLowerCase() !== "auto" ? name.toLowerCase() : null;
+}
+
+function TextSetting({ value, secret, onSave, label }: { value: string; secret: boolean; onSave: (v: string) => void; label: string }) {
+  const [draft, setDraft] = useState(value);
+  const [shown, setShown] = useState(false);
+  useEffect(() => setDraft(value), [value]);
+  const save = () => draft !== value && onSave(draft.trim());
+  return (
+    <div className="flex items-center gap-2">
+      <input
+        aria-label={label}
+        className={input}
+        type={secret && !shown ? "password" : "text"}
+        value={draft}
+        spellCheck={false}
+        autoComplete="off"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => e.key === "Enter" && (e.currentTarget as HTMLInputElement).blur()}
+      />
+      {secret && (
+        <button type="button" className="shrink-0 cursor-pointer text-[12px] text-white/60 hover:text-white" onClick={() => setShown((v) => !v)}>
+          {shown ? tr("Hide") : tr("Show")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function SettingControl({ mod, s, onSet }: { mod: InstalledMod; s: ModSetting; onSet: (v: string) => void }) {
+  const value = mod.values[s.id] ?? s.default;
+  if (s.kind === "toggle") return <Switch label={tr(s.label)} checked={value === "on"} onChange={(v) => onSet(v ? "on" : "off")} />;
+  if ((s.kind === "key" || s.kind === "choice") && s.choices.length)
+    return <Select label={tr(s.label)} className="!w-44" value={value} onChange={onSet} options={s.choices.map((c) => ({ value: c.value, label: tr(c.label) }))} />;
+  return <TextSetting label={tr(s.label)} value={value} secret={s.kind === "secret"} onSave={onSet} />;
+}
+
+function ModSettings({ mod, keyOwners, menuKey }: { mod: InstalledMod; keyOwners: Map<string, string[]>; menuKey: string }) {
+  const setModValue = useMarket((s) => s.setModValue);
+  const toast = useApp((s) => s.toast);
+  const set = (id: string, v: string) =>
+    void setModValue(mod.id, id, v).catch((e) => toast({ kind: "error", title: tr("Setting not saved"), body: e instanceof Error ? e.message : String(e) }));
+  return (
+    <div className="mt-3 border-t border-white/[0.07] pt-3">
+      {mod.settings.map((s) => {
+        const k = keyName(s, mod.values[s.id] ?? s.default);
+        const others = k ? (keyOwners.get(k) ?? []).filter((x) => x !== `${mod.id}/${s.id}`) : [];
+        const onMenu = k && k === menuKey.toLowerCase();
+        return (
+          <div key={s.id} className="flex items-center justify-between gap-4 py-2">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-[clamp(13px,1.4vh,15px)] font-medium text-strong">
+                {tr(s.label)}
+                {s.scope && <Badge tone="muted" title="Shared by every mod that runs on it">{tr("shared")}</Badge>}
+                {(others.length > 0 || onMenu) && (
+                  <Badge tone="warn">{onMenu ? tr("Same key as the FurrVI menu") : tr("Same key as another mod")}</Badge>
+                )}
+              </div>
+              {s.hint && <div className="mt-0.5 max-w-[70ch] text-[clamp(11.5px,1.2vh,13px)] leading-relaxed text-muted">{tr(s.hint)}</div>}
+            </div>
+            <div className="shrink-0">
+              <SettingControl mod={mod} s={s} onSet={(v) => set(s.id, v)} />
+            </div>
+          </div>
+        );
+      })}
+      <div className="mt-2 flex items-center gap-2 text-[clamp(11px,1.15vh,12.5px)] text-muted">
+        <FolderOpen className="size-3.5" />
+        <span className="selectable font-mono">{mod.folder}</span>
+      </div>
+      <p className="mt-1 text-[clamp(11px,1.15vh,12.5px)] text-muted">{tr("Changes are written into the mod's files the next time you press Play.")}</p>
+    </div>
+  );
+}
+
+const KIND_ICON: Record<string, LucideIcon> = { vehicles: CarFront, clothing: Shirt, emotes: PartyPopper, mods: Puzzle };
+
+/** every key an enabled mod uses, to flag two on one key */
+function useKeyOwners() {
+  const mods = useMarket((s) => s.mods);
+  return useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const mod of mods) {
+      if (!mod.enabled) continue;
+      for (const s of mod.settings) {
+        const k = keyName(s, mod.values[s.id] ?? s.default);
+        if (k) m.set(k, [...(m.get(k) ?? []), `${mod.id}/${s.id}`]);
+      }
+    }
+    return m;
+  }, [mods]);
+}
+
+/** Loads the catalog, what this account owns and what is installed, and checks owned items for being in the game
+ * already (once per pack). */
+export function useMarketLoad() {
+  const loadCatalog = useMarket((s) => s.loadCatalog);
+  const loadAccess = useMarket((s) => s.loadAccess);
+  const loadInstalled = useMarket((s) => s.loadInstalled);
+  const loadMods = useMarket((s) => s.loadMods);
+  const detectOwned = useMarket((s) => s.detectOwned);
+  const ready = useMarket((s) => s.access !== null && s.items.length > 0);
+  useEffect(() => {
+    void loadCatalog();
+    void loadAccess();
+    void loadInstalled();
+    void loadMods();
+  }, [loadCatalog, loadAccess, loadInstalled, loadMods]);
+  useEffect(() => {
+    if (ready) void loadInstalled().then(detectOwned);
+  }, [ready, loadInstalled, detectOwned]);
+}
+
+/** The installed Marketplace items, as cards for the Mods row (after the built-in ones). */
+export function useMarketCards(): { item: MarketItem; card: CardInfo }[] {
+  const items = useMarket((s) => s.items);
+  const downloads = useMarket((s) => s.downloads);
+  return useMemo(
+    () =>
+      items
+        .filter((i) => downloads[i.id]?.state === "installed")
+        .sort((a, b) => Number(b.category === "mods") - Number(a.category === "mods") || a.name.localeCompare(b.name))
+        .map((item) => ({
+          item,
+          card: {
+            id: `market-${item.id}`,
+            name: item.name,
+            kind: CATEGORIES.find((c) => c.id === item.category)?.label ?? item.category,
+            description: item.tagline,
+            icon: KIND_ICON[item.category] ?? Store,
+            tones: ["#1a1620", "#09080c", "255 255 255"] as [string, string, string],
+            art: <Cover item={item} still wide />,
+          },
+        })),
+    [items, downloads],
+  );
+}
+
+/** The card's status pill: on, off, or turning on/off. */
+export function MarketPill({ id }: { id: string }) {
+  const off = useMarket((s) => !!s.off[id]);
+  return <StatusPill tone={off ? "warn" : "ok"}>{off ? tr("Installed · off") : tr("Installed · on")}</StatusPill>;
+}
+
+/** The on/off switch at the right of the panel's head. */
+export function MarketSwitch({ item }: { item: MarketItem }) {
+  const off = useMarket((s) => !!s.off[item.id]);
+  const setEnabled = useMarket((s) => s.setEnabled);
+  const running = useApp((s) => s.runtime?.running ?? false);
+  const adopted = useMarket((s) => !!s.adopted[item.id]);
+  // a game-file item changes the game's files: only with the game closed (an item already in the game's files only
+  // changes the menu's list)
+  const locked = running && item.category !== "mods" && !adopted;
+  return <Switch label={tr("{0} on", item.name)} checked={!off} disabled={locked} onChange={(v) => void setEnabled(item.id, v)} />;
+}
+
+/** The panel under the row for an installed Marketplace item: what it is, where it works, and its settings. */
+export function MarketDetail({ item }: { item: MarketItem }) {
+  const d = useMarket((s) => s.downloads[item.id]);
+  const off = useMarket((s) => !!s.off[item.id]);
+  const adopted = useMarket((s) => !!s.adopted[item.id]);
+  const error = useMarket((s) => s.errors[item.id]);
+  const mods = useMarket((s) => s.mods);
+  const items = useMarket((s) => s.items);
+  const running = useApp((s) => s.runtime?.running ?? false);
+  const menuKey = useApp((s) => s.trainer?.menuKey ?? "F4");
+  const keyOwners = useKeyOwners();
+  const mod = mods.find((m) => m.id === item.id);
+  const isMod = item.category === "mods";
+  const missing = (mod?.requires ?? []).filter((r) => !mods.some((m) => m.id === r && m.enabled));
+  const builds = (mod?.builds ?? item.builds).map((b) => BUILD_NAMES[b.toLowerCase()] ?? b);
+  const facts: [string, string][] = [
+    [tr("Version"), d?.state === "installed" ? d.version : item.version],
+    [tr("Works on"), builds.join(", ") || "—"],
+    [tr("Kind"), tr(CATEGORIES.find((c) => c.id === item.category)?.label ?? item.category)],
+  ];
+  return (
+    <>
+      <p className="mt-[clamp(14px,1.7vh,20px)] max-w-[80ch] text-[clamp(14px,1.45vh,16px)] leading-relaxed text-soft">{item.description || item.tagline}</p>
+      <div className="mt-4 flex flex-wrap gap-x-8 gap-y-2">
+        {facts.map(([k, v]) => (
+          <div key={k}>
+            <div className="label-micro text-[11px] text-white/45">{k}</div>
+            <div className="mt-0.5 text-[14px] font-medium text-strong">{v}</div>
+          </div>
+        ))}
+      </div>
+      {missing.length > 0 && (
+        <div className="mt-3">
+          <Badge tone="warn">{tr("Needs {0} on", missing.map((r) => items.find((i) => i.id === r)?.name ?? r).join(", "))}</Badge>
+        </div>
+      )}
+      <p className="mt-3 max-w-[80ch] text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">
+        {adopted
+          ? tr("Already in your game's files, so FurrVI didn't change them. Off takes it off the FurrVI menu; its files stay as they are.")
+          : isMod
+            ? off
+              ? tr("Off: left out when you press Play.")
+              : tr("Loads with the game when you press Play.")
+            : off
+              ? tr("Off: taken out of the game. Turning it on installs it again.")
+              : running
+                ? tr("Close the game to turn it off or on.")
+                : tr("In the game. Off puts the game's own files back.")}
+      </p>
+      {error && (
+        <div className="mt-2 flex items-start gap-2 text-[12.5px] text-bad">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          <span className="selectable">{error}</span>
+        </div>
+      )}
+      {mod && mod.settings.length > 0 && <ModSettings mod={mod} keyOwners={keyOwners} menuKey={menuKey} />}
+    </>
+  );
+}
+
+function Row({ item, mod, keyOwners, menuKey }: { item: MarketItem; mod?: InstalledMod; keyOwners: Map<string, string[]>; menuKey: string }) {
+  const d = useMarket((s) => s.downloads[item.id]);
+  const off = useMarket((s) => !!s.off[item.id]);
+  const error = useMarket((s) => s.errors[item.id]);
+  const setEnabled = useMarket((s) => s.setEnabled);
+  const allMods = useMarket((s) => s.mods);
+  const items = useMarket((s) => s.items);
+  const running = useApp((s) => s.runtime?.running ?? false);
+  const [open, setOpen] = useState(false);
+  const installed = d?.state === "installed";
+  const isMod = item.category === "mods";
+  const missing = (mod?.requires ?? []).filter((r) => !allMods.some((m) => m.id === r && m.enabled));
+  const builds = (mod?.builds ?? item.builds).map((b) => BUILD_NAMES[b.toLowerCase()] ?? b);
+  // a game-file item changes the game's files: only with the game closed
+  const lockedByGame = running && !isMod;
+  return (
+    <div className="rounded-2xl bg-white/[0.03] p-3 ring-1 ring-inset ring-white/[0.07]">
+      <div className="flex items-center gap-3">
+        <div className="h-12 w-20 shrink-0 overflow-hidden rounded-xl">
+          <Cover item={item} still wide />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-[clamp(14px,1.5vh,16px)] font-semibold text-white">{item.name}</span>
+            <Badge tone="muted">{tr(CATEGORIES.find((c) => c.id === item.category)?.label ?? item.category)}</Badge>
+            {installed && <Badge tone={off ? "muted" : "ok"}>{off ? tr("Off") : tr("On")}</Badge>}
+            {installed && missing.length > 0 && (
+              <Badge tone="warn">{tr("Needs {0} on", missing.map((r) => items.find((i) => i.id === r)?.name ?? r).join(", "))}</Badge>
+            )}
+          </div>
+          <div className="mt-0.5 truncate text-[clamp(11.5px,1.2vh,13px)] text-muted">
+            {installed ? tr("Version {0}", d.version) : item.tagline}
+            {builds.length > 0 && ` · ${tr("Works on {0}", builds.join(", "))}`}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          {installed ? (
+            <Switch
+              label={tr("{0} on", item.name)}
+              checked={!off}
+              disabled={lockedByGame}
+              onChange={(v) => void setEnabled(item.id, v)}
+            />
+          ) : (
+            <InstallButton item={item} size="sm" />
+          )}
+          {installed && mod && mod.settings.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={tr("Settings")}
+              onClick={() => setOpen((v) => !v)}
+              className="flex size-8 cursor-pointer items-center justify-center rounded-full text-white/70 hover:bg-white/[0.08] hover:text-white"
+            >
+              <ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
+            </button>
+          )}
+        </div>
+      </div>
+      {lockedByGame && installed && <div className="mt-2 text-[12px] text-muted">{tr("Close the game to turn it off or on.")}</div>}
+      {!lockedByGame && installed && !isMod && off && (
+        <div className="mt-2 text-[12px] text-muted">{tr("Off: taken out of the game. Turning it on installs it again.")}</div>
+      )}
+      {error && (
+        <div className="mt-2 flex items-start gap-2 text-[12.5px] text-bad">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          <span className="selectable">{error}</span>
+        </div>
+      )}
+      {open && mod && <ModSettings mod={mod} keyOwners={keyOwners} menuKey={menuKey} />}
+    </div>
+  );
+}
+
+/** The Marketplace items this account owns that aren't installed yet, with Install (installed ones are cards in the
+ * row above). Nothing shows when every owned item is installed. */
+export function MarketMods() {
+  const items = useMarket((s) => s.items);
+  const access = useMarket((s) => s.access);
+  const downloads = useMarket((s) => s.downloads);
+  const mods = useMarket((s) => s.mods);
+  const menuKey = useApp((s) => s.trainer?.menuKey ?? "F4");
+  const keyOwners = useKeyOwners();
+
+  // owned (gifted and claimed, or the FurrVI account), not installed (an install in progress stays here till it's done)
+  const shown = useMemo(
+    () =>
+      items
+        .filter((i) => unlocked(access, i.id) && downloads[i.id]?.state !== "installed")
+        .sort((a, b) => Number(b.category === "mods") - Number(a.category === "mods") || a.name.localeCompare(b.name)),
+    [items, access, downloads],
+  );
+  const anyInstalled = items.some((i) => downloads[i.id]?.state === "installed");
+  if (access !== null && shown.length === 0 && anyInstalled) return null;
+
+  return (
+    <Panel role="region" aria-label={tr("Marketplace items")}>
+      <PanelTitle icon={<Store />} title={tr("From the Marketplace")} hint={tr("What you own and haven't installed. Installed items join the row above.")} />
+      {!REAL_INSTALLS && <p className="mb-3 text-[12.5px] text-muted">{tr("Installs work in the launcher.")}</p>}
+      {shown.length === 0 ? (
+        <p className="text-[clamp(13px,1.4vh,15px)] text-muted">
+          {access === null ? tr("Checking what you own…") : tr("Nothing yet. Items you get on the Marketplace (or as a gift) show here.")}
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          {shown.map((item) => (
+            <Row key={item.id} item={item} mod={mods.find((m) => m.id === item.id)} keyOwners={keyOwners} menuKey={menuKey} />
+          ))}
+        </div>
+      )}
+    </Panel>
+  );
+}

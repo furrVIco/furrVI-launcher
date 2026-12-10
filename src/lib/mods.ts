@@ -5,11 +5,27 @@
 //
 // What the trainer already does (its menu, the object spooner, the spawn and invincibility keys in the package's
 // viper.toml) is not listed again as a separate mod, so there is no vehicle spawner here.
+import type { ReactNode } from "react";
 import { Camera, CloudSun, Gamepad2, MessagesSquare, TrafficCone, type LucideIcon } from "lucide-react";
 
 export type ModId = "trainer" | "chaos" | "chat" | "photo" | "weather" | "traffic";
 
-export interface ModInfo {
+/** What a card in the Mods row shows: a mod of this catalog, or an installed Marketplace item. */
+export interface CardInfo {
+  id: string;
+  /** shown in capitals on the card */
+  name: string;
+  /** a short kind, after the name, like the tier cards' "Performance" */
+  kind: string;
+  description: string;
+  icon: LucideIcon;
+  /** the art's two tones (dark to darker) and a soft light, used while no picture is at /assets/mods/<id>.webp */
+  tones: [string, string, string];
+  /** the card's own art in place of /assets/mods/<id>.webp (a Marketplace item's cover) */
+  art?: ReactNode;
+}
+
+export interface ModInfo extends CardInfo {
   id: ModId;
   /** shown in capitals on the card */
   name: string;
@@ -79,7 +95,7 @@ export const MODS: ModInfo[] = [
 ];
 
 /** the picture for a mod's card; the card falls back to its gradient and icon when there is none */
-export const modArt = (id: ModId) => `/assets/mods/${id}.webp`;
+export const modArt = (id: string) => `/assets/mods/${id}.webp`;
 
 export const STORAGE_KEY = "furrvi-mods";
 

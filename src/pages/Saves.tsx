@@ -6,6 +6,8 @@ import { useApp } from "@/stores/app";
 import { Callout, Spinner } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
+import { Segmented } from "@/components/ui/controls";
+import { SaveEditor } from "@/components/saves/SaveEditor";
 import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
@@ -67,7 +69,7 @@ function InspectBody({ data }: { data: SaveInspection }) {
         </div>
       </div>
       <p className="text-2xs text-muted">{tr("Slot {0}, revision {1}. Header checksum", tr(data.slot), tr(data.revision))}{" "}{data.checksumOk ? "valid" : tr("does not match")}{tr(". Checking is one account shared by both characters; which character is Lucia and which is Jason is not confirmed yet.")}</p>
-      <Callout>{tr("Read only. Editing money and stats is not available yet: it waits on an in-game test of the save's integrity check (MAC), so FurrVI never writes a save the game might reject.")}</Callout>
+      <Callout tone="info">{tr("Read only. To change money, the world or inventory, use the Editor tab.")}</Callout>
     </div>
   );
 }
@@ -187,6 +189,7 @@ export function SavesSection() {
   dragRef.current = drag;
   const [fileOver, setFileOver] = useState(false);
   const [showBackups, setShowBackups] = useState(false);
+  const [view, setView] = useState<"manage" | "editor">("manage");
   const zoneAt = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest("[data-drop]") as HTMLElement | null)?.dataset.drop ?? null;
 
   useEffect(() => {
@@ -249,6 +252,21 @@ export function SavesSection() {
   const title = pending?.kind === "slot" ? tr("Copy save") : pending?.kind === "backup" ? tr("Restore backup") : tr("Import saves");
   return (
     <div className={cn("@container", drag?.live && "cursor-grabbing select-none")}>
+      <div className="mb-[clamp(14px,1.6vh,20px)]">
+        <Segmented
+          label="Saves view"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "manage", label: "Manage" },
+            { value: "editor", label: "Editor" },
+          ]}
+        />
+      </div>
+      {view === "editor" ? (
+        locs ? <SaveEditor locations={locs} /> : <Spinner label={tr("Reading saves…")} />
+      ) : (
+      <>
       {running && <Callout className="mb-4">{tr("Close the game to change saves: it writes its save files while it runs.")}</Callout>}
 
       <div className="mb-[clamp(14px,1.6vh,20px)] flex flex-wrap items-center justify-between gap-3">
@@ -375,6 +393,9 @@ export function SavesSection() {
           </div>
         )}
       </div>
+
+      </>
+      )}
 
       {/* the save under the pointer while it is dragged */}
       {drag?.live && (

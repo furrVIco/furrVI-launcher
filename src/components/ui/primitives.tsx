@@ -13,14 +13,10 @@ export function Panel({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
 export function PanelTitle({ icon, title, hint, right }: { icon?: ReactNode; title: string; hint?: string; right?: ReactNode }) {
   return (
     <div className="mb-[clamp(12px,1.6vh,18px)] flex items-center justify-between gap-4">
-      <div className="flex items-center gap-3">
-        {icon && (
-          <div className="flex h-[clamp(32px,3.7vh,40px)] w-[clamp(32px,3.7vh,40px)] shrink-0 items-center justify-center rounded-full bg-white/[0.06] text-white ring-1 ring-white/10">{tr(icon)}</div>
-        )}
-        <div>
-          <h3 className="text-[clamp(15px,1.7vh,18px)] font-semibold tracking-[-0.015em] text-strong">{tr(title)}</h3>
-          {hint && <p className="mt-0.5 text-[clamp(12px,1.25vh,13.5px)] text-muted">{tr(hint)}</p>}
-        </div>
+      {/* the title alone; its explanation is the tooltip, as on the settings rows */}
+      <div className="flex items-center gap-2.5" title={hint ? tr(hint) : undefined}>
+        {icon && <span className="flex shrink-0 text-muted [&_svg]:size-[18px]">{tr(icon)}</span>}
+        <h3 className="text-[17px] font-semibold tracking-[-0.015em] text-strong">{tr(title)}</h3>
       </div>
       {tr(right)}
     </div>

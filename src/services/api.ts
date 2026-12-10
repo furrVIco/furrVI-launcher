@@ -24,6 +24,11 @@ import type { LauncherUpdate,
   SaveLocation,
   SaveImportResult,
   SaveInspection,
+  SaveEditorState,
+  SaveEditRequest,
+  SaveEditResult,
+  SaveStatPage,
+  SavePlace,
   CustomStatus,
   CustomTools,
   ShaderJob,
@@ -87,6 +92,11 @@ export const api = {
   savesCopySlot: (source: string, slot: string, target: string) => call<SaveImportResult>("saves_copy_slot", { source, slot, target }),
   savesRemoveSlot: (target: string, slot: string) => call<string>("saves_remove_slot", { target, slot }),
   savesInspect: (location: string, slot: string) => call<SaveInspection>("saves_inspect", { location, slot }),
+  saveEditorOpen: (location: string, slot: string) => call<SaveEditorState>("saves_editor_open", { location, slot }),
+  saveEditorSection: (location: string, slot: string, section: string) => call<string>("saves_editor_section", { location, slot, section }),
+  saveEditorStats: (location: string, slot: string, query: string, owner: number | null) => call<SaveStatPage>("saves_editor_stats", { location, slot, query, owner }),
+  saveEditorPlaces: (location: string) => call<SavePlace[]>("saves_editor_places", { location }),
+  saveEditorApply: (location: string, slot: string, edits: SaveEditRequest) => call<SaveEditResult>("saves_editor_apply", { location, slot, edits }),
   savesRestore: (backup: string, target: string) => call<SaveImportResult>("saves_restore", { backup, target }),
   customList: () => call<CustomStatus[]>("custom_list"),
   tierBuilds: () => call<TierBuildStatus[]>("tier_builds"),
@@ -141,6 +151,8 @@ export const api = {
   mpTailscaleOpen: () => call<void>("mp_tailscale_open"),
   mpSetServer: (addr: string) => call<string>("mp_set_server", { addr }),
   mpPing: (addr: string) => call<string>("mp_ping", { addr }),
+  /** Whether this PC's Tailscale sees that machine (a 100.x address) as online. */
+  mpReach: (addr: string) => call<boolean>("mp_reach", { addr }),
   mpBrowse: () => call<ServerEntry[]>("mp_browse"),
   mpQuery: (addr: string) => call<ServerEntry | null>("mp_query", { addr }),
   mpProfileGet: () => call<MpProfile>("mp_profile_get"),
@@ -152,12 +164,20 @@ export const api = {
   mpStop: () => call<void>("mp_stop"),
   mpOpenLogs: () => call<void>("mp_open_logs"),
   mpAutoconnect: (on: boolean) => call<void>("mp_autoconnect", { on }),
+  /** Puts the multiplayer plugin the launcher carries into the game (or takes it out): "dev" | "installed" | "removed". */
+  mpInstall: (on: boolean) => call<string>("mp_install", { on }),
 };
 
 /** Multiplayer (dev only): the local relay server, its bots, and what the game reports. */
 export type MpStatus = {
   available: boolean;
-  /** FurrVI-mp is on this PC: hosting and bots */
+  /** FurrVI-mp is on this PC: the test tools (bots, recordings) */
+  dev: boolean;
+  /** this launcher carries multiplayer: it puts it into the game when a squad plays */
+  bundled: boolean;
+  /** the game has the multiplayer plugin now */
+  installed: boolean;
+  /** a server can be started here (FurrVI-mp's, or the one the launcher carries) */
   canHost: boolean;
   /** what the game connects to next ("ip:port"); null = 127.0.0.1:7777 */
   gameServer: string | null;

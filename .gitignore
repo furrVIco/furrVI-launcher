@@ -21,5 +21,14 @@ splash_headless.jpg
 !.env.example
 
 
-# the private multiplayer map: never in the public repo or setups
-public/assets/mp/
+# multiplayer assets: the map and the squad portraits (Lucia, Jason) ship: the user's own AI-made art (2026-12-10).
+# The rest of the folder (the place list, the small map) stays out of the repo and the setups.
+public/assets/mp/*
+!public/assets/mp/leonida-map.webp
+!public/assets/mp/characters/
+
+# local backups of edited files and extra build/test target folders
+*.bak-*
+*.bak
+src-tauri/target-*/
+src-tauri/src-tauri/

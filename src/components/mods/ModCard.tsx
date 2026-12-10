@@ -4,7 +4,7 @@
 // clicks and keys; the card is an option of its listbox.
 import { useState, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref } from "react";
 import { Check } from "lucide-react";
-import { modArt, type ModInfo } from "@/lib/mods";
+import { modArt, type CardInfo } from "@/lib/mods";
 import { cn } from "@/lib/cn";
 
 import { tr } from "@/lib/i18n";
@@ -55,19 +55,20 @@ export function StatusPill({ tone, children }: { tone: PillTone; children: React
 }
 
 /** the mod's gradient: two dark tones and a soft light from the top right */
-const gradient = ({ tones: [from, to, light] }: ModInfo) =>
+const gradient = ({ tones: [from, to, light] }: CardInfo) =>
   `radial-gradient(90% 85% at 88% 8%, rgb(${light} / 0.32), transparent 62%), linear-gradient(150deg, ${from} 0%, ${to} 78%)`;
 
 type ArtState = "loading" | "ok" | "failed";
 
 /** The card's picture: /assets/mods/<id>.webp once it loads, over the mod's gradient (kept if it fails). */
-function ModArt({ mod, img, setImg }: { mod: ModInfo; img: ArtState; setImg: (s: ArtState) => void }) {
+function ModArt({ mod, img, setImg }: { mod: CardInfo; img: ArtState; setImg: (s: ArtState) => void }) {
   const zoom = "transition-transform duration-500 group-hover:scale-[1.04]";
 
   return (
     <>
       <span className={cn("mod-tone absolute inset-0", zoom)} style={{ background: gradient(mod) }} />
-      {img !== "failed" && (
+      {mod.art && <span className={cn("absolute inset-0", zoom)}>{mod.art}</span>}
+      {!mod.art && img !== "failed" && (
         <img
           src={modArt(mod.id)}
           alt=""
@@ -82,7 +83,7 @@ function ModArt({ mod, img, setImg }: { mod: ModInfo; img: ArtState; setImg: (s:
 }
 
 /** a small square of the mod's art and icon, for the panel under the row */
-export function ModThumb({ mod }: { mod: ModInfo }) {
+export function ModThumb({ mod }: { mod: CardInfo }) {
   const Icon = mod.icon;
   return (
     <span
@@ -90,7 +91,7 @@ export function ModThumb({ mod }: { mod: ModInfo }) {
       className="relative flex size-[var(--mc-thumb)] shrink-0 items-center justify-center overflow-hidden rounded-[30%] text-white ring-1 ring-inset ring-white/15"
     >
       <span className="mod-tone absolute inset-0" style={{ background: gradient(mod) }} />
-      <Icon className="relative size-[46%]" strokeWidth={1.75} />
+      {mod.art ? <span className="absolute inset-0">{mod.art}</span> : <Icon className="relative size-[46%]" strokeWidth={1.75} />}
     </span>
   );
 }
@@ -105,7 +106,7 @@ export function ModCard({
   className,
   ...rest
 }: {
-  mod: ModInfo;
+  mod: CardInfo;
   selected: boolean;
   /** the card the panel under the row describes */
   current: boolean;
@@ -115,7 +116,7 @@ export function ModCard({
   ref?: Ref<HTMLDivElement>;
 } & Omit<HTMLAttributes<HTMLDivElement>, "role">) {
   const id = `mod-${mod.id}`;
-  const [img, setImg] = useState<ArtState>("loading");
+  const [img, setImg] = useState<ArtState>(mod.art ? "ok" : "loading");
   const Icon = mod.icon;
 
   return (

@@ -32,7 +32,10 @@ const PAGES: Item[] = [
   { id: "runs", label: "Run", icon: Activity },
 ];
 const SETTINGS: Item = { id: "settings", label: "Settings", icon: Settings };
-/** dev only: shown where FurrVI-mp (the multiplayer project) is on this PC */
+/**
+ * Multiplayer: for everyone whose launcher carries it (the plugin and the server come bundled), and where this PC
+ * has FurrVI-mp or the game already has the multiplayer plugin.
+ */
 const MULTIPLAYER: Item = { id: "multiplayer", label: "Multiplayer", icon: Users };
 
 const WIDTH = { collapsed: 92, expanded: 240 };
@@ -49,12 +52,15 @@ function readExpanded() {
 export function Sidebar() {
   const version = useApp((s) => s.boot?.appVersion);
   const [expanded, setExpanded] = useState(readExpanded);
-  const [mp, setMp] = useState(false);
+  const [mpHere, setMpHere] = useState(false);
+  const [mpBundled, setMpBundled] = useState(false);
   useEffect(() => {
-    // shown only where this PC has FurrVI-mp or the game has the multiplayer plugin (decided at runtime, so an
-    // update from GitHub keeps it where it was and players without either never see it)
-    api.mpStatus().then((s) => setMp(s.available)).catch(() => setMp(false));
+    api
+      .mpStatus()
+      .then((s) => (setMpHere(s.available), setMpBundled(!!s.bundled)))
+      .catch(() => setMpHere(false));
   }, []);
+  const mp = mpHere || mpBundled;
   const pages = mp ? [...PAGES, MULTIPLAYER] : PAGES;
   const toggle = () => {
     const next = !expanded;

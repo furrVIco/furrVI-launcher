@@ -112,7 +112,7 @@ export function LosslessOptions() {
       <Row label={tr("Frame generation")}>
         <Select
           label={tr("Frame generation")}
-          className="min-w-[150px]"
+          className="!w-44"
           value={p.frameGeneration}
           onChange={(v) => set("frameGeneration", v)}
           options={[
@@ -126,7 +126,7 @@ export function LosslessOptions() {
       {lsfg3 && (
         <>
           <Row label={tr("Mode")} hint={tr("Fixed multiplies frames; Adaptive aims at a target frame rate.")}>
-            <Select label={tr("LSFG mode")} className="min-w-[150px]" value={p.lsfgMode} onChange={(v) => set("lsfgMode", v)} options={[{ value: "FIXED", label: tr("Fixed") }, { value: "ADAPTIVE", label: tr("Adaptive") }]} />
+            <Select label={tr("LSFG mode")} className="!w-44" value={p.lsfgMode} onChange={(v) => set("lsfgMode", v)} options={[{ value: "FIXED", label: tr("Fixed") }, { value: "ADAPTIVE", label: tr("Adaptive") }]} />
           </Row>
           {p.lsfgMode === "FIXED" ? (
             <Row label={tr("Multiplier")}>
@@ -154,7 +154,7 @@ export function LosslessOptions() {
       <Row label={tr("Scaling")} hint={tr("Off keeps the game's resolution and only generates frames.")}>
         <Select
           label={tr("Scaling type")}
-          className="min-w-[150px]"
+          className="!w-44"
           value={p.scalingType}
           onChange={(v) => set("scalingType", v)}
           options={["Off", "LS1", "FSR", "NIS", "SGSR", "BicubicCAS", "Anime4K", "XBR", "SharpBilinear", "Integer", "Nearest"].map((v) => ({ value: v, label: v }))}

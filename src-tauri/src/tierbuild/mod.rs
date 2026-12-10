@@ -573,6 +573,69 @@ pub fn mark_multiplayer(game_dir: &Path) {
     }
 }
 
+/// What the launcher carries for multiplayer (`furrvi\mp`: the game plugin, the relay server, ScriptHookVI's native
+/// names for the game build), when it does.
+pub fn bundled_mp() -> Option<PathBuf> {
+    bundled().map(|r| r.join("mp")).filter(|d| d.join("furrvi_mp.asi").is_file())
+}
+
+/// Says the launcher put multiplayer into this game (so it keeps it up to date there). A game whose plugin came
+/// another way (the multiplayer project's own build on its PC) has no such file and is left alone.
+pub const MP_INSTALLED: &str = r"mods\viper-trainer\mp_installed.txt";
+const MP_NATIVES: &str = "1794606036.json";
+
+fn same_bytes(a: &Path, b: &Path) -> bool {
+    matches!((std::fs::read(a), std::fs::read(b)), (Ok(x), Ok(y)) if x == y)
+}
+
+/// Puts the multiplayer plugin the launcher carries into the game (and the native-name table it needs, where the
+/// game has none or a shorter one), marks it as the launcher's, and lets the menu show its Multiplayer section.
+/// A plugin that is already the same is not written again, so this works while the game runs with it.
+pub fn install_multiplayer(game_dir: &Path) -> Result<(), String> {
+    let res = bundled_mp().ok_or("This launcher build doesn't carry multiplayer.")?;
+    install_multiplayer_from(&res, game_dir)
+}
+
+fn install_multiplayer_from(res: &Path, game_dir: &Path) -> Result<(), String> {
+    let put = |src: &Path, dst: &Path, what: &str| -> Result<(), String> {
+        if let Some(d) = dst.parent() {
+            std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        std::fs::copy(src, dst).map(|_| ()).map_err(|e| format!("{what} could not be put into the game (close the game first): {e}"))
+    };
+    let (src, dst) = (res.join("furrvi_mp.asi"), game_dir.join(r"shvi\plugins\furrvi_mp.asi"));
+    if !same_bytes(&src, &dst) {
+        put(&src, &dst, "The multiplayer plugin")?;
+    }
+    let (src, dst) = (res.join(MP_NATIVES), game_dir.join(r"shvi\natives").join(MP_NATIVES));
+    let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    if src.is_file() && len(&dst) < len(&src) {
+        put(&src, &dst, "ScriptHookVI's native names")?;
+    }
+    let mark = game_dir.join(MP_INSTALLED);
+    if let Some(d) = mark.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    std::fs::write(&mark, b"launcher").map_err(|e| format!("{}: {e}", mark.display()))?;
+    mark_multiplayer(game_dir);
+    Ok(())
+}
+
+/// Takes the launcher's multiplayer plugin out of the game again (only one the launcher put there).
+pub fn remove_multiplayer(game_dir: &Path) -> Result<(), String> {
+    let mark = game_dir.join(MP_INSTALLED);
+    if !mark.is_file() {
+        return Ok(());
+    }
+    let plugin = game_dir.join(r"shvi\plugins\furrvi_mp.asi");
+    if plugin.is_file() {
+        std::fs::remove_file(&plugin).map_err(|e| format!("The multiplayer plugin could not be removed (close the game first): {e}"))?;
+    }
+    let _ = std::fs::remove_file(&mark);
+    mark_multiplayer(game_dir);
+    Ok(())
+}
+
 /// Copies the bundled FurrVI menu into the game folder and takes emotes an older launcher put into its anim.rpf in as
 /// the Marketplace's emote item (a launch of a downloaded build; the original MID/HIGH scripts stage it themselves).
 pub fn stage_furrvi(game_dir: &Path, trainer: bool) -> Vec<String> {
@@ -601,6 +664,12 @@ pub fn stage_furrvi(game_dir: &Path, trainer: bool) -> Vec<String> {
         if !off.is_file() {
             if let Err(e) = std::fs::write(&off, b"") {
                 notes.push(format!(r"shvi\trainer.menu.off not written (ScriptHook's own menu stays on F4): {e}"));
+            }
+        }
+        // multiplayer the launcher put into this game: kept the same as the one this launcher carries
+        if game_dir.join(MP_INSTALLED).is_file() && bundled_mp().is_some() {
+            if let Err(e) = install_multiplayer(game_dir) {
+                notes.push(e);
             }
         }
         mark_multiplayer(game_dir);
@@ -705,6 +774,37 @@ pub fn plan(t: Tier, input: &PlanInput, dir: &Path) -> LaunchPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn multiplayer_goes_into_the_game_from_the_launcher_and_out_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (res, game) = (tmp.path().join("mp"), tmp.path().join("game"));
+        std::fs::create_dir_all(&res).unwrap();
+        std::fs::create_dir_all(game.join(r"shvi\natives")).unwrap();
+        std::fs::write(res.join("furrvi_mp.asi"), b"plugin v2").unwrap();
+        std::fs::write(res.join(MP_NATIVES), b"the whole table").unwrap();
+        // an older plugin (a test kit's) and a shorter native table are replaced
+        std::fs::create_dir_all(game.join(r"shvi\plugins")).unwrap();
+        std::fs::write(game.join(r"shvi\plugins\furrvi_mp.asi"), b"plugin v1").unwrap();
+        std::fs::write(game.join(r"shvi\natives").join(MP_NATIVES), b"short").unwrap();
+        install_multiplayer_from(&res, &game).unwrap();
+        assert_eq!(std::fs::read(game.join(r"shvi\plugins\furrvi_mp.asi")).unwrap(), b"plugin v2");
+        assert_eq!(std::fs::read(game.join(r"shvi\natives").join(MP_NATIVES)).unwrap(), b"the whole table");
+        assert!(game.join(MP_INSTALLED).is_file(), "marked as the launcher's");
+        assert!(game.join(r"mods\viper-trainer\mp_available.txt").is_file(), "the menu shows Multiplayer");
+        // a longer table that is already there stays
+        std::fs::write(game.join(r"shvi\natives").join(MP_NATIVES), b"a longer table from elsewhere").unwrap();
+        install_multiplayer_from(&res, &game).unwrap();
+        assert_eq!(std::fs::read(game.join(r"shvi\natives").join(MP_NATIVES)).unwrap(), b"a longer table from elsewhere");
+        remove_multiplayer(&game).unwrap();
+        assert!(!game.join(r"shvi\plugins\furrvi_mp.asi").exists());
+        assert!(!game.join(MP_INSTALLED).exists());
+        assert!(!game.join(r"mods\viper-trainer\mp_available.txt").exists(), "and hides it again");
+        // a plugin the launcher did not put there (the multiplayer project's own) is never removed
+        std::fs::write(game.join(r"shvi\plugins\furrvi_mp.asi"), b"dev build").unwrap();
+        remove_multiplayer(&game).unwrap();
+        assert!(game.join(r"shvi\plugins\furrvi_mp.asi").is_file());
+    }
     use std::os::windows::fs::OpenOptionsExt;
 
     /// A downloaded build gets the Graphics page's choices as its script's parameters (the released 1.0.3 scripts).

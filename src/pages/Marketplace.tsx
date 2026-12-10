@@ -2,9 +2,10 @@
 // filter, sort, search and star; a card (or Details) opens the item's page.
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, LayoutGrid, RotateCw, Search, Shirt, Smile, Star, X, Car } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, CloudOff, Download, LayoutGrid, RotateCw, Search, Shirt, Smile, Star, X, Car, Puzzle } from "lucide-react";
 import { PageHeader } from "@/components/ui/primitives";
 import { Select } from "@/components/ui/controls";
+import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import { Cover, InstallButton, StarButton } from "@/components/marketplace/parts";
 import { ItemDetail } from "@/components/marketplace/Detail";
 import { GiftInbox } from "@/components/marketplace/Gifts";
@@ -16,7 +17,7 @@ import { tr } from "@/lib/i18n";
 type Filter = "all" | MarketCategory | "starred" | "installed";
 type Sort = "popular" | "newest" | "name" | "size";
 
-const ICONS: Record<MarketCategory, typeof Car> = { vehicles: Car, emotes: Smile, clothing: Shirt };
+const ICONS: Record<MarketCategory, typeof Car> = { vehicles: Car, emotes: Smile, clothing: Shirt, mods: Puzzle };
 
 export function Marketplace() {
   const [q, setQ] = useState("");
@@ -33,6 +34,12 @@ export function Marketplace() {
   const loadAccess = useMarket((s) => s.loadAccess);
   const loadInstalled = useMarket((s) => s.loadInstalled);
   useEffect(() => void loadInstalled(), [loadInstalled]);
+  // owned items already in the game's files show as installed (checked once per pack)
+  const detectOwned = useMarket((s) => s.detectOwned);
+  const ready = useMarket((s) => s.access !== null && s.items.length > 0);
+  useEffect(() => {
+    if (ready) void loadInstalled().then(detectOwned);
+  }, [ready, loadInstalled, detectOwned]);
   useEffect(() => {
     void loadAccess();
     const t = window.setInterval(() => void loadAccess(), 60_000);
@@ -83,30 +90,23 @@ export function Marketplace() {
 
         {/* the filters, sort and search on one bar */}
         <div className="flex flex-wrap items-center gap-2">
-          <div role="tablist" aria-label={tr("Filter")} className="flex flex-wrap items-center gap-1.5">
-            {chips.map((c) => {
-              const on = filter === c.id;
+          <GlassTabs<Filter>
+            aria-label={tr("Filter")}
+            value={filter}
+            onValueChange={setFilter}
+            options={chips.map((c) => {
               const n = count(c.id);
-              return (
-                <button
-                  key={c.id}
-                  role="tab"
-                  type="button"
-                  aria-selected={on}
-                  onClick={() => setFilter(c.id)}
-                  className={cn(
-                    "flex h-9 cursor-pointer items-center gap-2 rounded-full px-3.5 text-[13px] font-medium transition-colors",
-                    on ? "bg-white text-ink" : "bg-white/[0.06] text-white/75 ring-1 ring-inset ring-white/10 hover:bg-white/[0.1] hover:text-white",
-                  )}
-                  style={{ outline: "none" }}
-                >
-                  <c.icon className={cn("size-4", c.id === "starred" && on && "fill-current")} />
-                  {tr(c.label)}
-                  {n > 0 && <span className={cn("tabular-nums text-[11.5px]", on ? "text-ink/55" : "text-white/40")}>{n}</span>}
-                </button>
-              );
+              return {
+                value: c.id,
+                label: (
+                  <>
+                    {tr(c.label)}
+                    {n > 0 && <span className="ml-1.5 tabular-nums opacity-50">{n}</span>}
+                  </>
+                ),
+              };
             })}
-          </div>
+          />
           <span className="flex-1" />
           {active > 0 && (
             <span className="flex h-9 items-center gap-2 rounded-full bg-[color-mix(in_srgb,var(--accent)_18%,transparent)] px-3.5 text-[13px] font-medium text-white ring-1 ring-inset ring-[color-mix(in_srgb,var(--accent-hi)_35%,transparent)]">

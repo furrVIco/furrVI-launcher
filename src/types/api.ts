@@ -523,7 +523,138 @@ export interface SaveInspection {
   ledgerChecking: number | null;
   ledgerSavings: number | null;
 }
-export interface BuildSettingOption {
+/** One of Buck Me's limit boxes (one per tier). */
+export interface SaveBankBox {
+  label: string;
+  capacity: number;
+  limitWith: number;
+  /** active: Buck Me holds it; spare: the save has it elsewhere (moved in); missing: added. */
+  status: "active" | "spare" | "missing";
+  held: number;
+}
+export interface SaveBankState {
+  character: number;
+  value: number;
+  limit: number;
+  tier: string;
+  boxes: SaveBankBox[];
+  extraRows: number;
+}
+export interface SaveAmount {
+  character: number;
+  label: string;
+  value: number;
+  max: number;
+}
+export interface SaveWorldState {
+  hour: number;
+  minute: number;
+  health: number;
+  healthMax: number;
+  armour: number;
+  armourMax: number;
+}
+/** What the save editor read from one story save. */
+export interface SaveEditorState {
+  slot: string;
+  revision: number;
+  title: string;
+  savedAt: string | null;
+  completion: number;
+  canWrite: boolean;
+  writeBlocker: string | null;
+  bank: SaveBankState | null;
+  savings: SaveAmount | null;
+  cash: SaveAmount[];
+  world: SaveWorldState | null;
+  ammo: SaveAmount[];
+  consumables: SaveAmount[];
+  sections: { id: string; name: string; size: number }[];
+  jsavSize: number;
+  jsavMax: number;
+  position: SavePosition | null;
+  map: SaveMapState | null;
+  characters: SaveCharacter[];
+  items: SaveItem[];
+  missingItems: SaveItem[];
+  statCount: number;
+}
+export interface SavePosition {
+  character: number;
+  x: number;
+  y: number;
+  z: number;
+}
+export interface SaveMapState {
+  revealed: number;
+  total: number;
+  visited: number;
+  visitedTotal: number;
+}
+export interface SaveCharacter {
+  character: number;
+  label: string;
+  meter: number;
+  skills: number;
+  /** health, stamina, melee stamina and focus capacity */
+  growth: number[];
+  profile: number;
+}
+export interface SaveItem {
+  character: number;
+  item: string;
+  label: string;
+  kind: "ammo" | "consumable";
+  value: number;
+  max: number;
+}
+export interface SaveStatRow {
+  group: string;
+  kind: string;
+  row: number;
+  name: string;
+  label: string | null;
+  qualifier: string;
+  owner: number;
+  value: string;
+}
+export interface SaveStatPage {
+  total: number;
+  matched: number;
+  rows: SaveStatRow[];
+}
+export interface SavePlace {
+  slot: string;
+  label: string;
+  character: number;
+  x: number;
+  y: number;
+  z: number;
+}
+export interface SaveEditRequest {
+  bankTier?: number;
+  bank?: number;
+  savings?: number;
+  cash?: { character: number; value: number }[];
+  hour?: number;
+  minute?: number;
+  health?: number;
+  armourFull?: boolean;
+  ammoFull?: boolean;
+  consumablesFull?: boolean;
+  raw?: { section: string; path: string[]; value: string }[];
+  teleport?: [number, number, number];
+  revealMap?: boolean;
+  characters?: { character: number; meter?: number; skills?: number; growth?: (number | null)[]; profile?: number }[];
+  armour?: number;
+  items?: { character: number; item: string; value: number }[];
+  stats?: { group: string; row: number; old: string; value: string }[];
+}
+export interface SaveEditResult {
+  revision: number;
+  backup: string;
+  changes: string[];
+}export interface BuildSettingOption {
   value: string;
   label: string;
 }

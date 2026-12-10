@@ -1,13 +1,59 @@
-// Form controls built on Radix primitives: Switch, Slider, Select, Segmented, Tooltip.
-import * as RSwitch from "@radix-ui/react-switch";
-import * as RSlider from "@radix-ui/react-slider";
-import * as RSelect from "@radix-ui/react-select";
+// Form controls. Switch, Slider, Select and Segmented are Liquid Glass UI's (components/liquid-glass, kept as copied);
+// Checkbox and Tooltip stay on Radix.
 import * as RTooltip from "@radix-ui/react-tooltip";
-import { Check, ChevronDown, Info } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Check, Info } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { Switch as GlassSwitch } from "@/components/liquid-glass/controls/Switch";
+import { RangeSlider } from "@/components/liquid-glass/controls/RangeSlider";
+import { GlassSelect } from "@/components/liquid-glass/glass-select";
+import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 
 import { tr } from "@/lib/i18n";
+
+// The glass draws its fill from a real colour, not a CSS variable: read the theme's accent, again when the theme changes.
+const readAccent = () => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#9a3cff";
+let accent = typeof document === "undefined" ? "#9a3cff" : readAccent();
+const accentListeners = new Set<() => void>();
+if (typeof document !== "undefined") {
+  new MutationObserver(() => {
+    const next = readAccent();
+    if (next !== accent) {
+      accent = next;
+      accentListeners.forEach((l) => l());
+    }
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });
+}
+export function useAccent() {
+  return useSyncExternalStore(
+    (l) => {
+      accentListeners.add(l);
+      return () => accentListeners.delete(l);
+    },
+    () => accent,
+  );
+}
+
+/** Calls `onChange` once the value has rested for a moment (or the pointer lets go), not on every step of a drag. */
+function useSettled(onChange: (v: number) => void) {
+  const timer = useRef<number | undefined>(undefined);
+  const pending = useRef<number | null>(null);
+  const latest = useRef(onChange);
+  latest.current = onChange;
+  const flush = () => {
+    window.clearTimeout(timer.current);
+    if (pending.current !== null) latest.current(pending.current);
+    pending.current = null;
+  };
+  useEffect(() => flush, []);
+  const push = (v: number) => {
+    pending.current = v;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, 250);
+  };
+  return { push, flush };
+}
+
 export function Switch({
   checked,
   onChange,
@@ -21,19 +67,12 @@ export function Switch({
   label: string;
   accent?: "brand" | "cyan";
 }) {
+  const brand = useAccent();
+  // the row says what the switch is: its own label stays for screen readers only
   return (
-    <RSwitch.Root
-      checked={checked}
-      onCheckedChange={onChange}
-      disabled={disabled}
-      aria-label={tr(label)}
-      className={cn(
-        "relative h-6 w-11 shrink-0 cursor-pointer rounded-full bg-white/10 ring-1 ring-inset ring-white/10 transition-colors disabled:cursor-not-allowed disabled:opacity-40 data-[state=checked]:ring-transparent",
-        accent === "brand" ? "data-[state=checked]:fv-gradient" : "data-[state=checked]:bg-cyan-400",
-      )}
-    >
-      <RSwitch.Thumb className="block h-5 w-5 translate-x-0.5 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/0.35)] transition-transform duration-150 data-[state=checked]:translate-x-[22px]" />
-    </RSwitch.Root>
+    <span className="inline-flex shrink-0 [&_label]:sr-only">
+      <GlassSwitch checked={checked} onChange={onChange} disabled={disabled} label={tr(label)} color={accent === "cyan" ? "#22d3ee" : brand} size="md" />
+    </span>
   );
 }
 
@@ -49,11 +88,20 @@ export function Checkbox({ checked, onChange, disabled, label }: { checked: bool
       onClick={() => onChange(!checked)}
       className={cn(
         "grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-md ring-1 ring-inset transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed disabled:opacity-40",
-        checked ? "fv-gradient ring-transparent" : "bg-white/[0.06] ring-white/20 hover:bg-white/[0.12]",
+        checked ? "bg-brand ring-transparent" : "bg-white/[0.06] ring-white/20 hover:bg-white/[0.12]",
       )}
     >
       {checked && <Check className="h-4 w-4 text-white" strokeWidth={3} />}
     </button>
+  );
+}
+
+/** The glass slider with its own label hidden (the row names it); takes the width it is given. */
+function GlassTrack({ value, onMove, onRelease, min, max, step, label, color }: { value: number; onMove: (v: number) => void; onRelease: () => void; min: number; max: number; step: number; label: string; color: string }) {
+  return (
+    <div className="min-w-0 flex-1 [&>*]:max-w-none [&>*>:first-child]:sr-only" onPointerUp={onRelease} onPointerCancel={onRelease} onKeyUp={onRelease}>
+      <RangeSlider value={value} onChange={onMove} min={min} max={max} step={step} label={tr(label)} showValue={false} color={color} size="sm" />
+    </div>
   );
 }
 
@@ -76,28 +124,27 @@ export function Slider({
   label: string;
   format?: (v: number) => string;
 }) {
+  const brand = useAccent();
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
+  const settle = useSettled(onChange);
 
   return (
-    <div className={cn("flex w-full items-center gap-4", disabled && "opacity-40")}>
-      <RSlider.Root
-        className="relative flex h-5 w-full touch-none select-none items-center"
-        value={[draft]}
+    <div className={cn("flex w-full items-center gap-4", disabled && "pointer-events-none opacity-40")} aria-disabled={disabled || undefined}>
+      <GlassTrack
+        value={draft}
+        onMove={(v) => {
+          setDraft(v);
+          settle.push(v);
+        }}
+        onRelease={settle.flush}
         min={min}
         max={max}
         step={step}
-        disabled={disabled}
-        onValueChange={(v) => setDraft(v[0])}
-        onValueCommit={(v) => onChange(v[0])}
-        aria-label={tr(label)}
-      >
-        <RSlider.Track className="relative h-1.5 grow overflow-hidden rounded-full bg-white/10">
-          <RSlider.Range className="fv-gradient absolute h-full rounded-full" />
-        </RSlider.Track>
-        <RSlider.Thumb className="block h-4 w-4 cursor-grab rounded-full bg-white shadow-[0_1px_4px_rgb(0_0_0/0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111113]" />
-      </RSlider.Root>
-      <span className="w-12 text-right text-[clamp(14px,1.45vh,16px)] font-medium tabular-nums text-strong">{format(draft)}</span>
+        label={label}
+        color={brand}
+      />
+      <span className="w-12 text-right text-[14px] font-medium tabular-nums text-strong">{format(draft)}</span>
     </div>
   );
 }
@@ -131,10 +178,12 @@ export function SliderInput({
   unit?: string;
   format?: (v: number) => string;
 }) {
+  const brand = useAccent();
   const shown = value ?? start ?? min;
   const [draft, setDraft] = useState(shown);
   const [text, setText] = useState<string | null>(null);
   useEffect(() => setDraft(shown), [shown]);
+  const settle = useSettled(onChange);
   const commitText = () => {
     if (text === null) return;
     const n = Number(text.replace(",", "."));
@@ -143,23 +192,20 @@ export function SliderInput({
   };
 
   return (
-    <div className={cn("flex w-full items-center gap-3", disabled && "opacity-40")}>
-      <RSlider.Root
-        className="relative flex h-5 w-full touch-none select-none items-center"
-        value={[draft]}
+    <div className={cn("flex w-full items-center gap-3", disabled && "pointer-events-none opacity-40")} aria-disabled={disabled || undefined}>
+      <GlassTrack
+        value={draft}
+        onMove={(v) => {
+          setDraft(v);
+          settle.push(v);
+        }}
+        onRelease={settle.flush}
         min={min}
         max={max}
         step={step}
-        disabled={disabled}
-        onValueChange={(v) => setDraft(v[0])}
-        onValueCommit={(v) => onChange(v[0])}
-        aria-label={tr(label)}
-      >
-        <RSlider.Track className="relative h-1.5 grow overflow-hidden rounded-full bg-white/10">
-          <RSlider.Range className={cn("absolute h-full rounded-full", value === null ? "bg-white/25" : "fv-gradient")} />
-        </RSlider.Track>
-        <RSlider.Thumb className="block h-4 w-4 cursor-grab rounded-full bg-white shadow-[0_1px_4px_rgb(0_0_0/0.45)] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 focus-visible:ring-offset-2 focus-visible:ring-offset-[#111113]" />
-      </RSlider.Root>
+        label={label}
+        color={value === null ? "#6b6b73" : brand}
+      />
       <input
         type="text"
         inputMode="decimal"
@@ -179,7 +225,7 @@ export function SliderInput({
             requestAnimationFrame(() => (e.target as HTMLInputElement).blur());
           }
         }}
-        className="h-8 w-[84px] shrink-0 cursor-text rounded-lg bg-white/[0.06] px-2 text-right text-[clamp(13px,1.35vh,15px)] font-medium tabular-nums text-strong ring-1 ring-inset ring-white/[0.1] outline-none transition-colors hover:bg-white/[0.1] focus:ring-white/40"
+        className="h-8 w-[84px] shrink-0 cursor-text rounded-lg bg-white/[0.06] px-2 text-right text-[14px] font-medium tabular-nums text-strong outline-none transition-colors hover:bg-white/[0.1] focus:bg-white/[0.1]"
       />
       {unit && <span className="w-8 shrink-0 text-2xs text-muted">{tr(unit)}</span>}
     </div>
@@ -209,49 +255,27 @@ export function Select({
   label: string;
   className?: string;
 }) {
-  const current = options.find((o) => o.value === value);
+  // the row names it, so the glass select's own label is for screen readers only; `!w-*` beats its built-in width
   return (
-    <RSelect.Root value={value} onValueChange={onChange} disabled={disabled}>
-      <RSelect.Trigger
-        aria-label={tr(label)}
-        className={cn(
-          "inline-flex h-[clamp(40px,4.15vh,46px)] min-w-[clamp(190px,16vw,240px)] cursor-pointer items-center justify-between gap-2 rounded-full bg-white/[0.07] pl-[clamp(16px,1.6vh,20px)] pr-3 text-[clamp(14px,1.45vh,15.5px)] text-strong ring-1 ring-inset ring-white/[0.12] backdrop-blur-xl transition-colors hover:bg-white/[0.12] disabled:cursor-not-allowed disabled:opacity-40 data-[state=open]:bg-white/[0.12]",
-          className,
-        )}
-      >
-        <RSelect.Value>{current?.label ?? value}</RSelect.Value>
-        <RSelect.Icon>
-          <ChevronDown className="h-4 w-4 text-white/50" />
-        </RSelect.Icon>
-      </RSelect.Trigger>
-      <RSelect.Portal>
-        <RSelect.Content
-          position="popper"
-          sideOffset={6}
-          className="z-50 min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-2xl bg-[#111113]/85 p-1.5 shadow-[0_24px_60px_-20px_rgb(0_0_0/0.85)] ring-1 ring-white/10 backdrop-blur-2xl"
-        >
-          <RSelect.Viewport>
-            {options.map((o) => (
-              <RSelect.Item
-                key={o.value}
-                value={o.value}
-                disabled={o.disabled}
-                className="relative flex cursor-pointer select-none items-center justify-between gap-3 rounded-xl py-[clamp(8px,1vh,10px)] pl-8 pr-3 text-[clamp(14px,1.45vh,15.5px)] text-soft outline-none data-[disabled]:cursor-not-allowed data-[highlighted]:bg-white/10 data-[highlighted]:text-strong data-[state=checked]:text-strong data-[disabled]:opacity-40"
-              >
-                <RSelect.ItemIndicator className="absolute left-2.5">
-                  <Check className="h-3.5 w-3.5 text-white" />
-                </RSelect.ItemIndicator>
-                <div>
-                  <RSelect.ItemText>{tr(o.label)}</RSelect.ItemText>
-                  {o.hint && <div className="text-2xs text-muted">{tr(o.hint)}</div>}
-                </div>
-                {tr(o.badge)}
-              </RSelect.Item>
-            ))}
-          </RSelect.Viewport>
-        </RSelect.Content>
-      </RSelect.Portal>
-    </RSelect.Root>
+    <GlassSelect
+      label={tr(label)}
+      value={value}
+      onValueChange={(v) => v !== null && onChange(v)}
+      disabled={disabled}
+      options={options.map((o) => ({
+        value: o.value,
+        disabled: o.disabled,
+        label: o.badge ? (
+          <span className="inline-flex items-center gap-2">
+            {tr(o.label)}
+            {o.badge}
+          </span>
+        ) : (
+          tr(o.label)
+        ),
+      }))}
+      className={cn("!w-60 [&>:first-child]:sr-only", className)}
+    />
   );
 }
 
@@ -268,24 +292,16 @@ export function Segmented<T extends string>({
   disabled?: boolean;
   label: string;
 }) {
+  // an option that cannot be picked here is left out rather than shown faded
+  const shown = options.filter((o) => !o.disabled || o.value === value);
   return (
-    <div role="radiogroup" aria-label={tr(label)} className={cn("glass-tile inline-flex rounded-full p-1", disabled && "opacity-40")}>
-      {options.map((o) => (
-        <button
-          key={o.value}
-          role="radio"
-          aria-checked={value === o.value}
-          title={tr(o.title)}
-          disabled={disabled || o.disabled}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "h-[clamp(32px,3.4vh,38px)] cursor-pointer rounded-full px-[clamp(14px,1.5vh,18px)] text-[clamp(12px,1.3vh,14px)] font-medium tracking-[-0.005em] transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-            value === o.value ? "bg-white text-ink" : "text-soft hover:text-strong",
-          )}
-        >
-          {tr(o.label)}
-        </button>
-      ))}
+    <div className={cn("inline-flex", disabled && "pointer-events-none opacity-40")} aria-disabled={disabled || undefined}>
+      <GlassTabs<T>
+        aria-label={tr(label)}
+        value={value}
+        onValueChange={onChange}
+        options={shown.map((o) => ({ value: o.value, label: tr(o.label) }))}
+      />
     </div>
   );
 }

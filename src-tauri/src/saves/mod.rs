@@ -4,6 +4,7 @@
 //! `saves\<user>\<container>\<Slot>~<hash>\v<N>\{0,1,manifest}`; a "container" is the folder that
 //! holds the slot folders (`SARC0000~…` save slots, `Player~…`, `SettingsProfileSettings~…`).
 
+pub mod edit;
 pub mod inspect;
 
 use serde::Serialize;
@@ -77,7 +78,12 @@ pub fn find_container(dir: &Path) -> Option<PathBuf> {
             return None;
         }
         let mut kids: Vec<PathBuf> = std::fs::read_dir(d).ok()?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect();
-        kids.sort();
+        // the game's own `saves` first; copies such as `bench-save-backup` last, so they never
+        // stand in for the live saves just because they sort earlier
+        kids.sort_by_key(|p| {
+            let n = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            (n.contains("backup") || n.contains("bak"), n != "saves", n)
+        });
         kids.iter().find_map(|k| walk(k, depth - 1))
     }
     walk(dir, 6)
@@ -327,6 +333,18 @@ mod tests {
         assert_eq!(find_container(&c.join("SARC0015~f3ad35e1a05a7da0")).unwrap(), c);
         assert_eq!(find_container(&c.join("Player~333dc56ddffd8ea0")).unwrap(), c);
         assert_eq!(find_container(t.path()).unwrap(), c);
+    }
+
+    #[test]
+    fn live_saves_win_over_a_backup_that_sorts_first() {
+        let t = tempfile::tempdir().unwrap();
+        let tail = r"0009000000000001\00000000-0000-0000-0000-00007952987a\SARC0004~f3a9b8e1a0577362\v1";
+        let base = t.path().join("data").join("7952987A");
+        std::fs::create_dir_all(base.join("bench-save-backup").join("saves").join(tail)).unwrap();
+        std::fs::create_dir_all(base.join("saves").join(tail)).unwrap();
+        let live = base.join(r"saves\0009000000000001\00000000-0000-0000-0000-00007952987a");
+        assert_eq!(find_container(&t.path().join("data")).unwrap(), live);
+        assert_eq!(target_container(&t.path().join("data")), live);
     }
 
     #[test]

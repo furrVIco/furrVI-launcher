@@ -3,7 +3,7 @@
 // their colours and monogram.
 import { AUTH_UNAVAILABLE, supabase } from "@/lib/supabase";
 
-export type MarketCategory = "vehicles" | "emotes" | "clothing";
+export type MarketCategory = "vehicles" | "emotes" | "clothing" | "mods";
 
 export interface MarketItem {
   id: string;
@@ -44,6 +44,7 @@ export const CATEGORIES: { id: MarketCategory; label: string }[] = [
   { id: "vehicles", label: "Vehicles" },
   { id: "clothing", label: "Clothing" },
   { id: "emotes", label: "Emotes" },
+  { id: "mods", label: "Mods" },
 ];
 
 /** A row of public.market_items, as Supabase returns it. */
@@ -86,7 +87,7 @@ function fromRow(r: MarketRow): MarketItem | null {
     brand: r.brand,
     tags: r.tags ?? [],
     version: r.version,
-    sizeMb: r.size_mb,
+    sizeMb: downloadMb(r),
     updated: r.updated,
     downloads: r.downloads,
     author: r.author,
@@ -111,8 +112,20 @@ export async function fetchMarket(): Promise<MarketItem[]> {
   return ((data ?? []) as MarketRow[]).flatMap((r) => fromRow(r) ?? []);
 }
 
+/**
+ * What Install downloads, in MB: the pack's real size. size_mb only when it is far bigger than the pack, which is a
+ * pack that fetches its files itself (Menyoo's holds 1 KB of settings, then the launcher downloads its 80 MB release).
+ */
+export function downloadMb(r: Pick<MarketRow, "size_mb" | "pack_size">): number {
+  const pack = r.pack_size ? r.pack_size / 1048576 : 0;
+  return pack && r.size_mb <= pack * 4 + 5 ? pack : r.size_mb;
+}
+
 export function formatSize(mb: number): string {
-  return mb >= 1000 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`;
+  if (mb >= 1000) return `${(mb / 1024).toFixed(1)} GB`;
+  if (mb >= 10) return `${Math.round(mb)} MB`;
+  if (mb >= 1) return `${mb.toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(mb * 1024))} KB`;
 }
 
 export function formatCount(n: number): string {

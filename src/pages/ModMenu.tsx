@@ -7,6 +7,7 @@ import { useApp } from "@/stores/app";
 import { useLaunchPlan } from "@/hooks";
 import { Badge, KV, PageHeader, Panel, Spinner, StatusIcon } from "@/components/ui/primitives";
 import { Segmented, Select, Switch } from "@/components/ui/controls";
+import { GlassTabs } from "@/components/liquid-glass/glass-tabs";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { SettingRow } from "@/components/settings/SettingRow";
@@ -17,8 +18,9 @@ import { ALWAYS_ON, loadSelection, MODS, saveSelection, type ModId, type ModInfo
 // only what is out: unreleased mods stay off the page until they ship
 const SHOWN = MODS.filter((m) => m.status !== "soon");
 import { ChaosChat } from "@/components/launcher/ChaosChat";
-import { cn } from "@/lib/cn";
 import { StartSettings } from "@/components/launcher/StartSettings";
+import { MarketDetail, MarketMods, MarketPill, MarketSwitch, useMarketCards, useMarketLoad } from "@/components/mods/MarketMods";
+import type { CardInfo } from "@/lib/mods";
 
 import { tr } from "@/lib/i18n";
 const FKEYS = Array.from({ length: 12 }, (_, i) => `F${i + 1}`);
@@ -45,28 +47,18 @@ const TRAINER_TABS: { id: TrainerTab; label: string }[] = [
 /** The trainer panel's sections as small pill tabs, so only one section shows at a time. */
 function PanelTabs({ value, onChange }: { value: TrainerTab; onChange: (t: TrainerTab) => void }) {
   return (
-    <div role="tablist" aria-label={tr("Trainer sections")} className="flex shrink-0 gap-1 rounded-full bg-black/30 p-1 ring-1 ring-inset ring-white/10">
-      {TRAINER_TABS.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          role="tab"
-          aria-selected={value === t.id}
-          onClick={() => onChange(t.id)}
-          className={cn(
-            "h-8 cursor-pointer rounded-full px-3.5 text-[13px] font-medium transition-colors",
-            value === t.id ? "bg-white text-ink" : "text-white/65 hover:text-white",
-          )}
-        >
-          {tr(t.label)}
-        </button>
-      ))}
-    </div>
+    <GlassTabs<TrainerTab>
+      aria-label={tr("Trainer sections")}
+      className="shrink-0"
+      value={value}
+      onValueChange={onChange}
+      options={TRAINER_TABS.map((t) => ({ value: t.id, label: tr(t.label) }))}
+    />
   );
 }
 
 /** The head of the panel under the row: the mod's thumb, its name, kind and status, and an action at the right. */
-function DetailHead({ mod, status, action }: { mod: ModInfo; status: ReactNode; action?: ReactNode }) {
+function DetailHead({ mod, status, action }: { mod: CardInfo; status: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex items-center justify-between gap-4">
       <div className="flex min-w-0 items-center gap-[clamp(12px,1.4vh,16px)]">
@@ -105,6 +97,14 @@ export function ModMenu() {
   // the card the panel under the row describes (the trainer first)
   const [current, setCurrent] = useState(0);
   const [trainerTab, setTrainerTab] = useState<TrainerTab>("controls");
+  // installed Marketplace items follow the built-in cards in the row
+  useMarketLoad();
+  const marketCards = useMarketCards();
+  const market = current >= SHOWN.length ? marketCards[current - SHOWN.length] : undefined;
+  // the row got shorter (an item removed): back to the trainer
+  useEffect(() => {
+    if (current >= SHOWN.length + marketCards.length) setCurrent(0);
+  }, [current, marketCards.length]);
   const mod = SHOWN[current] ?? SHOWN[0];
   const menuOn = config.trainer.enabled;
   const toggle = (id: ModId) => {
@@ -193,21 +193,29 @@ export function ModMenu() {
           heading={
             <h2 id="mods-pick" className="sr-only">{tr("Mods")}</h2>
           }
-          items={SHOWN.map((m, i) => ({
-            mod: m,
-            // the check marks the card whose details are open below; picks live in the detail panel
-            selected: i === current,
-            status: pillFor(m),
-          }))}
+          items={[
+            ...SHOWN.map((m, i) => ({
+              mod: m as CardInfo,
+              // the check marks the card whose details are open below; picks live in the detail panel
+              selected: i === current,
+              status: pillFor(m),
+            })),
+            ...marketCards.map(({ item, card }, k) => ({ mod: card, selected: SHOWN.length + k === current, status: <MarketPill id={item.id} /> })),
+          ]}
           current={current}
           onCurrentChange={setCurrent}
           onToggle={() => {}}
         />
 
         {/* the current card's details, in one glass panel right under the row */}
-        <motion.div key={mod.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+        <motion.div key={market ? market.card.id : mod.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
           <Panel role="region" aria-labelledby="mod-detail-title">
-            {ALWAYS_ON.has(mod.id) ? (
+            {market ? (
+              <>
+                <DetailHead mod={market.card} status={<MarketPill id={market.item.id} />} action={<MarketSwitch item={market.item} />} />
+                <MarketDetail item={market.item} />
+              </>
+            ) : ALWAYS_ON.has(mod.id) ? (
               <>
                 <DetailHead mod={mod} status={trainerPill} action={<PanelTabs value={trainerTab} onChange={setTrainerTab} />} />
 
@@ -236,7 +244,7 @@ export function ModMenu() {
                               { value: "Alt", label: tr("Alt") },
                             ]}
                           />
-                          <Select label={tr("Key")} className="min-w-[90px]" value={key.key} onChange={(v) => setKey((k) => ({ ...k, key: v }))} options={FKEYS.map((f) => ({ value: f, label: f }))} />
+                          <Select label={tr("Key")} className="!w-32" value={key.key} onChange={(v) => setKey((k) => ({ ...k, key: v }))} options={FKEYS.map((f) => ({ value: f, label: f }))} />
                           <Button variant="primary" size="sm" onClick={saveKey} loading={savingKey} disabled={!trainer || wanted === trainer.menuKey || running} title={running ? tr("Close the game first") : undefined}>{tr("Apply")}</Button>
                         </div>
                       }
@@ -324,6 +332,8 @@ export function ModMenu() {
             )}
           </Panel>
         </motion.div>
+
+        <MarketMods />
       </section>
 
       <ConfirmDialog

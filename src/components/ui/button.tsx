@@ -2,6 +2,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { forwardRef, type ButtonHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
 import { Loader2 } from "lucide-react";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 
 import { tr } from "@/lib/i18n";
 // The website's pills: white for the main action, glass for the rest. No gradients or glows on buttons.
@@ -36,6 +37,26 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   { className, variant, size, loading, children, disabled, ...rest },
   ref,
 ) {
+  // the main action of a screen is Liquid Glass UI's tinted glass button (white, as the website's main pill)
+  if (variant === "primary") {
+    const { type, onClick, ...glassRest } = rest;
+    return (
+      <GlassButton
+        ref={ref}
+        material="tinted"
+        size={size === "sm" ? "sm" : size === "lg" ? "lg" : "md"}
+        type={type === "submit" || type === "reset" ? type : "button"}
+        disabled={disabled || loading}
+        icon={loading ? <Loader2 className="animate-spin" aria-hidden /> : undefined}
+        iconPosition="start"
+        className={cn("bg-white text-ink", size === "icon" && "w-10 !px-0", className)}
+        onClick={onClick as ((e: React.MouseEvent<HTMLElement>) => void) | undefined}
+        {...(glassRest as object)}
+      >
+        {tr(children)}
+      </GlassButton>
+    );
+  }
   return (
     <button ref={ref} className={cn(button({ variant, size }), className)} disabled={disabled || loading} {...rest}>
       {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}

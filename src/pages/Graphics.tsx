@@ -152,7 +152,7 @@ function GraphicsSection({ tier: which }: { tier: Tier | "custom" }) {
 
   const [advanced, setAdvanced] = useState(false);
   const picked = (k: string, v: string, opts: { value: string; label: string }[], onChange: (v: string) => void) => (
-    <Select label={tr(k)} className="w-full min-w-0" value={v} onChange={onChange} options={opts} />
+    <Select label={tr(k)} className="!w-full" value={v} onChange={onChange} options={opts} />
   );
   const link = "inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium text-white/70 transition-colors hover:text-white";
 
@@ -191,7 +191,7 @@ function GraphicsSection({ tier: which }: { tier: Tier | "custom" }) {
                 <Row label="DLSS" hint="Quality looks best; Performance is fastest. Off renders the game's own picture: sharper motion, lower frame rate.">
                   <Select
                     label={tr("DLSS")}
-                    className="w-full min-w-0"
+                    className="!w-full"
                     value={g.upscaler}
                     onChange={(v) => {
                       if (v !== "dlss-off") localStorage.setItem("furrvi.lastDlssMode", v);

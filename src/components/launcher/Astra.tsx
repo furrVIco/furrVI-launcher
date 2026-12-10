@@ -115,7 +115,7 @@ const EMPTY: AstraInfo = {
     frameGenerator: "dlss",
     upscaler: "dlss",
     reflex: "on",
-    controls: "mnk",
+    controls: "auto",
     sharpening: "",
     hdr: false,
     console: "series-s",
@@ -585,9 +585,9 @@ const REFLEX: [string, string][] = [
   ["boost", "On + Boost"],
 ];
 const CONTROLS: [string, string][] = [
+  ["auto", "Automatic"],
   ["mnk", "Mouse and keyboard"],
   ["pad", "Controller"],
-  ["auto", "Automatic"],
 ];
 const SHARPENING: [string, string][] = [
   ["", "larp's default"],
@@ -624,7 +624,7 @@ function normalized(p: AstraPrefs): AstraPrefs {
     frameGenerator: p.frameGenerator || "dlss",
     upscaler: p.upscaler || "dlss",
     reflex: p.reflex || "on",
-    controls: p.controls || "mnk",
+    controls: p.controls || "auto",
     sharpening: p.sharpening ?? "",
     dittoSharpness: p.dittoSharpness ?? "",
     dittoFrameWeight: p.dittoFrameWeight ?? "",
@@ -837,7 +837,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
               ["series-x", "Series X"],
             ])}
           </Row>
-          <Row label="Controls">{select("controls", CONTROLS)}</Row>
+          <Row label="Controls" hint="Automatic: button prompts follow the last device you touched (PlayStation symbols for a DualSense or DS4).">{select("controls", CONTROLS)}</Row>
         </Group>
 
         <Group

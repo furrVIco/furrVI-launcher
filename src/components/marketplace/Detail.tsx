@@ -201,7 +201,7 @@ function InstallCard({ item }: { item: MarketItem }) {
   const err = useMarket((s) => s.errors[item.id]);
   const [sure, setSure] = useState(false);
   useEffect(() => setSure(false), [item.id, d?.state]);
-  const done = d?.state === "downloading" ? Math.round(d.progress * item.sizeMb) : 0;
+  const done = d?.state === "downloading" ? d.progress * item.sizeMb : 0;
   const left = d?.state === "downloading" && d.mbps > 0 ? Math.max(1, Math.round((item.sizeMb - done) / d.mbps)) : null;
 
   return (

@@ -4,14 +4,14 @@
 // and End) move the current card; Space or Enter picks it. The current card is the only one in the tab order.
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { ModInfo } from "@/lib/mods";
+import type { CardInfo } from "@/lib/mods";
 import { cn } from "@/lib/cn";
 import { ModCard } from "./ModCard";
 import "./ModCarousel.css";
 
 import { tr } from "@/lib/i18n";
 export interface CarouselItem {
-  mod: ModInfo;
+  mod: CardInfo;
   selected: boolean;
   status: ReactNode;
   note?: ReactNode;

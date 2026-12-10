@@ -251,6 +251,7 @@ export function Multiplayer() {
   const connect = async (e: { address: string; name: string }) => {
     setBusy(true);
     try {
+      await api.mpInstall(true); // the plugin the launcher carries goes into the game (nothing on a PC with FurrVI-mp)
       await api.mpSetServer(e.address);
       await api.mpAutoconnect(true);
       setHist((l) => [{ address: e.address, name: e.name, at: Date.now() }, ...l.filter((x) => x.address !== e.address)].slice(0, 20));
@@ -308,7 +309,7 @@ export function Multiplayer() {
     { id: "host", label: "Host", icon: Globe },
     { id: "profile", label: "Profile", icon: User },
   ];
-  if (st?.canHost) tabs.push({ id: "dev", label: "Dev", icon: Wrench });
+  if (st?.dev) tabs.push({ id: "dev", label: "Dev", icon: Wrench });
   const shownTab: Tab = tabs.some((t) => t.id === tab) ? tab : "servers";
 
   return (
@@ -323,7 +324,7 @@ export function Multiplayer() {
             <PageTabs label="Multiplayer sections" tabs={tabs} value={shownTab} onChange={setTab} />
             <label className="flex items-center gap-2" title={tr("The build Play & connect starts")}>
               <span className="text-xs font-medium text-soft">{tr("Play with")}</span>
-              <Select label="Build to play multiplayer with" value={build} onChange={setBuildPick} options={buildOptions} disabled={gameRunning} className="min-w-[clamp(140px,11vw,180px)]" />
+              <Select label="Build to play multiplayer with" value={build} onChange={setBuildPick} options={buildOptions} disabled={gameRunning} className="!w-44" />
             </label>
             <button
               type="button"

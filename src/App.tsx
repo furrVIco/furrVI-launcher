@@ -26,6 +26,7 @@ import { Tools } from "@/pages/Tools";
 import { Runs } from "@/pages/Runs";
 import { Settings } from "@/pages/Settings";
 import { Multiplayer } from "@/pages/Multiplayer";
+import { MultiplayerPreview } from "@/pages/MultiplayerPreview";
 import { Auth } from "@/pages/Auth";
 import { useAuth } from "@/stores/auth";
 import { cn } from "@/lib/cn";
@@ -33,6 +34,8 @@ import { DEMO } from "@/lib/demo";
 
 import { tr } from "@/lib/i18n";
 const PAGES = { home: Home, graphics: Graphics, hardware: Hardware, keybinds: Graphics, modmenu: ModMenu, marketplace: Marketplace, saves: Saves, tools: Tools, runs: Runs, multiplayer: Multiplayer, settings: Settings };
+// Multiplayer: the squad page, with the server browser one click away (MultiplayerPreview)
+PAGES.multiplayer = MultiplayerPreview;
 
 /** Soft rise — between onboarding and the app, one slides in as the other drifts out. */
 const phaseEase = [0.22, 1, 0.36, 1] as const;
@@ -61,6 +64,8 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    // the glass controls follow a `dark` class (every theme but Arctic Frost is dark)
+    document.documentElement.classList.toggle("dark", theme !== "frost");
     document.documentElement.dataset.reduceMotion = String(reduceMotion);
     if (savedTheme) rememberTheme(savedTheme);
   }, [theme, savedTheme, reduceMotion]);

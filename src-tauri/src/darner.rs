@@ -478,6 +478,10 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
             mirror_mp_files(&package, &game_dir);
         }
     }
+    // Marketplace mods turned on (Kerosene, VISE scripts, Protagonist Swap, Menyoo…): staged in the launcher's folder
+    // and loaded by the same list as the menu's core
+    let mods = crate::market::prepare_mods(&state.config_dir, "max", Some(&title))
+        .map_err(|e| format!("Marketplace mods: {e}\nTurn the mod off on the Mods page to play without it."))?;
     let mut cmd = std::process::Command::new(&exe);
     cmd.arg("play").arg(&title);
     // Darner shows the game a pad only unless MOUSE AND KEYBOARD is on (and CONTROLS is AUTO or KEYBOARD), and the
@@ -494,8 +498,10 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
             saved = kept;
         }
     }
-    if load_dlls.is_some() {
+    if load_dlls.is_some() || !mods.dlls.is_empty() {
         cmd.args(["--set", "DARNER_MNK=1"]);
+    }
+    if load_dlls.is_some() {
         // the multiplayer chat holds the keys back from the game while it types (Darner's DARNER_INPUT_LOCK, FurrVI's
         // build); a "1" a game left behind when it closed with the chat open would keep every key from the next one
         let lock = game_dir.join(r"mods\viper-trainer\mp_input_lock.bin");
@@ -524,9 +530,11 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     let _ = std::fs::write(
         state.config_dir.join("max-launch.log"),
         format!(
-            "FurrVI {}\nmod menu: {}\nfps cap: {} (frame gen {}x)\n{} {}\n",
+            "FurrVI {}\nmod menu: {}\nmarketplace mods: {}{}\nfps cap: {} (frame gen {}x)\n{} {}\n",
             env!("CARGO_PKG_VERSION"),
             if load_dlls.is_some() { "on" } else { "off" },
+            if mods.items.is_empty() { "none".to_string() } else { mods.items.join(", ") },
+            mods.notes.iter().map(|n| format!("\n  not loaded: {n}")).collect::<String>(),
             if p.fg_cap > 0 { p.fg_cap.to_string() } else { "off".into() },
             times,
             exe.display(),
@@ -545,7 +553,13 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     }
     cmd.env("DARNER_CACHE_DIR", &cache);
     if let Some(core) = &load_dlls {
-        cmd.env("VICTORY_LOAD_DLLS", core).env("VICTORY_SHVI_CORE", core);
+        cmd.env("VICTORY_SHVI_CORE", core);
+    }
+    if let Some(list) = crate::market::load_list(load_dlls.as_deref(), &mods) {
+        cmd.env("VICTORY_LOAD_DLLS", list);
+    }
+    for (k, v) in &mods.env {
+        cmd.env(k, v);
     }
     #[cfg(windows)]
     {
@@ -567,6 +581,9 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
         crate::launches::save(&state.config_dir, &rec);
     }
     cmd.spawn().map(|_| ()).map_err(|e| format!("Could not start Darner: {e}"))?;
+    for n in crate::market::start_mod_helpers(&state.config_dir, &mods) {
+        eprintln!("FurrVI: {n}");
+    }
     crate::commands::queue_start_commands(&state);
     Ok(())
 }
@@ -591,6 +608,17 @@ fn mirror_mp_files(package: &Path, game: &Path) {
         } else if rel.ends_with("mp_autoconnect.txt") {
             let _ = std::fs::remove_file(&dst);
         }
+    }
+    // ScriptHookVI's native names for the plugin (2026-12-10: the launcher's multiplayer brings them): where the
+    // MAX game folder has none, or a shorter table
+    let rel = r"shvi\natives\1794606036.json";
+    let (src, dst) = (package.join(rel), game.join(rel));
+    let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+    if game.join(r"shvi\plugins\furrvi_mp.asi").is_file() && src.is_file() && len(&dst) < len(&src) {
+        if let Some(d) = dst.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let _ = std::fs::copy(&src, &dst);
     }
     crate::tierbuild::mark_multiplayer(game);
 }

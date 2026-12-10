@@ -123,7 +123,7 @@ values
 on conflict (id) do update set
   name = excluded.name, brand = excluded.brand, tagline = excluded.tagline, category = excluded.category,
   tags = excluded.tags, version = excluded.version, size_mb = excluded.size_mb, updated = excluded.updated,
-  downloads = excluded.downloads, author = excluded.author, colors = excluded.colors, monogram = excluded.monogram,
+  author = excluded.author, colors = excluded.colors, monogram = excluded.monogram,
   description = excluded.description, includes = excluded.includes, builds = excluded.builds,
   featured = excluded.featured, images = excluded.images, focus = excluded.focus,
   zoom = excluded.zoom, sort = excluded.sort;

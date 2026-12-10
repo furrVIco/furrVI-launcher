@@ -1,8 +1,13 @@
-import * as RDialog from "@radix-ui/react-dialog";
-import { X } from "lucide-react";
+// Dialogs on Liquid Glass UI's GlassDialog (components/liquid-glass, kept as copied): the pane's layout is the kit's.
 import type { ReactNode } from "react";
-import { Button } from "./button";
-import { cn } from "@/lib/cn";
+import {
+  GlassDialog,
+  GlassDialogClose,
+  GlassDialogContent,
+  GlassDialogDescription,
+  GlassDialogFooter,
+  GlassDialogTitle,
+} from "@/components/liquid-glass/glass-dialog";
 
 import { tr } from "@/lib/i18n";
 export function Dialog({
@@ -26,43 +31,28 @@ export function Dialog({
   keepOnEscape?: boolean;
 }) {
   return (
-    <RDialog.Root open={open} onOpenChange={onOpenChange}>
-      <RDialog.Portal>
-        <RDialog.Overlay className="fixed inset-0 z-40 bg-black/55 backdrop-blur-md" />
-        <RDialog.Content
-          onEscapeKeyDown={(e) => keepOnEscape && e.preventDefault()}
-          className={cn(
-            // a dark glass sheet
-            "fixed left-1/2 top-1/2 z-50 w-[92vw] -translate-x-1/2 -translate-y-1/2 rounded-[24px] bg-[#111113]/85 p-6 shadow-[0_40px_100px_-30px_rgb(0_0_0/0.9)] ring-1 ring-white/10 backdrop-blur-2xl",
-            wide ? "max-w-3xl" : "max-w-md",
-          )}
-        >
-          <div className="mb-4 flex items-start justify-between gap-4">
-            <div>
-              <RDialog.Title className="text-xl font-semibold tracking-[-0.02em] text-strong">{tr(title)}</RDialog.Title>
-              {description && <RDialog.Description className="mt-1 text-sm text-white/55">{tr(description)}</RDialog.Description>}
-            </div>
-            <RDialog.Close asChild>
-              <Button variant="secondary" size="icon" className="h-8 w-8" aria-label={tr("Close")}>
-                <X className="h-4 w-4" />
-              </Button>
-            </RDialog.Close>
-          </div>
-          {tr(children)}
-          {footer && <div className="mt-6 flex justify-end gap-2">{tr(footer)}</div>}
-        </RDialog.Content>
-      </RDialog.Portal>
-    </RDialog.Root>
+    <GlassDialog open={open} onOpenChange={(o) => onOpenChange(o)} dismissible={!keepOnEscape}>
+      <GlassDialogContent className={wide ? "!w-[min(48rem,calc(100%-2rem))]" : undefined}>
+        <GlassDialogTitle>{tr(title)}</GlassDialogTitle>
+        {description && <GlassDialogDescription>{tr(description)}</GlassDialogDescription>}
+        {/* the pane never scrolls: long content scrolls in here */}
+        {children && <div className="-mx-1 max-h-[62vh] min-h-0 overflow-y-auto px-1">{tr(children)}</div>}
+        {footer && <div className="flex justify-end gap-2">{tr(footer)}</div>}
+      </GlassDialogContent>
+    </GlassDialog>
   );
 }
 
+/**
+ * A question before something that cannot be taken back. Cancel first, the action last; the action's
+ * button stays pending while `onConfirm`'s work runs (when it returns a promise), then the dialog closes.
+ */
 export function ConfirmDialog({
   open,
   onOpenChange,
   title,
   body,
   confirmLabel,
-  danger,
   busy,
   onConfirm,
 }: {
@@ -73,23 +63,20 @@ export function ConfirmDialog({
   confirmLabel: string;
   danger?: boolean;
   busy?: boolean;
-  onConfirm: () => void;
+  onConfirm: () => unknown;
 }) {
   return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={tr(title)}
-      footer={
-        <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={busy}>{tr("Cancel")}</Button>
-          <Button variant={danger ? "danger" : "primary"} onClick={onConfirm} loading={busy}>
+    <GlassDialog alert open={open} onOpenChange={(o) => (o || !busy) && onOpenChange(o)}>
+      <GlassDialogContent>
+        <GlassDialogTitle>{tr(title)}</GlassDialogTitle>
+        <div className="-mt-2.5 text-[15px] leading-5 text-pretty opacity-70">{tr(body)}</div>
+        <GlassDialogFooter>
+          <GlassDialogClose disabled={busy}>{tr("Cancel")}</GlassDialogClose>
+          <GlassDialogClose variant="solid" className="!bg-brand !text-white" disabled={busy} action={() => onConfirm()}>
             {tr(confirmLabel)}
-          </Button>
-        </>
-      }
-    >
-      <div className="text-sm leading-relaxed text-soft">{tr(body)}</div>
-    </Dialog>
+          </GlassDialogClose>
+        </GlassDialogFooter>
+      </GlassDialogContent>
+    </GlassDialog>
   );
 }
