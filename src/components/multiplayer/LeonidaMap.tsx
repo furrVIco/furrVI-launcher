@@ -1,7 +1,7 @@
 // The Leonida map (the game's own HD map, 6144 x 7168 at 3 m per pixel) with world coordinates: pan with the mouse,
 // zoom with the wheel, click to pick a point. World box of the image: x -12800..5632, y -9728..11776 (north up).
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Minus, Plus, LocateFixed } from "lucide-react";
+import { Minus, Plus, LocateFixed, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const IMG = "/assets/mp/leonida-map.webp";
@@ -31,6 +31,7 @@ export function LeonidaMap({
   interactive = true,
   className,
   overlay,
+  onClear,
 }: {
   markers?: MapMarker[];
   /** world point to centre on (re-centres when it changes) */
@@ -41,6 +42,8 @@ export function LeonidaMap({
   interactive?: boolean;
   className?: string;
   overlay?: ReactNode;
+  /** Shows an X under the zoom buttons that removes the pin. */
+  onClear?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -200,6 +203,7 @@ export function LeonidaMap({
             { icon: Plus, f: () => zoomAt(size.w / 2, size.h / 2, 1.4), t: "Zoom in" },
             { icon: Minus, f: () => zoomAt(size.w / 2, size.h / 2, 1 / 1.4), t: "Zoom out" },
             { icon: LocateFixed, f: () => (fx !== undefined && fy !== undefined ? centreOn(fx, fy, focusSpan) : fit()), t: "Re-centre" },
+            ...(onClear ? [{ icon: X, f: onClear, t: "Remove the pin" }] : []),
           ].map(({ icon: I, f, t }) => (
             <button
               key={t}

@@ -4,7 +4,7 @@
 // store (stores/squad.ts, Supabase + Realtime); the browser preview simulates a squad.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Check, ChevronDown, Crown, Gamepad2, Link2, Loader2, LogIn, LogOut, MapPin, Minus, MoreHorizontal, Plus, Search, Server, ShieldBan, ShieldCheck, UserMinus, UserPlus, Users, Wifi, WifiOff, X } from "lucide-react";
+import { Check, ChevronDown, Crown, Link2, Loader2, LogIn, LogOut, Minus, MoreHorizontal, Plus, Search, Server, ShieldBan, ShieldCheck, UserMinus, UserPlus, Users, Wifi, WifiOff, X } from "lucide-react";
 import { PageHeader, PageTabs } from "@/components/ui/primitives";
 import { Button } from "@/components/ui/button";
 import { Avatar, Popover } from "@/components/social/parts";
@@ -187,11 +187,17 @@ function SquadCard({ squad, me, real, friends }: { squad: Squad; me: string; rea
       </div>
 
       {/* what you play as, the build and the size; Start / Ready */}
-      <div className="mt-5 flex flex-wrap items-center gap-2.5 border-t border-white/[0.08] pt-5">
+      <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-3 border-t border-white/[0.08] pt-5">
         <CharacterChip value={mine?.character ?? "lucia"} onChange={(c) => void st.setMe({ character: c })} locked={squad.phase === "ingame"} />
+        <BarDivider />
         <BuildChip squad={squad} locked={!iLead || squad.phase === "ingame"} />
-        {iLead && squad.phase === "lobby" && <LimitChip value={squad.maxPlayers} min={Math.max(2, squad.members.length)} onChange={(n) => void st.set({ maxPlayers: n })} />}
-        <div className="ml-auto flex items-center gap-3">
+        {iLead && squad.phase === "lobby" && (
+          <>
+            <BarDivider />
+            <LimitChip value={squad.maxPlayers} min={Math.max(2, squad.members.length)} onChange={(n) => void st.set({ maxPlayers: n })} />
+          </>
+        )}
+        <div className="ml-auto flex items-center gap-4">
           {st.starting ? (
             <span className="flex items-center gap-2 text-[14px] text-soft">
               <Loader2 className="size-4 animate-spin" aria-hidden /> {iLead ? tr("Starting everyone's game…") : tr("Starting your game…")}
@@ -200,7 +206,10 @@ function SquadCard({ squad, me, real, friends }: { squad: Squad; me: string; rea
             <InGame squad={squad} iLead={iLead} />
           ) : (
             <>
-              <span className="text-[13px] tabular-nums text-muted">{tr("{0} of {1} ready", ready, squad.members.length)}</span>
+              <span className="flex items-center gap-2 text-[14px] tabular-nums text-soft">
+                <span className={cn("size-2 rounded-full", ready === squad.members.length ? "bg-ok shadow-[0_0_8px_rgb(74_222_128/0.7)]" : "bg-white/30")} aria-hidden />
+                {tr("{0}/{1} ready", ready, squad.members.length)}
+              </span>
               {iLead ? (
                 <Button variant="primary" size="lg" onClick={() => void st.start()} title={squad.members.length < 2 ? tr("You can start alone too: friends join when they're in") : undefined}>
                   {tr("Start")}
@@ -375,19 +384,28 @@ function InviteList({ friends, inSquad, onInvite }: { friends: SocialProfile[]; 
 
 // ---- the chips under the squad ---------------------------------------------------------------------------------
 
-const chip = "flex h-11 cursor-pointer items-center gap-2.5 rounded-full bg-white/[0.06] pl-1.5 pr-3.5 text-[14px] ring-1 ring-inset ring-white/[0.1] hover:bg-white/[0.1] disabled:cursor-default disabled:hover:bg-white/[0.06]";
+/** A bar section: a small caps label over the value; the whole thing is the button. */
+const chip = "group/chip flex cursor-pointer items-center gap-3 rounded-xl px-2 py-1.5 text-left transition-colors hover:bg-white/[0.05] disabled:cursor-default disabled:hover:bg-transparent";
+const barLabel = "block text-[11px] font-semibold uppercase tracking-[0.14em] text-muted";
+const barValue = "flex items-center gap-1.5 text-[17px] font-semibold leading-tight text-strong";
+
+function BarDivider() {
+  return <span className="hidden h-10 w-px bg-white/[0.14] @[560px]:block" aria-hidden />;
+}
 
 function CharacterChip({ value, onChange, locked }: { value: CharacterId; onChange: (c: CharacterId) => void; locked: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="relative">
       <button type="button" className={chip} onClick={() => setOpen((o) => !o)} disabled={locked} aria-expanded={open}>
-        <img src={portrait(value)} alt="" className="size-8 rounded-full object-cover object-[50%_20%]" />
-        <span className="text-left leading-tight">
-          <span className="block text-[11px] uppercase tracking-[0.1em] text-muted">{tr("Playing as")}</span>
-          <span className="block font-medium text-strong">{charName(value)}</span>
+        <img src={portrait(value)} alt="" className="size-11 rounded-full object-cover object-[50%_20%] ring-1 ring-white/10" />
+        <span>
+          <span className={barLabel}>{tr("Character")}</span>
+          <span className={barValue}>
+            {charName(value)}
+            {!locked && <ChevronDown className={cn("size-4 text-muted transition-transform", open && "rotate-180")} aria-hidden />}
+          </span>
         </span>
-        {!locked && <ChevronDown className="size-4 text-muted" aria-hidden />}
       </button>
       <Popover open={open} onClose={() => setOpen(false)} float className="w-[300px] p-2">
         <div className="grid grid-cols-2 gap-2">
@@ -422,13 +440,14 @@ function BuildChip({ squad, locked }: { squad: Squad; locked: boolean }) {
   }, [locked]);
   return (
     <div className="relative">
-      <button type="button" className={cn(chip, "pl-3.5")} onClick={() => setOpen((o) => !o)} aria-expanded={open} disabled={locked} title={locked ? tr("The squad leader picks this") : undefined}>
-        <Gamepad2 className="size-4 text-muted" aria-hidden />
-        <span className="text-left leading-tight">
-          <span className="block text-[11px] uppercase tracking-[0.1em] text-muted">{tr("Build")}</span>
-          <span className="block font-medium text-strong">{squad.buildLabel}</span>
+      <button type="button" className={chip} onClick={() => setOpen((o) => !o)} aria-expanded={open} disabled={locked} title={locked ? tr("The squad leader picks this") : undefined}>
+        <span>
+          <span className={barLabel}>{tr("Game build")}</span>
+          <span className={barValue}>
+            {squad.buildLabel}
+            {!locked && <ChevronDown className={cn("size-4 text-muted transition-transform", open && "rotate-180")} aria-hidden />}
+          </span>
         </span>
-        {!locked && <ChevronDown className="size-4 text-muted" aria-hidden />}
       </button>
       <Popover open={open} onClose={() => setOpen(false)} float className="w-56 p-1.5">
         {opts.map((o) => (
@@ -449,18 +468,15 @@ function BuildChip({ squad, locked }: { squad: Squad; locked: boolean }) {
 
 /** How many players the squad takes, the leader included: never below who's already in it. */
 function LimitChip({ value, min, onChange }: { value: number; min: number; onChange: (n: number) => void }) {
-  const step = "grid size-7 cursor-pointer place-items-center rounded-full text-soft hover:bg-white/10 hover:text-strong disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent";
+  const step = "grid size-8 cursor-pointer place-items-center rounded-lg bg-white/[0.07] text-soft transition-colors hover:bg-white/[0.13] hover:text-strong disabled:cursor-default disabled:opacity-35 disabled:hover:bg-white/[0.07]";
   return (
-    <div className={cn(chip, "cursor-default gap-2 pl-3.5 pr-1.5 hover:bg-white/[0.06]")}>
-      <Users className="size-4 text-muted" aria-hidden />
-      <span className="text-left leading-tight">
-        <span className="block text-[11px] uppercase tracking-[0.1em] text-muted">{tr("Players")}</span>
-        <span className="block font-medium tabular-nums text-strong">{tr("Up to {0}", value)}</span>
-      </span>
-      <span className="ml-1 flex items-center">
+    <div className="px-2 py-1.5">
+      <span className={barLabel}>{tr("Player limit")}</span>
+      <span className="mt-1 flex items-center gap-2.5">
         <button type="button" className={step} onClick={() => onChange(value - 1)} disabled={value <= min} aria-label={tr("Fewer players")}>
           <Minus className="size-4" aria-hidden />
         </button>
+        <span className="w-4 text-center text-[17px] font-semibold tabular-nums text-strong">{value}</span>
         <button type="button" className={step} onClick={() => onChange(value + 1)} disabled={value >= MAX_PLAYERS} aria-label={tr("More players")}>
           <Plus className="size-4" aria-hidden />
         </button>
@@ -517,7 +533,6 @@ function nameFor(x: number, y: number, list: Place[]): string {
 function SpawnPanel({ squad, canEdit }: { squad: Squad; canEdit: boolean }) {
   const st = useSquad();
   const [list, setList] = useState<Place[]>([]);
-  const [q, setQ] = useState("");
   useEffect(() => void places().then(setList), []);
   const sp = squad.spawn;
   // the map centres on the pin when it first shows and when someone else moves it; your own drops keep your view
@@ -532,53 +547,16 @@ function SpawnPanel({ squad, canEdit }: { squad: Squad; canEdit: boolean }) {
     own.current = `${s.x},${s.y}`;
     void st.set({ spawn: s });
   };
-  const hits = q.trim().length > 1 ? list.filter((p) => p[1].toLowerCase().includes(q.trim().toLowerCase())).slice(0, 6) : [];
 
   return (
     <section className="glass overflow-hidden rounded-[24px]">
-      <div className="flex items-start gap-3 p-[clamp(16px,2vh,20px)] pb-3">
-        <MapPin className="mt-0.5 size-5 text-[rgb(236_72_153)]" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <h3 className="text-[16px] font-semibold text-strong">{tr("Spawn point")}</h3>
-          <p className="truncate text-[13px] text-muted">
-            {sp ? sp.label || tr("Map point") : canEdit ? tr("Click the map to drop the pin") : tr("The leader hasn't picked one: the game's own spawn")}
-          </p>
-        </div>
-        {canEdit && sp && (
-          <button type="button" onClick={() => void st.set({ spawn: null })} className="cursor-pointer text-[12.5px] font-medium text-muted hover:text-strong">
-            {tr("Clear")}
-          </button>
-        )}
-      </div>
-      {canEdit && (
-        <div className="relative px-[clamp(16px,2vh,20px)] pb-3">
-          <label className="flex items-center gap-2 rounded-xl bg-white/[0.06] px-3 py-2 ring-1 ring-inset ring-white/10">
-            <Search className="size-4 text-muted" aria-hidden />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search a place")} className="w-full bg-transparent text-[14px] text-strong outline-none placeholder:text-muted" />
-          </label>
-          {hits.length > 0 && (
-            <div className="absolute inset-x-[clamp(16px,2vh,20px)] top-full z-20 -mt-1.5 rounded-xl bg-[color-mix(in_srgb,var(--surface-1)_97%,transparent)] p-1 shadow-xl ring-1 ring-[var(--surface-line)] backdrop-blur-2xl">
-              {hits.map((p) => (
-                <button
-                  key={`${p[0]}-${p[1]}`}
-                  type="button"
-                  onClick={() => (setSpawn({ x: p[2], y: p[3], z: p[4] + 0.5, label: p[1] }), setQ(""))}
-                  className="flex w-full cursor-pointer flex-col rounded-lg px-3 py-1.5 text-left hover:bg-white/[0.08]"
-                >
-                  <span className="text-[13.5px] text-strong">{p[1]}</span>
-                  <span className="text-[11.5px] text-muted">{p[0]}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
       <LeonidaMap
         className="h-[clamp(260px,38vh,420px)] w-full"
         markers={sp ? [{ x: sp.x, y: sp.y, tone: "spawn", label: sp.label ?? tr("Spawn point") }] : []}
         focus={focus}
         focusSpan={5000}
         onPick={canEdit ? (x, y) => setSpawn({ x, y, z: GROUND_Z, label: nameFor(x, y, list) }) : undefined}
+        onClear={canEdit && sp ? () => void st.set({ spawn: null }) : undefined}
       />
     </section>
   );
