@@ -19,6 +19,7 @@ pub mod monitoring;
 pub mod multiplayer;
 pub mod nip;
 pub mod nvidia_drs;
+pub mod optiscaler;
 pub mod paths;
 pub mod platform;
 pub mod presence;
@@ -102,6 +103,7 @@ pub fn run() {
             astra::astra_install,
             astra::astra_install_fsr,
             astra::astra_install_fg_files,
+            astra::astra_install_optiscaler,
             astra::astra_latest,
             darner::darner_get,
             darner::darner_save,

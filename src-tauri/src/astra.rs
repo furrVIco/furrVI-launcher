@@ -123,6 +123,9 @@ pub struct Prefs {
     /// LARP_DISPLAY_MODE: windowed, borderless or fullscreen (empty: larp's F10 value). larp has no exclusive mode:
     /// fullscreen is a borderless window covering the monitor, as borderless is.
     pub display_mode: String,
+    /// OptiScaler beside larp.exe ([`crate::optiscaler`]): off, on (its upscaler, larp's frame generation), xefg or
+    /// fsrfg (its frame generation, Intel's or AMD's). Empty: off.
+    pub optiscaler: String,
 }
 
 impl Default for Prefs {
@@ -154,6 +157,7 @@ impl Default for Prefs {
             texture_detail: String::new(),
             limit_spikes: false,
             display_mode: String::new(),
+            optiscaler: String::new(),
         }
     }
 }
@@ -214,6 +218,10 @@ pub struct Info {
     pub ditto_ok: bool,
     /// the frame generator files' download (FSR runtime and DittoSR, from the button)
     pub ditto_job: Option<crate::darner::MaxJob>,
+    /// OptiScaler's package in `bin\optiscaler` beside larp.exe
+    pub optiscaler_ok: bool,
+    /// its download, from the button
+    pub optiscaler_job: Option<crate::darner::MaxJob>,
 }
 
 /// `<builds folder>\astra`, else `%LOCALAPPDATA%\FurrVI\astra`.
@@ -350,6 +358,8 @@ fn info(state: &AppState, ed: Edition) -> Info {
         fsr_job: FSR_JOB[ed.idx()].lock().unwrap().clone(),
         ditto_ok: ditto_dir(&r.exe).is_some(),
         ditto_job: DITTO_JOB[ed.idx()].lock().unwrap().clone(),
+        optiscaler_ok: crate::optiscaler::dir(&r.exe).is_some(),
+        optiscaler_job: OPTI_JOB[ed.idx()].lock().unwrap().clone(),
         dlss_fg_card: state.hw.lock().unwrap().as_ref().map(|h| crate::hardware::rules::capabilities(h, &cfg.hardware_overrides).smooth_motion),
         dlss_dir: dlss_dir(&cfg, &r.gta_root, &r.exe).map(|d| d.display().to_string()),
         exe: r.exe.display().to_string(),
@@ -565,6 +575,55 @@ fn write_ditto_ini(dir: &Path, p: &Prefs) -> std::io::Result<()> {
     std::fs::write(dir.join("dittosr.ini"), ini)
 }
 
+// ---- OptiScaler (GPL-3.0, github.com/optiscaler/OptiScaler): see crate::optiscaler ---------------------------------
+
+/// OptiScaler 0.9.5's DX12 files (OptiScaler.dll, its ini, fakenvapi, XeSS / XeFG / XeLL, FidelityFX, Nukem's
+/// dlssg_to_fsr3), their licences and SOURCE.txt, flat, on a prerelease of furrVI-astra of its own. Goes into
+/// `bin\optiscaler`.
+const OPTI_URL: &str = "https://github.com/furrVIco/furrVI-astra/releases/download/optiscaler-0.9.5/furrVI-astra-optiscaler-0.9.5.zip";
+static OPTI_JOB: [JobSlot; 2] = [std::sync::Mutex::new(None), std::sync::Mutex::new(None)];
+
+fn set_opti_job(ed: Edition, f: &dyn Fn(&mut crate::darner::MaxJob)) {
+    let mut g = OPTI_JOB[ed.idx()].lock().unwrap();
+    f(g.get_or_insert_with(Default::default));
+}
+
+/// OptiScaler's download, from the button in the Graphics tab. Info.optiscalerJob shows how it goes.
+#[tauri::command]
+pub fn astra_install_optiscaler(state: State<AppState>, edition: Option<String>) -> Result<(), String> {
+    let ed = Edition::of(edition.as_deref());
+    if OPTI_JOB[ed.idx()].lock().unwrap().as_ref().is_some_and(|j| j.running) {
+        return Ok(());
+    }
+    let exe = {
+        let cfg = state.cfg.lock().unwrap().clone();
+        resolved(&load(&state.config_dir, ed), &cfg, ed).exe
+    };
+    if !exe.is_file() {
+        return Err(format!("{} is not installed yet.", ed.label()));
+    }
+    if crate::processes::list_game_processes().iter().any(|p| p.name.eq_ignore_ascii_case("larp.exe")) {
+        return Err("Close the game first.".into());
+    }
+    *OPTI_JOB[ed.idx()].lock().unwrap() = Some(crate::darner::MaxJob { running: true, message: "Downloading OptiScaler…".into(), ..Default::default() });
+    std::thread::spawn(move || {
+        let job = |f: &dyn Fn(&mut crate::darner::MaxJob)| set_opti_job(ed, f);
+        let r = install_runtime(&exe, OPTI_URL, crate::optiscaler::FOLDER, "OptiScaler.dll", &job)
+            .map(|()| format!("OptiScaler installed. {} starts with it while it is on; Insert opens its menu in game.", ed.label()));
+        job(&|j| {
+            j.running = false;
+            match &r {
+                Ok(m) => j.message = m.clone(),
+                Err(e) => {
+                    j.failed = true;
+                    j.message = e.clone();
+                }
+            }
+        });
+    });
+    Ok(())
+}
+
 /// The FSR runtime's download, from the button in ASTRA's options.
 #[tauri::command]
 pub fn astra_install_fsr(state: State<AppState>, edition: Option<String>) -> Result<(), String> {
@@ -598,6 +657,7 @@ pub fn astra_save(state: State<AppState>, prefs: Prefs, edition: Option<String>)
     pick(&mut p.reflex, &["off", "on", "boost"], "on");
     pick(&mut p.texture_detail, &["", "full", "1 level down", "2 levels down"], "");
     pick(&mut p.display_mode, &["", "windowed", "borderless", "fullscreen"], "");
+    pick(&mut p.optiscaler, &["", "off", "on", "xefg", "fsrfg"], "");
     pick(&mut p.controls, &["mnk", "pad", "auto"], "auto");
     p.controls_auto = true;
     if !p.sharpening.trim().is_empty() && p.sharpening.trim().parse::<f64>().map_or(true, |s| !(0.0..=1.0).contains(&s)) {
@@ -1081,6 +1141,14 @@ fn command(state: &AppState, ed: Edition, precompile: bool, menu: Option<&Menu>,
         }
         cmd.env("LARP_DITTOSR_PATH", ditto);
     }
+    // OptiScaler: its dxgi.dll beside larp.exe while the option is on, never in a pre-compile
+    let opti = if precompile { crate::optiscaler::Mode::Off } else { crate::optiscaler::Mode::of(&p.optiscaler) };
+    let card = match state.hardware().gpu.as_ref().map(|g| g.vendor) {
+        Some(crate::hardware::GpuVendor::Intel) => crate::optiscaler::Card::Intel,
+        Some(crate::hardware::GpuVendor::Amd | crate::hardware::GpuVendor::Other) => crate::optiscaler::Card::Other,
+        _ => crate::optiscaler::Card::Nvidia,
+    };
+    crate::optiscaler::sync(&exe_dir, opti, card, dlss_dir(&cfg, &r.gta_root, &r.exe).as_deref())?;
     let fg = if p.frame_generation.trim().is_empty() { if p.frame_gen { "2x" } else { "off" } } else { p.frame_generation.trim() };
     let or = |v: &str, d: &'static str| if v.trim().is_empty() { d.to_string() } else { v.trim().to_string() };
     if !p.sharpening.trim().is_empty() {
@@ -1118,6 +1186,15 @@ fn command(state: &AppState, ed: Edition, precompile: bool, menu: Option<&Menu>,
         .env("LARP_RT", if p.rt { "1" } else { "0" })
         // plain log lines (no colour codes) for the log file and the pre-compile's progress
         .env("NO_COLOR", "1");
+    // OptiScaler's frame generation: on NVIDIA it starts from larp's DLSS frame generation's inputs through
+    // Streamline (larpcity/larp#5540's setup), elsewhere from the upscaler with larp's own frame generation off
+    if opti.makes_frames() {
+        if nvidia {
+            cmd.env("LARP_FRAME_GENERATOR", "dlss").env("LARP_FRAME_GENERATION", "2x").env("LARP_FG_BACKEND", "streamline");
+        } else {
+            cmd.env("LARP_FRAME_GENERATION", "off");
+        }
+    }
     // ray tracing on: the per-frame RT structures built for speed (ASTRA v1.2.0+, upstream larp #2814)
     if p.rt {
         cmd.env("LARP_RT_FAST_BUILD_TLAS", "1").env("LARP_RT_FAST_BUILD_DYNAMIC_BLAS", "1");

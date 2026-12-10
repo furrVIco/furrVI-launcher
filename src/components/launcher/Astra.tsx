@@ -56,6 +56,8 @@ export interface AstraPrefs {
   limitSpikes?: boolean;
   /** LARP_DISPLAY_MODE: "" (larp's F10 value), windowed, borderless, fullscreen (larp's is borderless) */
   displayMode?: string;
+  /** OptiScaler beside larp.exe: "" / off, on (its upscaler), xefg or fsrfg (its frame generation) */
+  optiscaler?: string;
 }
 
 /** The larp cards: ASTRA and POTATO (the same code, each with its own build, folder and settings). */
@@ -101,6 +103,10 @@ export interface AstraInfo {
   dittoOk?: boolean;
   /** the frame generator files' download (AMD FSR + DittoSR), from the button */
   dittoJob?: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
+  /** OptiScaler's files in bin\optiscaler beside larp.exe */
+  optiscalerOk?: boolean;
+  /** their download, from the button */
+  optiscalerJob?: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
 }
 
 const EMPTY: AstraInfo = {
@@ -148,6 +154,8 @@ interface AstraStore {
   installFsr: () => Promise<void>;
   /** downloads every frame generator's files (AMD FSR if missing, DittoSR) and follows it until it ends */
   installFgFiles: () => Promise<void>;
+  /** downloads OptiScaler into bin\optiscaler and follows it until it ends */
+  installOptiscaler: () => Promise<void>;
 }
 
 const makeStore = (edition: Edition) => create<AstraStore>((set, get) => ({
@@ -229,6 +237,24 @@ const makeStore = (edition: Edition) => create<AstraStore>((set, get) => ({
       await new Promise((r) => setTimeout(r, 1000));
     }
   },
+  installOptiscaler: async () => {
+    const toast = useApp.getState().toast;
+    try {
+      if (isTauri) await invoke("astra_install_optiscaler", { edition });
+    } catch (e) {
+      toast({ kind: "error", title: tr("OptiScaler not downloaded"), body: errText(e) });
+      return;
+    }
+    for (;;) {
+      await get().refresh();
+      const j = get().info?.optiscalerJob;
+      if (!j?.running) {
+        if (j) toast({ kind: j.failed ? "error" : "ok", title: tr("OptiScaler"), body: j.message });
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  },
   select: async (on) => {
     const i = get().info;
     if (!i || i.prefs.selected === on) return;
@@ -253,7 +279,7 @@ export function useAstraInfo(edition: Edition = "astra") {
   const asks = useRef(0);
   useEffect(() => {
     if (!info || !isTauri) return;
-    const busy = !!info.fsrJob?.running || !!info.dittoJob?.running;
+    const busy = !!info.fsrJob?.running || !!info.dittoJob?.running || !!info.optiscalerJob?.running;
     if (!busy && (info.dlssFgCard != null || asks.current >= 10)) return;
     const t = setTimeout(() => {
       if (!busy) asks.current += 1;
@@ -579,6 +605,13 @@ const DITTO_FRAME_WEIGHT: [string, string][] = [
   ["3", "3.0 (crisper in motion, more shimmer)"],
   ["4", "4.0 (sharpest motion, most shimmer)"],
 ];
+/** OptiScaler (github.com/optiscaler/OptiScaler): its upscaler in larp's place, and its frame generation if picked */
+const OPTISCALER: [string, string][] = [
+  ["", "Off"],
+  ["on", "On (its upscaler, frame generation as above)"],
+  ["xefg", "On + Intel XeFG frame generation"],
+  ["fsrfg", "On + AMD FSR frame generation"],
+];
 const REFLEX: [string, string][] = [
   ["off", "Off"],
   ["on", "On"],
@@ -727,7 +760,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
       label={String(k)}
       className="w-full min-w-0"
       // the menu can't hold an empty value, so "" (the game's default) travels as a stand-in
-      value={String(p[k]) || DEFAULT_PICK}
+      value={String(p[k] ?? "") || DEFAULT_PICK}
       onChange={(v) => {
         const raw = v === DEFAULT_PICK ? "" : v;
         set(k, (typeof p[k] === "number" ? Number(raw) : raw) as AstraPrefs[K]);
@@ -764,6 +797,9 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
             : tr("Reinstall frame generator files")}
     </Button>
   );
+  const optiOn = !!p.optiscaler && p.optiscaler !== "off";
+  const optiFrames = p.optiscaler === "xefg" || p.optiscaler === "fsrfg";
+  const optiJob = info.optiscalerJob;
   const changedF10 = ut?.items.filter((i) => (utEdits[i.key] ?? i.value) !== "default").length ?? 0;
   const body = (
     <div className="space-y-4 text-sm">
@@ -798,6 +834,32 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
               <Row label="DittoSR sharpness">{select("dittoSharpness", DITTO_SHARPNESS)}</Row>
               <Row label="DittoSR frame weight">{select("dittoFrameWeight", DITTO_FRAME_WEIGHT)}</Row>
             </>
+          )}
+          <Row
+            label="OptiScaler"
+            hint={
+              optiOn
+                ? optiFrames
+                  ? "OptiScaler makes the extra frames (2x); the generator above is not used. Insert opens its menu in game."
+                  : "OptiScaler's upscaler in larp's place. Insert opens its menu in game, where the upscaler can be changed."
+                : "Experimental: OptiScaler swaps the upscaler and can make the extra frames itself."
+            }
+          >
+            {select("optiscaler", OPTISCALER)}
+          </Row>
+          {optiOn && isTauri && (!info.optiscalerOk || optiJob?.running || optiJob?.failed) && (
+            <div className="space-y-2 py-2 text-[12.5px] text-amber-200">
+              {!info.optiscalerOk && <div>{tr("OptiScaler's files aren't installed yet (about 130 MB).")}</div>}
+              <Button size="sm" variant="primary" disabled={!!optiJob?.running} onClick={() => void stores[edition].getState().installOptiscaler()}>
+                {optiJob?.running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
+                {optiJob?.running
+                  ? tr("Downloading") + (optiJob.total > 0 ? ` ${Math.floor((optiJob.received * 100) / optiJob.total)}%` : "…")
+                  : optiJob?.failed
+                    ? tr("Try again")
+                    : tr("Install OptiScaler")}
+              </Button>
+              {optiJob?.failed && <div className="text-red-300">{optiJob.message}</div>}
+            </div>
           )}
           <Row label="Frame-rate cap">
             {select("frameRate", [
