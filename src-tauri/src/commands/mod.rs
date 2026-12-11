@@ -1577,6 +1577,12 @@ pub async fn saves_editor_section(state: State<'_, AppState>, location: String, 
     .map_err(|e| e.to_string())?
 }
 
+/// What the save editor's garage can add or swap to: road vehicle models and the kits the game defines for them.
+#[tauri::command]
+pub fn saves_garage_catalog() -> crate::saves::edit::garage::Catalog {
+    crate::saves::edit::garage::choices()
+}
+
 /// Stats of one save matching a name, a hash or (empty) every stat that isn't zero.
 #[tauri::command]
 pub async fn saves_editor_stats(state: State<'_, AppState>, location: String, slot: String, query: String, owner: Option<i64>) -> Result<crate::saves::edit::extra::StatPage, String> {
@@ -1966,6 +1972,13 @@ pub fn shader_stop(state: State<AppState>, key: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether a folder plays as it is (a ready-made victory.exe or a larp release): adding it needs no build tools.
+#[tauri::command]
+pub fn custom_ready(dir: String) -> bool {
+    let p = PathBuf::from(dir.trim().trim_matches('"'));
+    p.is_absolute() && crate::custom::ready_to_run(&p).is_some()
+}
+
 /// What building a custom build needs on this PC (Rust, the C++ build tools, git) and what is there.
 #[tauri::command]
 pub async fn custom_tools() -> Result<crate::custom::toolchain::Tools, String> {
@@ -2009,11 +2022,12 @@ pub fn custom_save_settings(state: State<AppState>, id: String, values: std::col
 #[tauri::command]
 pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, name: Option<String>, install_tools: Option<bool>) -> Result<crate::custom::CustomStatus, String> {
     // A fork's source already on this PC (a folder instead of a GitHub link): built where it is.
-    // ...or a ready-to-run larp release (Larp\bin\larp.exe): nothing to build, it plays as it is
+    // ...or a ready-to-run larp release (Larp\bin\larp.exe) or VIctory fork (victory.exe, no source): nothing to
+    // build, it plays as it is
     let typed_dir = PathBuf::from(url.trim().trim_matches('"'));
-    let release = (typed_dir.is_absolute() && crate::custom::larp_release(&typed_dir).is_some()).then_some(typed_dir);
+    let release = (typed_dir.is_absolute() && crate::custom::ready_to_run(&typed_dir).is_some()).then_some(typed_dir);
     if let Some(dir) = crate::custom::local_source(&url).or(release) {
-        if !crate::custom::has_source(&dir) && crate::custom::larp_release(&dir).is_none() {
+        if !crate::custom::has_source(&dir) && crate::custom::ready_to_run(&dir).is_none() {
             std::fs::write(dir.join(crate::custom::SOURCE_MARKER), "local folder added in FurrVI\n").map_err(|e| format!("Could not mark {}: {e}", dir.display()))?;
         }
         let folder = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "build".into());
@@ -2043,7 +2057,7 @@ pub fn custom_add(state: State<AppState>, url: String, parent: Option<String>, n
         if Path::new(typed).join("larp.exe").is_file() {
             return Err(format!("{typed} holds larp.exe but isn't a larp release's Larp folder: pick the folder with bin\\larp.exe in it (the one with configure.cmd)."));
         }
-        return Err(format!("{typed} isn't a VIctory fork's source: it needs a workspace Cargo.toml and a host app under apps\\ (apps\\victory, or a renamed one like apps\\darner)."));
+        return Err(format!("{typed} isn't a build FurrVI knows: pick a folder with victory.exe in it (a ready-made build), a larp release's Larp folder (bin\\larp.exe), or a VIctory fork's source (a workspace Cargo.toml and apps\\victory)."));
     }
     let (owner, repo, branch) = crate::custom::parse_github_ref(&url)?;
     // Default: `<builds folder>\custom`, created on first use.

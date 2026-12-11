@@ -44,7 +44,9 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
   // the one-time "install the build tools?" question, and what to run once it is answered
   const [toolsAsk, setToolsAsk] = useState<{ tools: CustomTools; run: (installTools: boolean) => Promise<void> } | null>(null);
   /** Runs `run` straight away when this PC can build, else asks first to install Rust / the C++ build tools. */
-  const withTools = async (run: (installTools: boolean) => Promise<void>) => {
+  const withTools = async (run: (installTools: boolean) => Promise<void>, dir?: string) => {
+    // a ready-made build (victory.exe, or a larp release) is not built: no tools needed
+    if (dir && (await api.customReady(dir).catch(() => false))) return run(false);
     const tools = await api.customTools().catch(() => null);
     if (!tools || (tools.cargo && tools.msvc)) return run(false);
     setToolsAsk({ tools, run });
@@ -75,18 +77,19 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
   }, [builds, toast]);
   /** A fork's source folder on this PC (e.g. FurrVI-builds\custom\bc), picked by hand: added and built where it is. */
   const importFolder = async () => {
-    const dir = await pickFolder(tr("Folder with a VIctory fork's source (Cargo.toml and apps\\)"));
+    const dir = await pickFolder(tr("Folder with victory.exe, or a VIctory fork's source (Cargo.toml and apps\\)"));
     if (!dir) return;
     await withTools(async (installTools) => {
       try {
-        await api.customAdd(dir, null, undefined, installTools);
-        toast({ kind: "ok", title: tr("Imported, building"), body: tr("Built where it is: {0}", dir) });
+        const st = await api.customAdd(dir, null, undefined, installTools);
+        const ready = st.state === "ready";
+        toast({ kind: "ok", title: tr(ready ? "Added, ready to play" : "Imported, building"), body: ready ? tr("Plays as it is: {0}", st.exe ?? dir) : tr("Built where it is: {0}", dir) });
         setListOpen(true);
         await refresh();
       } catch (e) {
         toast({ kind: "error", title: tr("Could not import the folder"), body: err(e) });
       }
-    });
+    }, dir);
   };
   useEffect(() => {
     if (!installing) return;
@@ -425,7 +428,7 @@ function AddDialog({
   open: boolean;
   onOpenChange: (o: boolean) => void;
   onAdded: () => void;
-  withTools: (run: (installTools: boolean) => Promise<void>) => Promise<void>;
+  withTools: (run: (installTools: boolean) => Promise<void>, dir?: string) => Promise<void>;
 }) {
   const toast = useApp((s) => s.toast);
   const [url, setUrl] = useState("");
@@ -441,14 +444,15 @@ function AddDialog({
 
   const add = async () => {
     setBusy(true);
-    await withTools(addWith);
+    await withTools(addWith, local ? url.trim().replace(/^"|"$/g, "") : undefined);
     setBusy(false);
   };
   const addWith = async (installTools: boolean) => {
     setBusy(true);
     try {
-      await api.customAdd(url.trim(), parent || null, name.trim() || undefined, installTools);
-      toast({ kind: "ok", title: tr(local ? "Imported, building" : "Cloning and building"), body: tr("This takes several minutes. Follow it on the Custom card.") });
+      const st = await api.customAdd(url.trim(), parent || null, name.trim() || undefined, installTools);
+      if (st.state === "ready") toast({ kind: "ok", title: tr("Added, ready to play"), body: tr("Plays as it is: {0}", st.exe ?? url.trim()) });
+      else toast({ kind: "ok", title: tr(local ? "Imported, building" : "Cloning and building"), body: tr("This takes several minutes. Follow it on the Custom card.") });
       onOpenChange(false);
       setUrl("");
       setName("");
@@ -485,10 +489,10 @@ function AddDialog({
               className="h-10 min-w-0 flex-1 rounded-xl bg-white/[0.04] px-3 font-mono text-sm text-strong ring-1 ring-white/10 outline-none placeholder:text-muted focus:ring-brand/50"
             />
             <Button
-              title={tr("Pick a folder on this PC that holds a fork's source; it is built where it is")}
+              title={tr("Pick a folder on this PC with victory.exe in it (plays as it is) or a fork's source (built where it is)")}
               onClick={async (e) => {
                 e.preventDefault();
-                const d = await pickFolder(tr("Folder with a VIctory fork's source (Cargo.toml and apps\\)"));
+                const d = await pickFolder(tr("Folder with victory.exe, or a VIctory fork's source (Cargo.toml and apps\\)"));
                 if (d) setUrl(d);
               }}
             >

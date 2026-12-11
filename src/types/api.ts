@@ -578,6 +578,7 @@ export interface SaveEditorState {
   items: SaveItem[];
   missingItems: SaveItem[];
   statCount: number;
+  garage: SaveGarageState;
 }
 export interface SavePosition {
   character: number;
@@ -649,6 +650,78 @@ export interface SaveEditRequest {
   armour?: number;
   items?: { character: number; item: string; value: number }[];
   stats?: { group: string; row: number; old: string; value: string }[];
+  garage?: SaveGarageEdits;
+}
+/** A vehicle the save holds: in a garage, a character's own, a story one, or (no id) only parked in the world. */
+export interface SaveGarageVehicle {
+  id: string;
+  name: string;
+  make: string;
+  model: string;
+  plate: string;
+  kind: "personal" | "garage" | "delivery" | "impound" | "story" | "world";
+  place: string;
+  garage: string | null;
+  colour: string | null;
+  built: boolean;
+  canEdit: boolean;
+  removeBlocker: string | null;
+  caution: string | null;
+  /** What the mod shop can change on it; empty for a vehicle the game has not built yet. */
+  mods?: SaveModSlot[];
+}
+/** A part group of a vehicle (engine, front bumper, ...): one of its options is fitted, or none. */
+export interface SaveModSlot {
+  group: number;
+  label: string;
+  kind: "performance" | "wheels" | "body" | "lights" | "interior" | "other";
+  /** The fitted option's part id; empty when the group is empty. */
+  current: string;
+  options: { part: string; label: string; stock: boolean }[];
+  canClear: boolean;
+}
+export interface SaveGarage {
+  id: string;
+  label: string;
+  capacity: number;
+  free: number;
+}
+export interface SaveGarageState {
+  vehicles: SaveGarageVehicle[];
+  garages: SaveGarage[];
+  blocker: string | null;
+}
+export interface SaveGarageEdits {
+  swaps?: { vehicle: string; model: string; kit: string }[];
+  removes?: string[];
+  adds?: { garage: string; model: string; kit: string }[];
+  /** Mod shop changes: the option (part id; empty for none) a vehicle's part group takes. */
+  mods?: { vehicle: string; group: number; part: string }[];
+}
+export interface GarageKit {
+  preset: string;
+  /** empty: a build with no kit, written as a finished car (pick it by its preset) */
+  kit: string;
+  spec?: string;
+  item?: string;
+  colour: string;
+  rim: string;
+  tyre: string;
+  /** a build of FurrVI's own (the game's, with other parts): what to pick it by, and its name */
+  key?: string;
+  label?: string;
+}
+export interface GarageModel {
+  hash: string;
+  model: string;
+  name: string;
+  make: string;
+  class: number;
+  kits: GarageKit[];
+}
+export interface GarageCatalog {
+  classes: { id: number; name: string }[];
+  models: GarageModel[];
 }
 export interface SaveEditResult {
   revision: number;

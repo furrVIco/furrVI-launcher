@@ -284,6 +284,8 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
       if (j?.step === "running") j.step = "stopped";
       return r(undefined);
     }
+    case "custom_ready":
+      return r(false);
     case "custom_tools":
       return r({ cargo: null, msvc: false, git: null });
     case "custom_rename": {
@@ -322,6 +324,39 @@ export async function previewInvoke<T>(cmd: string, args?: Record<string, unknow
           { character: 2, item: "c2", label: "Zombix", kind: "consumable", value: 5, max: 5 }, { character: 1, item: "c3", label: "Driip Vape", kind: "consumable", value: 1, max: 2 },
         ],
         missingItems: [{ character: 1, item: "a9", label: "Minigun ammo", kind: "ammo", value: 0, max: 300 }, { character: 2, item: "c4", label: "Adrenaline", kind: "consumable", value: 0, max: 3 }],
+        garage: {
+          blocker: null,
+          vehicles: [
+            { id: "101", name: "Montagne", make: "Vapid", model: "montagne", plate: "GS8 12Y", kind: "personal", place: "Lucia's personal vehicle", garage: null, colour: null, built: true, canEdit: true, removeBlocker: "A character's personal vehicle can be swapped, not removed.", caution: "The story may expect this character's own vehicle." },
+            { id: "102", name: "'70 Ganado", make: "Vapid", model: "ganado", plate: "J26 4B7", kind: "story", place: "Story vehicle", garage: null, colour: null, built: true, canEdit: true, removeBlocker: "The story or the world tracks this vehicle, so it stays.", caution: "A mission may expect this exact vehicle." },
+            { id: "103", name: "Sultan", make: "Karin", model: "sultan", plate: "EL8 59T", kind: "garage", place: "Property 6b73f22b, spot 1", garage: "201", colour: "#1c1c1c", built: true, canEdit: true, mods: [
+              { group: 1, label: "Engine", kind: "performance", current: "e2", options: [{ part: "e1", label: "Level 1", stock: false }, { part: "e2", label: "Level 2", stock: false }, { part: "e3", label: "Level 3", stock: false }, { part: "e4", label: "Level 4", stock: false }], canClear: true },
+              { group: 2, label: "Transmission", kind: "performance", current: "", options: [{ part: "t1", label: "Level 1", stock: false }, { part: "t2", label: "Level 2", stock: false }, { part: "t3", label: "Level 3", stock: false }, { part: "t4", label: "Level 4", stock: false }], canClear: true },
+              { group: 3, label: "Rims", kind: "wheels", current: "r1", options: [{ part: "r1", label: "Rim street 031", stock: true }, { part: "r2", label: "Rim donk 001", stock: false }], canClear: false },
+              { group: 4, label: "Spoiler", kind: "body", current: "", options: [{ part: "s1", label: "Option 1", stock: false }, { part: "s2", label: "Option 2", stock: false }], canClear: false },
+              { group: 5, label: "Bumper front", kind: "body", current: "b1", options: [{ part: "b1", label: "Option 1", stock: true }, { part: "b2", label: "Option 2", stock: false }], canClear: false },
+            ], removeBlocker: null, caution: null },
+            { id: "104", name: "Akane", make: "Declasse", model: "akane", plate: "", kind: "garage", place: "Washington Beach garage, spot 1", garage: "204", colour: "#b5b3b3", built: false, canEdit: true, removeBlocker: null, caution: null },
+            { id: "", name: "Jugular", make: "Ocelot", model: "jugular", plate: "IO0 01Z", kind: "world", place: "Parked in the world", garage: null, colour: null, built: true, canEdit: false, removeBlocker: null, caution: null },
+          ],
+          garages: [
+            { id: "201", label: "Property 6b73f22b", capacity: 1, free: 0 },
+            { id: "202", label: "Salton garage", capacity: 1, free: 1 },
+            { id: "203", label: "Starlet garage", capacity: 2, free: 2 },
+            { id: "204", label: "Washington Beach garage", capacity: 1, free: 0 },
+          ],
+        },
+      });
+    case "saves_garage_catalog":
+      return r({
+        classes: [{ id: 1, name: "Sedans" }, { id: 4, name: "Muscle" }, { id: 6, name: "Sports" }, { id: 8, name: "Motorcycles" }, { id: 18, name: "Emergency" }],
+        models: [
+          { hash: "39da2754", model: "sultan", name: "Sultan", make: "Karin", class: 6, kits: [{ preset: "701f3482", kit: "94c11633", colour: "#1c1c1c", rim: "rim_street_035", tyre: "tyre_car_001" }, { preset: "701f3483", kit: "94c11634", colour: "#7a1f1f", rim: "rim_uni_10_alloy_001", tyre: "tyre_car_001" }, { preset: "701f3484", kit: "94c11635", colour: "#1f3f7a", rim: "", tyre: "" }] },
+          { hash: "8316534f", model: "akane", name: "Akane", make: "Declasse", class: 1, kits: [{ preset: "1", kit: "2", colour: "#b5b3b3", rim: "rim_uni_10_alloy_001", tyre: "tyre_car_001" }] },
+          { hash: "94b395c5", model: "gauntlet", name: "Gauntlet Hellfire", make: "Bravado", class: 4, kits: [{ preset: "3", kit: "4", colour: "#0d0d0d", rim: "rim_muscle_035", tyre: "tyre_car_001" }, { preset: "5", kit: "6", colour: "#d98a1c", rim: "rim_muscle_012", tyre: "tyre_car_002" }] },
+          { hash: "9d45fc69", model: "montagne_police", name: "Police Montagne", make: "Vapid", class: 18, kits: [{ preset: "e446408d", kit: "", colour: "#1c1c1c", rim: "rim_serv911_01", tyre: "tyre_car_001", spec: "3eb95635", item: "5c9a1f3d" }, { preset: "9c9f68de", kit: "", colour: "#3d4240", rim: "rim_serv911_01", tyre: "tyre_car_001", spec: "3eb95635", item: "5c9a1f3d" }, { preset: "38332f67", kit: "", colour: "#a1a09f", rim: "rim_serv911_03", tyre: "tyre_truck_001", spec: "3eb95635", item: "5c9a1f3d" }, { preset: "e446408d", kit: "", colour: "#1c1c1c", rim: "rim_serv911_01", tyre: "tyre_car_001", spec: "3eb95635", item: "5c9a1f3d", key: "e446408d-pushbar", label: "Push bar" }] },
+          { hash: "81e38f7f", model: "avarus", name: "Avarus", make: "LCC", class: 8, kits: [{ preset: "7", kit: "8", colour: "#45384f", rim: "rim_motorbike_street_002", tyre: "tyre_motorbike_american_001" }] },
+        ],
       });
     case "saves_editor_stats":
       return r({ total: 23760, matched: 2, rows: [

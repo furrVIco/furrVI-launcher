@@ -308,6 +308,21 @@ pub fn larp_release(dir: &Path) -> Option<PathBuf> {
     (exe.is_file() && !dir.join("Cargo.toml").is_file()).then_some(exe)
 }
 
+/// A ready-to-run VIctory fork (a folder with victory.exe, or a renamed host like darner.exe, and no source):
+/// nothing to build, it plays as it is. Backups beside it (`victory-before-x.exe`, `victory.exe.bak-…`) are
+/// not the program.
+pub fn victory_release(dir: &Path) -> Option<PathBuf> {
+    if dir.join("Cargo.toml").is_file() || larp_release(dir).is_some() {
+        return None;
+    }
+    ["victory.exe", "darner.exe"].iter().map(|n| dir.join(n)).find(|e| e.is_file())
+}
+
+/// A folder that plays as it is: a larp release or a ready-made VIctory fork.
+pub fn ready_to_run(dir: &Path) -> Option<PathBuf> {
+    larp_release(dir).or_else(|| victory_release(dir))
+}
+
 /// Microsoft's Agility SDK runtime (`D3D12\D3D12Core.dll`) beside a built larp.exe: larp's build exports
 /// D3D12SDKVersion 620, and without that folder Windows makes no D3D12 device. Not in its source: the nuget package
 /// `Microsoft.Direct3D.D3D12` 1.620.2 (redistributable), downloaded once into the build's target\release.
@@ -357,7 +372,7 @@ pub fn logs_dir(b: &CustomBuild) -> PathBuf {
 
 /// The built host: `target\release\victory.exe`, else another `victory*.exe` there.
 pub fn find_exe(dir: &Path) -> Option<PathBuf> {
-    if let Some(exe) = larp_release(dir) {
+    if let Some(exe) = ready_to_run(dir) {
         return Some(exe);
     }
     let rel = dir.join(r"target\release");
@@ -463,6 +478,10 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
         if let Some(exe) = larp_release(&dir) {
             note(&format!("Ready-to-run larp release ({}): nothing to build.", exe.display()));
             return set(Step::Done, "Ready-to-run larp release: nothing to build.");
+        }
+        if let Some(exe) = victory_release(&dir) {
+            note(&format!("Ready-made build ({}): nothing to build.", exe.display()));
+            return set(Step::Done, "Ready-made build: nothing to build.");
         }
         let tools = toolchain::check();
         if tools.missing() {
@@ -812,6 +831,23 @@ mod tests {
         // a VIctory fork is not larp
         std::fs::write(ws.join(r"apps\larp\Cargo.toml"), "[package]\nname = \"victory\"\n").unwrap();
         assert!(!is_larp(ws));
+    }
+
+    #[test]
+    fn victory_release_is_recognised() {
+        let dir = std::env::temp_dir().join(format!("furrvi-victory-release-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("victory-before-dilih.exe"), b"MZ").unwrap();
+        std::fs::write(dir.join("victory.exe.bak-before-harp"), b"MZ").unwrap();
+        assert!(victory_release(&dir).is_none(), "backups are not the program");
+        std::fs::write(dir.join("victory.exe"), b"MZ").unwrap();
+        assert_eq!(victory_release(&dir), Some(dir.join("victory.exe")));
+        assert_eq!(find_exe(&dir), Some(dir.join("victory.exe")));
+        assert!(!is_larp(&dir));
+        std::fs::write(dir.join("Cargo.toml"), b"[workspace]").unwrap();
+        assert!(victory_release(&dir).is_none(), "a source tree is built, not played as it is");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
+  Wrench,
   AlertTriangle,
   Braces,
   Car,
@@ -16,15 +17,18 @@ import {
   MapPin,
   Mars,
   Package,
+  Plus,
   RefreshCw,
   Save,
   Search,
   Shield,
   Sparkles,
+  Trash2,
+  Undo2,
   Venus,
   Wallet,
 } from "lucide-react";
-import type { SaveCharacter, SaveEditorState, SaveEditRequest, SaveItem, SaveLocation, SavePlace, SaveStatRow } from "@/types/api";
+import type { GarageCatalog, GarageModel, SaveCharacter, SaveEditorState, SaveEditRequest, SaveGarage, SaveGarageVehicle, SaveItem, SaveModSlot, SaveLocation, SavePlace, SaveStatRow } from "@/types/api";
 import { api } from "@/services/api";
 import { useApp } from "@/stores/app";
 import { Callout, Spinner } from "@/components/ui/primitives";
@@ -37,7 +41,7 @@ import { tr } from "@/lib/i18n";
 
 const usd = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
 const who = (c: number) => (c === 1 ? "Lucia" : "Jason");
-type Tab = "money" | "world" | "character" | "inventory" | "stats" | "advanced";
+type Tab = "money" | "world" | "character" | "inventory" | "garage" | "stats" | "advanced";
 type Icon = ComponentType<{ className?: string }>;
 const TIERS = ["Standard", "Silver", "Gold", "Black"];
 const GROWTH = ["Health capacity", "Stamina capacity", "Melee stamina capacity", "Focus capacity"];
@@ -214,6 +218,20 @@ interface StatDraft {
   value: string;
   label: string;
 }
+/** A model and kit chosen for a swap or an add. */
+interface GaragePick {
+  model: string;
+  kit: string;
+  label: string;
+  colour: string;
+}
+interface GarageDraft {
+  swaps: Record<string, GaragePick>;
+  removes: string[];
+  adds: (GaragePick & { garage: string })[];
+  /** Per vehicle, the option (part id; empty for none) each changed part group takes. */
+  mods: Record<string, Record<number, string>>;
+}
 interface Draft {
   bankTier: number;
   bank: number;
@@ -229,8 +247,11 @@ interface Draft {
   items: Record<string, number>;
   stats: Record<string, StatDraft>;
   raw: { section: string; path: string[]; value: string }[];
+  garage: GarageDraft;
 }
 
+/** "Bravado Gauntlet", or just the name when it already says the make. */
+const carName = (make: string, name: string) => (make && !name.toLowerCase().startsWith(make.toLowerCase()) ? `${make} ${name}` : name);
 const itemKey = (i: { character: number; item: string }) => `${i.character}:${i.item}`;
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -250,6 +271,7 @@ function draftOf(s: SaveEditorState): Draft {
     items: Object.fromEntries([...s.items, ...s.missingItems].map((i) => [itemKey(i), i.value])),
     stats: {},
     raw: [],
+    garage: { swaps: {}, removes: [], adds: [], mods: {} },
   };
 }
 
@@ -287,6 +309,15 @@ function requestOf(s: SaveEditorState, d: Draft, b: Draft): SaveEditRequest {
   const stats = Object.values(d.stats).filter((x) => x.value !== x.old);
   if (stats.length) r.stats = stats.map(({ group, row, old, value }) => ({ group, row, old, value }));
   if (d.raw.length) r.raw = d.raw;
+  const g = d.garage;
+  const swaps = Object.entries(g.swaps)
+    .filter(([id]) => !g.removes.includes(id))
+    .map(([vehicle, p]) => ({ vehicle, model: p.model, kit: p.kit }));
+  // a swapped or removed vehicle takes no mods
+  const mods = Object.entries(g.mods)
+    .filter(([id]) => !g.removes.includes(id) && !g.swaps[id])
+    .flatMap(([vehicle, m]) => Object.entries(m).map(([group, part]) => ({ vehicle, group: Number(group), part })));
+  if (swaps.length || g.removes.length || g.adds.length || mods.length) r.garage = { swaps, removes: g.removes, adds: g.adds.map(({ garage, model, kit }) => ({ garage, model, kit })), mods };
   return r;
 }
 
@@ -312,6 +343,17 @@ function describe(r: SaveEditRequest, s: SaveEditorState, d: Draft): string[] {
   }
   for (const x of Object.values(d.stats).filter((x) => x.value !== x.old)) out.push(`Stat ${x.label} → ${x.value}`);
   for (const x of r.raw ?? []) out.push(`${x.section} ${x.path.join(" / ")} → ${x.value}`);
+  const car = (id: string) => {
+    const v = s.garage.vehicles.find((x) => x.id === id);
+    return v ? carName(v.make, v.name) + (v.plate ? ` (${v.plate})` : "") : "vehicle";
+  };
+  for (const x of r.garage?.swaps ?? []) out.push(`Garage: ${car(x.vehicle)} → ${d.garage.swaps[x.vehicle].label}`);
+  for (const x of r.garage?.mods ?? []) {
+    const slot = s.garage.vehicles.find((v) => v.id === x.vehicle)?.mods?.find((m) => m.group === x.group);
+    out.push(`Garage: ${car(x.vehicle)}: ${slot?.label ?? "part"} → ${slot?.options.find((o) => o.part === x.part)?.label ?? "none"}`);
+  }
+  for (const id of r.garage?.removes ?? []) out.push(`Garage: remove ${car(id)}`);
+  for (const a of r.garage ? d.garage.adds : []) out.push(`Garage: add ${a.label} to ${s.garage.garages.find((x) => x.id === a.garage)?.label ?? "garage"}`);
   return out;
 }
 
@@ -441,6 +483,7 @@ export function SaveEditor({ locations }: { locations: SaveLocation[] }) {
               { id: "world", label: "World" },
               { id: "character", label: "Character" },
               { id: "inventory", label: "Inventory" },
+              { id: "garage", label: "Garage" },
               { id: "stats", label: "Stats" },
               { id: "advanced", label: "Advanced" },
             ]}
@@ -450,6 +493,7 @@ export function SaveEditor({ locations }: { locations: SaveLocation[] }) {
           {tab === "world" && <WorldTab state={state} draft={draft} base={base} set={set} loc={loc} slot={slot} />}
           {tab === "character" && <CharacterTab state={state} draft={draft} base={base} set={set} />}
           {tab === "inventory" && <InventoryTab state={state} draft={draft} base={base} set={set} />}
+          {tab === "garage" && <GarageTab state={state} draft={draft} set={set} />}
           {tab === "stats" && <StatsTab loc={loc} slot={slot} state={state} draft={draft} set={set} />}
           {tab === "advanced" && <AdvancedTab loc={loc} slot={slot} state={state} pending={draft.raw} onAdd={(r) => set({ raw: [...draft.raw, r] })} onClear={() => set({ raw: [] })} />}
 
@@ -470,8 +514,8 @@ export function SaveEditor({ locations }: { locations: SaveLocation[] }) {
             }
           >
             <ul className="max-h-[40vh] space-y-1.5 overflow-auto text-[13px] text-strong">
-              {changes.map((c) => (
-                <li key={c} className="flex gap-2">
+              {changes.map((c, i) => (
+                <li key={`${i}:${c}`} className="flex gap-2">
                   <span className="text-brand-hi">•</span> {tr(c)}
                 </li>
               ))}
@@ -886,6 +930,401 @@ function InventoryTab({ state, draft, base, set }: TabProps) {
         <ItemTable title="Consumables" icon={Package} rows={all.filter((r) => r.item.kind === "consumable")} draft={draft} base={base} set={set} showWho />
       </div>
       <p className="text-[12px] text-muted">{tr("Amounts stop at the most the game keeps. An item a character doesn't carry yet is added beside one of the same kind; the game may drop ammo for a gun the character doesn't own.")}</p>
+    </div>
+  );
+}
+
+// ---- Garage -----------------------------------------------------------------------------------------
+
+function Swatch({ colour, className }: { colour?: string | null; className?: string }) {
+  return (
+    <span className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/[0.05] ring-1 ring-inset ring-white/20", className)} style={colour ? { backgroundColor: colour } : undefined}>
+      {!colour && <Car className="h-4 w-4 text-muted" />}
+    </span>
+  );
+}
+
+function RowButton({ onClick, disabled, title, danger, children }: { onClick: () => void; disabled?: boolean; title?: string; danger?: boolean; children: ReactNode }) {
+  return (
+    <span title={title}>
+      <button
+        type="button"
+        onClick={onClick}
+        disabled={disabled}
+        className={cn(
+          "flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-white/[0.06] px-3 text-[12.5px] font-medium text-strong ring-1 ring-inset ring-white/[0.12] transition-colors hover:bg-white/[0.11] disabled:cursor-default disabled:opacity-35 disabled:hover:bg-white/[0.06]",
+          danger && !disabled && "hover:bg-bad/15 hover:text-bad",
+        )}
+      >
+        {children}
+      </button>
+    </span>
+  );
+}
+
+const partName = (s: string) => s.replace(/^(rim|tyre)_/, "").replaceAll("_", " ");
+
+/** Pick a model and one of the kits the game defines for it. */
+function VehiclePicker({ cat, title, description, action, onPick, onClose }: { cat: GarageCatalog; title: string; description: string; action: string; onPick: (p: GaragePick) => void; onClose: () => void }) {
+  const [query, setQuery] = useState("");
+  const [cls, setCls] = useState<number | null>(null);
+  const [model, setModel] = useState<GarageModel | null>(null);
+  const [kit, setKit] = useState(0);
+  const q = query.trim().toLowerCase();
+  const list = useMemo(
+    () =>
+      cat.models
+        .filter((m) => (cls == null || m.class === cls) && (!q || `${m.make} ${m.name} ${m.model}`.toLowerCase().includes(q)))
+        .sort((a, b) => carName(a.make, a.name).localeCompare(carName(b.make, b.name))),
+    [cat, cls, q],
+  );
+  const className = (id: number) => cat.classes.find((c) => c.id === id)?.name ?? "";
+  const k = model?.kits[kit];
+  return (
+    <Dialog
+      open
+      wide
+      onOpenChange={(o) => !o && onClose()}
+      title={title}
+      description={description}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {tr("Cancel")}
+          </Button>
+          <Button variant="primary" disabled={!model || !k} onClick={() => model && k && onPick({ model: model.hash, kit: k.kit || k.key || k.preset, label: carName(model.make, model.name), colour: k.colour })}>
+            {tr(action)}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-3 py-1">
+        <label className="flex h-10 items-center gap-2 rounded-xl bg-black/30 px-3.5 ring-1 ring-inset ring-white/[0.12] focus-within:ring-brand/60">
+          <Search className="h-4 w-4 text-muted" />
+          <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Search vehicles")} spellCheck={false} className="w-full bg-transparent text-[13px] text-strong placeholder:text-white/35" style={{ outline: "none" }} />
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          <Chip on={cls == null} onClick={() => setCls(null)}>
+            {tr("All")}
+          </Chip>
+          {cat.classes.map((c) => (
+            <Chip key={c.id} on={cls === c.id} onClick={() => setCls(c.id)}>
+              {tr(c.name)}
+            </Chip>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="h-[34vh] overflow-y-auto rounded-xl bg-black/25 p-1.5 ring-1 ring-inset ring-white/[0.08]">
+            {list.map((m) => (
+              <button
+                key={m.hash}
+                type="button"
+                onClick={() => {
+                  setModel(m);
+                  setKit(0);
+                }}
+                className={cn("flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px]", model?.hash === m.hash ? "bg-brand/20 text-strong" : "text-soft hover:bg-white/[0.06] hover:text-strong")}
+              >
+                <Swatch colour={m.kits[0]?.colour} className="h-5 w-5" />
+                <span className="min-w-0 flex-1 truncate">{carName(m.make, m.name)}</span>
+                <span className="shrink-0 text-[11px] text-muted">{tr(className(m.class))}</span>
+              </button>
+            ))}
+            {!list.length && <p className="p-3 text-[12.5px] text-muted">{tr("No vehicle matches.")}</p>}
+          </div>
+          <div className="h-[34vh] overflow-y-auto rounded-xl bg-black/25 p-4 ring-1 ring-inset ring-white/[0.08]">
+            {model && k ? (
+              <>
+                <div className="text-[16px] font-semibold text-strong">{carName(model.make, model.name)}</div>
+                <div className="text-[12px] text-muted">{tr(className(model.class))}</div>
+                <div className="mt-4 text-[12px] font-medium text-soft">
+                  {k.kit ? (model.kits.length === 1 ? tr("Kit") : tr("Kit {0} of {1}", tr(kit + 1), tr(model.kits.length))) : model.kits.length === 1 ? tr("Build") : tr("Build {0} of {1}", tr(kit + 1), tr(model.kits.length))}
+                  {k.label && <span className="ml-1.5 rounded-md bg-brand/15 px-1.5 py-0.5 text-[11px] text-brand-hi ring-1 ring-inset ring-brand/30">{tr(k.label)}</span>}
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2.5 p-0.5">
+                  {model.kits.map((x, i) => (
+                    <button
+                      key={`${x.kit}:${i}`}
+                      type="button"
+                      aria-label={x.label ? tr(x.label) : tr("Kit {0}", tr(i + 1))}
+                      title={x.label ? `${x.colour} · ${tr(x.label)}` : x.colour}
+                      onClick={() => setKit(i)}
+                      className={cn("h-9 w-9 cursor-pointer rounded-full ring-inset", i === kit ? "outline-2 outline-offset-2 outline-brand ring-1 ring-white/30" : "ring-1 ring-white/25 hover:ring-white/60")}
+                      style={{ backgroundColor: x.colour }}
+                    />
+                  ))}
+                </div>
+                {(k.rim || k.tyre) && (
+                  <div className="mt-4 space-y-0.5 text-[12px] text-muted">
+                    {k.rim && <div>{tr("Wheels: {0}", partName(k.rim))}</div>}
+                    {k.tyre && <div>{tr("Tyres: {0}", partName(k.tyre))}</div>}
+                  </div>
+                )}
+                {k.kit ? (
+                  <p className="mt-4 text-[12px] leading-snug text-muted">{tr("A kit is a build the game itself defines for this model: its colour, wheels and parts.")}</p>
+                ) : (
+                  <p className="mt-4 text-[12px] leading-snug text-amber-300/90">{tr("The game has no kit for this build, so FurrVI writes it as a finished car with the game's own parts for it. New: check it in the game after saving.")}</p>
+                )}
+              </>
+            ) : (
+              <p className="text-[12.5px] text-muted">{tr("Pick a vehicle on the left.")}</p>
+            )}
+          </div>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+const MOD_KINDS: [SaveModSlot["kind"], string][] = [
+  ["performance", "Performance"],
+  ["wheels", "Wheels"],
+  ["body", "Body"],
+  ["lights", "Lights"],
+  ["interior", "Interior"],
+  ["other", "Other parts"],
+];
+
+/** The mod shop of one vehicle: each part group as a choice among the options the game defines for it. */
+function ModShop({ vehicle, picks, onChange, onClose }: { vehicle: SaveGarageVehicle; picks: Record<number, string>; onChange: (p: Record<number, string>) => void; onClose: () => void }) {
+  const slots = vehicle.mods ?? [];
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const changed = Object.keys(picks).length;
+  const pick = (s: SaveModSlot, part: string) => {
+    const next = { ...picks };
+    if (part === s.current) delete next[s.group];
+    else next[s.group] = part;
+    onChange(next);
+  };
+  return (
+    <Dialog
+      open
+      wide
+      onOpenChange={(o) => !o && onClose()}
+      title={tr("Mod shop: {0}", carName(vehicle.make, vehicle.name))}
+      description={tr("Every part group the game defines for this vehicle, with the options that fit it as it is now. Nothing is charged.")}
+      footer={
+        <>
+          <Button variant="ghost" disabled={!changed} onClick={() => onChange({})}>
+            {tr("Reset")}
+          </Button>
+          <Button variant="primary" onClick={onClose}>
+            {changed ? tr("Keep {0} change(s)", changed) : tr("Done")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4 py-1">
+        <label className="flex h-10 items-center gap-2 rounded-xl bg-black/30 px-3.5 ring-1 ring-inset ring-white/[0.12] focus-within:ring-brand/60">
+          <Search className="h-4 w-4 text-muted" />
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={tr("Search parts")} spellCheck={false} className="w-full bg-transparent text-[13px] text-strong placeholder:text-white/35" style={{ outline: "none" }} />
+        </label>
+        <div className="max-h-[52vh] space-y-5 overflow-y-auto overflow-x-hidden pr-1">
+          {MOD_KINDS.map(([kind, title]) => {
+            const list = slots.filter((s) => s.kind === kind && (!q || s.label.toLowerCase().includes(q) || s.options.some((o) => o.label.toLowerCase().includes(q))));
+            if (!list.length) return null;
+            return (
+              <div key={kind}>
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">{tr(title)}</div>
+                <div className="grid grid-cols-1 gap-x-4 gap-y-2.5 sm:grid-cols-2">
+                  {list.map((s) => {
+                    const value = picks[s.group] ?? s.current;
+                    const options = [...(s.canClear || !s.current ? [{ value: "", label: kind === "performance" ? "Stock" : "None" }] : []), ...s.options.map((o) => ({ value: o.part, label: o.stock ? `${o.label} (factory)` : o.label }))];
+                    return (
+                      <div key={s.group} className="flex items-center gap-2.5">
+                        <span className={cn("min-w-0 flex-1 truncate text-[12.5px]", s.group in picks ? "font-medium text-brand-hi" : "text-soft")} title={s.label}>
+                          {s.label}
+                        </span>
+                        <Select label={s.label} className="h-9 w-[190px] rounded-lg text-[12.5px]" value={value} onChange={(v) => pick(s, v)} options={options} />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <p className="text-[12px] leading-snug text-amber-300/90">
+          {tr("New: check the vehicle in the game after saving. Most options have no name in the game's data, so they are numbered in the game's own order. Your saves are backed up before every write.")}
+        </p>
+      </div>
+    </Dialog>
+  );
+}
+
+function GarageTab({ state, draft, set }: Omit<TabProps, "base">) {
+  const g = state.garage;
+  const dg = draft.garage;
+  const [cat, setCat] = useState<GarageCatalog | null>(null);
+  const [picking, setPicking] = useState<{ vehicle: SaveGarageVehicle } | { garage: SaveGarage } | null>(null);
+  const [shop, setShop] = useState<SaveGarageVehicle | null>(null);
+  useEffect(() => {
+    void api.saveGarageCatalog().then(setCat, () => setCat({ classes: [], models: [] }));
+  }, []);
+  const setG = (p: Partial<GarageDraft>) => set({ garage: { ...dg, ...p } });
+  const owned = g.vehicles.filter((v) => v.id);
+  const world = g.vehicles.filter((v) => !v.id);
+  /** Spots of a garage still free, counting what this draft removes and adds. */
+  const room = (x: SaveGarage, removes = dg.removes, adds = dg.adds) => x.free + owned.filter((v) => v.garage === x.id && removes.includes(v.id)).length - adds.filter((a) => a.garage === x.id).length;
+  const undo = (v: SaveGarageVehicle) => {
+    const swaps = { ...dg.swaps };
+    delete swaps[v.id];
+    const mods = { ...dg.mods };
+    delete mods[v.id];
+    const removes = dg.removes.filter((x) => x !== v.id);
+    // a vehicle that stays takes its spot back from what was to be added there
+    let adds = dg.adds;
+    const home = g.garages.find((x) => x.id === v.garage);
+    while (home && room(home, removes, adds) < 0) {
+      const last = adds.map((a) => a.garage).lastIndexOf(home.id);
+      adds = adds.filter((_, i) => i !== last);
+    }
+    setG({ swaps, removes, adds, mods });
+  };
+  const choose = (p: GaragePick) => {
+    if (!picking) return;
+    if ("vehicle" in picking) setG({ swaps: { ...dg.swaps, [picking.vehicle.id]: p } });
+    else setG({ adds: [...dg.adds, { ...p, garage: picking.garage.id }] });
+    setPicking(null);
+  };
+
+  if (g.blocker) return <Callout>{tr(g.blocker)}</Callout>;
+  const row = "flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-white/[0.06] py-3.5 first:border-0 first:pt-0 last:pb-0";
+  const plate = (p: string) => p && <span className="rounded-md bg-white/[0.07] px-1.5 py-0.5 font-mono text-[11px] text-soft ring-1 ring-inset ring-white/10">{p}</span>;
+  return (
+    <div className="space-y-4">
+      <Callout tone="info">
+        {tr("The garage is new. A swapped or added vehicle is handed over as one of the game's own kits, and the game builds it the first time the save loads. Your saves are backed up before every write: if a vehicle looks wrong in the game, restore the backup on the Manage tab.")}
+      </Callout>
+
+      <Card icon={Car} title="Vehicles" hint="Change a vehicle's parts as a mod shop would, swap it for another model, or take it out of the save. A swapped vehicle keeps its place and its trunk; its mods and its plate go.">
+        {!owned.length && <p className="text-[13px] text-muted">{tr("This save holds no vehicle yet.")}</p>}
+        {owned.map((v) => {
+          const swap = dg.swaps[v.id];
+          const removed = dg.removes.includes(v.id);
+          const modded = !swap && !removed ? Object.keys(dg.mods[v.id] ?? {}).length : 0;
+          return (
+            <div key={v.id} className={row}>
+              <Swatch colour={swap && !removed ? swap.colour : v.colour} className={removed ? "opacity-40" : undefined} />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-[14px] font-medium text-strong">
+                  <span className={cn(removed && "text-muted line-through")}>{carName(v.make, v.name)}</span>
+                  {plate(v.plate)}
+                  {!v.built && (
+                    <span className="rounded-md bg-brand/15 px-1.5 py-0.5 text-[11px] text-brand-hi ring-1 ring-inset ring-brand/30" title={tr("The game has not built this vehicle yet: it will, from its kit, when the save loads.")}>
+                      {tr("Kit")}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 text-[12px] text-muted">{tr(v.place)}</div>
+                {swap && !removed && <div className="mt-1 text-[12.5px] font-medium text-brand-hi">→ {swap.label}</div>}
+                {swap && !removed && v.caution && <div className="mt-0.5 text-[12px] text-amber-300">{tr(v.caution)}</div>}
+                {modded > 0 && <div className="mt-1 text-[12.5px] font-medium text-brand-hi">{tr("{0} mod change(s)", modded)}</div>}
+                {removed && <div className="mt-1 text-[12.5px] font-medium text-bad">{tr("Will be removed")}</div>}
+              </div>
+              <div className="flex items-center gap-2">
+                {(swap || removed || modded > 0) && (
+                  <RowButton onClick={() => undo(v)}>
+                    <Undo2 className="h-3.5 w-3.5" /> {tr("Undo")}
+                  </RowButton>
+                )}
+                {!removed && !swap && v.canEdit && (
+                  <RowButton
+                    disabled={!v.mods?.length}
+                    title={!v.built ? tr("The game has not built this vehicle yet. Drive it once in the game, then its parts can be changed here.") : !v.mods?.length ? tr("FurrVI has no mod list for this vehicle.") : undefined}
+                    onClick={() => setShop(v)}
+                  >
+                    <Wrench className="h-3.5 w-3.5" /> {tr("Mods")}
+                  </RowButton>
+                )}
+                {!removed && v.canEdit && (
+                  <RowButton disabled={!cat} onClick={() => setPicking({ vehicle: v })}>
+                    <RefreshCw className="h-3.5 w-3.5" /> {tr("Swap")}
+                  </RowButton>
+                )}
+                {!removed && v.canEdit && (
+                  <RowButton danger disabled={!!v.removeBlocker} title={v.removeBlocker ? tr(v.removeBlocker) : undefined} onClick={() => setG({ removes: [...dg.removes, v.id] })}>
+                    <Trash2 className="h-3.5 w-3.5" /> {tr("Remove")}
+                  </RowButton>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </Card>
+
+      <Card icon={Landmark} title="Garages" hint="Add a vehicle to a free spot of a garage this save owns.">
+        {!g.garages.length && <p className="text-[13px] text-muted">{tr("This save owns no garage yet. Buy one in the game, then vehicles can be added here.")}</p>}
+        {g.garages.map((x) => {
+          const left = Math.max(0, room(x));
+          return (
+            <div key={x.id} className={row}>
+              <div className="min-w-0 flex-1">
+                <div className="text-[14px] font-medium text-strong">{tr(x.label)}</div>
+                <div className="mt-0.5 text-[12px] text-muted">{x.capacity === 1 ? (left ? tr("1 spot, free") : tr("1 spot, taken")) : tr("{0} of {1} spots free", tr(left), tr(x.capacity))}</div>
+                {dg.adds.map(
+                  (a, i) =>
+                    a.garage === x.id && (
+                      <div key={i} className="mt-2 flex items-center gap-2 text-[12.5px] font-medium text-brand-hi">
+                        <Swatch colour={a.colour} className="h-5 w-5" />+ {a.label}
+                        <button type="button" title={tr("Undo")} onClick={() => setG({ adds: dg.adds.filter((_, n) => n !== i) })} className="cursor-pointer rounded-md p-1 text-muted hover:bg-white/[0.08] hover:text-strong">
+                          <Undo2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ),
+                )}
+              </div>
+              <RowButton disabled={!cat || left <= 0} title={left <= 0 ? tr("This garage is full.") : undefined} onClick={() => setPicking({ garage: x })}>
+                <Plus className="h-3.5 w-3.5" /> {tr("Add vehicle")}
+              </RowButton>
+            </div>
+          );
+        })}
+      </Card>
+
+      {world.length > 0 && (
+        <Card icon={MapPin} title="Parked in the world" hint="Vehicles the game left where they were parked. They are not in a garage, so FurrVI lists them but does not change them.">
+          {world.map((v, i) => (
+            <div key={i} className={row}>
+              <Swatch colour={v.colour} />
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-[14px] font-medium text-strong">
+                {carName(v.make, v.name)}
+                {plate(v.plate)}
+              </div>
+            </div>
+          ))}
+        </Card>
+      )}
+
+      {shop && (
+        <ModShop
+          vehicle={shop}
+          picks={dg.mods[shop.id] ?? {}}
+          onChange={(p) => {
+            const mods = { ...dg.mods };
+            if (Object.keys(p).length) mods[shop.id] = p;
+            else delete mods[shop.id];
+            setG({ mods });
+          }}
+          onClose={() => setShop(null)}
+        />
+      )}
+
+      {picking && cat && (
+        <VehiclePicker
+          cat={cat}
+          title={"vehicle" in picking ? "Swap vehicle" : "Add vehicle"}
+          description={
+            "vehicle" in picking
+              ? tr("{0} keeps its place, its trunk and what is in it.", carName(picking.vehicle.make, picking.vehicle.name))
+              : tr("Goes into {0}.", tr(picking.garage.label))
+          }
+          action={"vehicle" in picking ? "Swap" : "Add"}
+          onPick={choose}
+          onClose={() => setPicking(null)}
+        />
+      )}
     </div>
   );
 }

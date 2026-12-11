@@ -21,6 +21,8 @@ use std::path::{Path, PathBuf};
 
 pub mod extra;
 mod fogmap;
+pub mod garage;
+pub mod mods;
 
 const DECOMPRESS_CAP: usize = 1 << 26;
 /// The most a story save's JSAV may grow to: the Autosave's slot holds about this much.
@@ -1056,6 +1058,7 @@ pub struct EditorState {
     pub jsav_max: usize,
     #[serde(flatten)]
     pub extra: extra::ExtraState,
+    pub garage: garage::GarageState,
 }
 
 fn character_name(n: usize) -> &'static str {
@@ -1076,7 +1079,7 @@ fn section_name(id: u32) -> &'static str {
         SEC_SPAWN => "Spawn point",
         SEC_PED => "Player",
         SEC_LOOKS => "Outfits",
-        0x7e56_d644 => "Vehicles (checksummed: do not edit)",
+        0x7e56_d644 => "Vehicles (checksummed: use the Garage tab)",
         0x029b_bf82 => "Version",
         0x6ac5_93ca => "Map fog",
         0x22a8_7829 => "Character attributes",
@@ -1137,6 +1140,7 @@ pub fn state(slot: &str, revision: u32, data: &[u8], blob1: Option<&[u8]>, opene
         jsav_size: opened.jsav.len(),
         jsav_max: JSAV_MAX,
         extra: extra::state(&j, &opened.jsav),
+        garage: garage::state(&j),
     })
 }
 
@@ -1191,6 +1195,9 @@ pub struct EditRequest {
     pub raw: Vec<RawEdit>,
     #[serde(flatten)]
     pub extra: extra::ExtraEdits,
+    /// Vehicles to swap, remove and add.
+    #[serde(default)]
+    pub garage: garage::GarageEdits,
 }
 
 /// Applies `req` to a JSAV; returns the new JSAV and what changed.
@@ -1434,11 +1441,14 @@ pub fn apply(jsav: &[u8], req: &EditRequest) -> Result<(Vec<u8>, Vec<String>), S
     // position, map, characters, armour by value, items, every stat
     extra::apply(&mut j, &req.extra, &mut log)?;
 
+    // vehicles
+    garage::apply(&mut j, &req.garage, &mut log)?;
+
     // single values, by path
     for r in &req.raw {
         let id = u32::from_str_radix(r.section.trim_start_matches("0x"), 16).map_err(|_| "Bad section id.")?;
         if id == 0x7e56_d644 {
-            return Err("The vehicles section carries its own checksum; FurrVI doesn't edit it.".into());
+            return Err("The vehicles section carries its own checksum; use the Garage tab for vehicles.".into());
         }
         let new: Value = serde_json::from_str(&r.value).map_err(|_| format!("{} is not a JSON value.", r.value))?;
         if new.is_object() || new.is_array() {
@@ -1570,6 +1580,107 @@ mod tests {
         assert_eq!(again, edited, "{log2:?}");
     }
 
+    /// The garage on a real save (FURRVI_TEST_SAVE): a vehicle added to every garage with room, one garage vehicle
+    /// swapped, the others that may go removed; sealed, opened again and read back. Nothing else may change.
+    #[test]
+    fn live_garage_edits() {
+        let Ok(p) = std::env::var("FURRVI_TEST_SAVE") else { return };
+        let cipher = SaveCipher::from_exe(Path::new(&std::env::var("FURRVI_TEST_EXE").unwrap())).unwrap();
+        let keys = SignKeys::find(&[PathBuf::from(std::env::var("FURRVI_TEST_KEYS").unwrap())]).unwrap();
+        let data = std::fs::read(&p).unwrap();
+        let o = open(&cipher, Some(&keys), &data).unwrap();
+        let st = state("SARC", 1, &data, Some(&save_game_header(&data)), &o, Ok(&keys)).unwrap();
+        let g = &st.garage;
+        assert!(g.blocker.is_none(), "{:?}", g.blocker);
+        let cat = garage::choices();
+        let (a, b) = (&cat.models[0], &cat.models[cat.models.len() / 2]);
+        let parked: Vec<_> = g.vehicles.iter().filter(|v| v.kind == "garage").collect();
+        let swapped = parked.first().copied();
+        let removed: Vec<_> = parked.iter().skip(1).filter(|v| v.remove_blocker.is_none()).map(|v| v.id.clone()).collect();
+        let into: Vec<_> = g.garages.iter().filter(|x| x.free > 0).collect();
+        let req = EditRequest {
+            garage: garage::GarageEdits {
+                swaps: swapped.iter().map(|v| garage::Swap { vehicle: v.id.clone(), model: b.hash.clone(), kit: b.kits[0].kit.clone() }).collect(),
+                removes: removed.clone(),
+                adds: into.iter().map(|x| garage::Add { garage: x.id.clone(), model: a.hash.clone(), kit: a.kits[0].kit.clone() }).collect(),
+                mods: vec![],
+            },
+            ..Default::default()
+        };
+        let (edited, log) = apply(&o.jsav, &req).unwrap();
+        eprintln!("{}", log.join("\n"));
+        assert_eq!(log.len(), swapped.iter().count() + removed.len() + into.len());
+        let sealed = seal(&cipher, &keys, &o.header, &edited).unwrap();
+        let back = open(&cipher, Some(&keys), &sealed).unwrap();
+        assert_eq!(back.jsav, edited);
+        assert_eq!(back.tag_ok, Some(true));
+        let st2 = state("SARC", 1, &sealed, Some(&save_game_header(&sealed)), &back, Ok(&keys)).unwrap();
+        assert!(st2.can_write);
+        let g2 = &st2.garage;
+        assert!(g2.blocker.is_none(), "{:?}", g2.blocker);
+        assert_eq!(g2.vehicles.len(), g.vehicles.len() + into.len() - removed.len());
+        if let Some(v) = swapped {
+            let now = g2.vehicles.iter().find(|x| x.id == v.id).unwrap();
+            assert_eq!((now.name.as_str(), now.place.as_str(), now.built, now.colour.as_deref()), (b.name.as_str(), v.place.as_str(), false, Some(b.kits[0].colour.as_str())));
+        }
+        assert!(removed.iter().all(|id| !g2.vehicles.iter().any(|v| v.id == *id)));
+        for x in &into {
+            let new: Vec<_> = g2.vehicles.iter().filter(|v| v.garage.as_deref() == Some(x.id.as_str()) && !g.vehicles.iter().any(|o| o.id == v.id)).collect();
+            assert_eq!(new.len(), 1, "{}", x.label);
+            assert_eq!((new[0].name.as_str(), new[0].built, new[0].remove_blocker.as_deref()), (a.name.as_str(), false, None));
+        }
+        // the vehicles that were left alone read as before, and so does the rest of the save
+        for v in g.vehicles.iter().filter(|v| Some(v.id.as_str()) != swapped.map(|s| s.id.as_str()) && !removed.contains(&v.id)) {
+            let now = g2.vehicles.iter().find(|x| x.id == v.id && x.plate == v.plate && x.name == v.name).unwrap();
+            assert_eq!((now.place.as_str(), now.built, &now.remove_blocker), (v.place.as_str(), v.built, &v.remove_blocker));
+        }
+        let rest = |s: &EditorState| {
+            let mut v = serde_json::to_value(s).unwrap();
+            for k in ["garage", "sections", "jsavSize", "jsav_size"] {
+                v.as_object_mut().unwrap().remove(k);
+            }
+            v
+        };
+        assert_eq!(rest(&st), rest(&st2));
+        eprintln!("jsav {} → {} bytes; vehicles {} → {}", o.jsav.len(), edited.len(), g.vehicles.len(), g2.vehicles.len());
+        if let Ok(out) = std::env::var("FURRVI_TEST_OUT") {
+            std::fs::write(out, &sealed).unwrap();
+        }
+    }
+
+    /// A Montagne on a real save (FURRVI_TEST_SAVE) swapped to the Police Montagne: sealed, opened again and read
+    /// back as a finished police car with the same place, plate and trunk. FURRVI_TEST_OUT keeps the result.
+    #[test]
+    fn live_police_swap() {
+        let Ok(p) = std::env::var("FURRVI_TEST_SAVE") else { return };
+        let cipher = SaveCipher::from_exe(Path::new(&std::env::var("FURRVI_TEST_EXE").unwrap())).unwrap();
+        let keys = SignKeys::find(&[PathBuf::from(std::env::var("FURRVI_TEST_KEYS").unwrap())]).unwrap();
+        let data = std::fs::read(&p).unwrap();
+        let o = open(&cipher, Some(&keys), &data).unwrap();
+        let st = state("SARC", 1, &data, Some(&save_game_header(&data)), &o, Ok(&keys)).unwrap();
+        let Some(v) = st.garage.vehicles.iter().find(|v| v.model == "montagne") else { return };
+        let cat = garage::choices();
+        let pm = cat.models.iter().find(|m| m.name == "Police Montagne").unwrap();
+        let req = EditRequest {
+            garage: garage::GarageEdits { swaps: vec![garage::Swap { vehicle: v.id.clone(), model: pm.hash.clone(), kit: pm.kits[0].preset.clone() }], ..Default::default() },
+            ..Default::default()
+        };
+        let (edited, log) = apply(&o.jsav, &req).unwrap();
+        eprintln!("{}", log.join("\n"));
+        let sealed = seal(&cipher, &keys, &o.header, &edited).unwrap();
+        let back = open(&cipher, Some(&keys), &sealed).unwrap();
+        assert_eq!(back.tag_ok, Some(true));
+        let st2 = state("SARC", 1, &sealed, Some(&save_game_header(&sealed)), &back, Ok(&keys)).unwrap();
+        assert!(st2.can_write && st2.garage.blocker.is_none());
+        let now = st2.garage.vehicles.iter().find(|x| x.id == v.id).unwrap();
+        assert_eq!((now.name.as_str(), now.plate.as_str(), now.place.as_str(), now.built, &now.remove_blocker), ("Police Montagne", v.plate.as_str(), v.place.as_str(), true, &v.remove_blocker));
+        assert_eq!(st2.garage.vehicles.len(), st.garage.vehicles.len());
+        eprintln!("{} {} → {} {} at {}", v.name, v.plate, now.name, now.plate, now.place);
+        if let Ok(out) = std::env::var("FURRVI_TEST_OUT") {
+            std::fs::write(out, &sealed).unwrap();
+        }
+    }
+
     /// Research aid: writes every section of the saves in FURRVI_DUMP_SAVES (`;`-separated paths to `0` files) as
     /// text into FURRVI_DUMP_DIR/<n>/<id>.json. Skipped when the variable isn't set.
     #[test]
@@ -1587,6 +1698,46 @@ mod tests {
             for id in j.ids().collect::<Vec<_>>() {
                 std::fs::write(dir.join(format!("{id:08x}.json")), section_text(&o.jsav, &format!("{id:08x}")).unwrap()).unwrap();
             }
+        }
+    }
+
+    /// The mod shop on a real save (FURRVI_TEST_SAVE): every performance group of every built vehicle takes
+    /// another option, the save is sealed and opened again, and the options read back fitted.
+    #[test]
+    fn live_mod_shop() {
+        let Ok(p) = std::env::var("FURRVI_TEST_SAVE") else { return };
+        let cipher = SaveCipher::from_exe(Path::new(&std::env::var("FURRVI_TEST_EXE").unwrap())).unwrap();
+        let keys = SignKeys::find(&[PathBuf::from(std::env::var("FURRVI_TEST_KEYS").unwrap())]).unwrap();
+        let data = std::fs::read(&p).unwrap();
+        let o = open(&cipher, Some(&keys), &data).unwrap();
+        let st = state("SARC", 1, &data, Some(&save_game_header(&data)), &o, Ok(&keys)).unwrap();
+        let mut edits = Vec::new();
+        for v in st.garage.vehicles.iter().filter(|v| !v.id.is_empty()) {
+            for s in v.mods.iter().filter(|s| s.kind == "performance") {
+                let to = s.options.iter().rev().find(|o| o.part != s.current).unwrap();
+                edits.push(garage::ModEdit { vehicle: v.id.clone(), group: s.group, part: to.part.clone() });
+            }
+            eprintln!("{} ({}): {} part groups, {} performance", v.name, v.plate, v.mods.len(), v.mods.iter().filter(|s| s.kind == "performance").count());
+        }
+        if edits.is_empty() {
+            eprintln!("no built vehicle with a mod list in this save");
+            return;
+        }
+        let req = EditRequest { garage: garage::GarageEdits { mods: edits.clone(), ..Default::default() }, ..Default::default() };
+        let (edited, log) = apply(&o.jsav, &req).unwrap();
+        eprintln!("{}", log.join("\n"));
+        assert_eq!(log.iter().filter(|l| l.starts_with("Garage:")).count(), edits.len());
+        let sealed = seal(&cipher, &keys, &o.header, &edited).unwrap();
+        let back = open(&cipher, Some(&keys), &sealed).unwrap();
+        assert_eq!((back.jsav == edited, back.tag_ok), (true, Some(true)));
+        let st2 = state("SARC", 2, &sealed, Some(&save_game_header(&sealed)), &back, Ok(&keys)).unwrap();
+        assert!(st2.can_write && st2.garage.blocker.is_none());
+        assert_eq!(st2.garage.vehicles.len(), st.garage.vehicles.len());
+        for e in &edits {
+            let v = st2.garage.vehicles.iter().find(|v| v.id == e.vehicle).unwrap();
+            assert_eq!(v.mods.iter().find(|s| s.group == e.group).map(|s| s.current.as_str()), Some(e.part.as_str()), "{}", v.name);
+            let was = st.garage.vehicles.iter().find(|x| x.id == e.vehicle).unwrap();
+            assert_eq!((&v.plate, &v.place, v.built), (&was.plate, &was.place, true));
         }
     }
 
