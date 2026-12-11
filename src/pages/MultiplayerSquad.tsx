@@ -434,7 +434,7 @@ function CharacterChip({ value, onChange, locked }: { value: CharacterId; onChan
 function BuildChip({ squad, locked }: { squad: Squad; locked: boolean }) {
   const st = useSquad();
   const [open, setOpen] = useState(false);
-  const [opts, setOpts] = useState<BuildOption[]>(DEMO ? [{ value: "max", label: "MAX" }, { value: "custom:astra", label: "ASTRA" }, { value: "custom:potato", label: "POTATO" }, { value: "high", label: "HIGH" }] : []);
+  const [opts, setOpts] = useState<BuildOption[]>(DEMO ? [{ value: "max", label: "MAX" }, { value: "astra", label: "ASTRA" }, { value: "potato", label: "POTATO" }, { value: "high", label: "HIGH" }] : []);
   useEffect(() => {
     if (!DEMO && !locked) void buildOptions().then(setOpts);
   }, [locked]);
