@@ -7,6 +7,7 @@ import { DEMO } from "@/lib/demo";
 import { ShaderActivity } from "@/components/layout/ShaderActivity";
 import { Tip } from "@/components/ui/controls";
 import { SocialCorner } from "@/components/social/SocialCorner";
+import { GuestCorner, useGuest } from "@/components/layout/GuestLocked";
 
 import { tr } from "@/lib/i18n";
 const noDrag = { WebkitAppRegion: "no-drag" } as React.CSSProperties;
@@ -34,6 +35,7 @@ export function WindowControls() {
  * the window.
  */
 export function TitleBar() {
+  const guest = useGuest();
   const saving = useApp((s) => s.saving);
   return (
     <header data-tauri-drag-region className="drag-region relative z-30 flex h-[80px] shrink-0 items-center justify-between gap-4 pl-[clamp(24px,2.8vw,56px)] pr-2.5">
@@ -51,7 +53,7 @@ export function TitleBar() {
         <div style={noDrag} className="flex items-center gap-3">
           <ShaderActivity />
           <GameStatus />
-          <SocialCorner />
+          {guest ? <GuestCorner /> : <SocialCorner />}
         </div>
         <GlassWindowControls />
       </div>

@@ -27,8 +27,8 @@ const S = {
 type View = "signin" | "register" | "confirm" | "forgot" | "reset";
 
 /**
- * The sign-in screen. FurrVI needs an account: until one is signed in (with the current Terms of Service and
- * Privacy Policy accepted), App shows this instead of setup and the launcher. The session is kept on this computer,
+ * The sign-in screen. Until someone signs in (with the current Terms of Service and Privacy Policy accepted) or
+ * continues as a guest, App shows this instead of setup and the launcher. The session is kept on this computer,
  * so it only shows again after signing out or when the session can't be renewed.
  */
 export function Auth() {
@@ -79,6 +79,7 @@ function Unavailable() {
     <>
       <Heading title={tr("Sign-in unavailable")} />
       <Callout tone="bad" className="mt-6">{tr(AUTH_UNAVAILABLE ?? "")}{" "}{tr("Download FurrVI from its official releases to sign in.")}</Callout>
+      <GuestOption />
     </>
   );
 }
@@ -184,7 +185,7 @@ function SignIn({ email, setEmail, notice, go }: FormProps & { notice: string | 
   return (
     <form onSubmit={submit}>
       <div className="mt-3">
-        <Heading title={<>{tr("Sign in to")}{" "}<Wordmark size="lg" className="ml-[0.08em] [&>img]:h-[0.8em]" /></>} lead={tr("A FurrVI account is needed to use the launcher.")} />
+        <Heading title={<>{tr("Sign in to")}{" "}<Wordmark size="lg" className="ml-[0.08em] [&>img]:h-[0.8em]" /></>} lead={tr("Sign in for the Marketplace, multiplayer and friends.")} />
       </div>
       <Panel className="mt-6 space-y-4">
         {notice && <Callout tone="ok">{tr(notice)}</Callout>}
@@ -200,7 +201,29 @@ function SignIn({ email, setEmail, notice, go }: FormProps & { notice: string | 
         {tr("New to FurrVI?")}{" "}
         <button type="button" className={S.link} onClick={() => go("register")}>{tr("Create an account")}</button>
       </p>
+      <GuestOption />
     </form>
+  );
+}
+
+/**
+ * "Continue as guest": the launcher without an account. Playing, graphics, the menu, saves and tools all work; the
+ * Marketplace, multiplayer, friends and account settings ask to sign in (App, GuestLocked).
+ */
+function GuestOption() {
+  const continueAsGuest = useAuth((s) => s.continueAsGuest);
+  const [doc, setDoc] = useState<LegalDoc | null>(null);
+  return (
+    <div className="mt-6 border-t border-white/10 pt-5 text-center">
+      <Button type="button" variant="ghost" className={S.pill} onClick={continueAsGuest}>{tr("Continue as guest")}</Button>
+      <p className="mt-3 text-[length:clamp(12.5px,1.3vh,14px)] leading-snug text-white/55">
+        {tr("No Marketplace, multiplayer or friends without an account. You can sign in any time.")}{" "}
+        {tr("By continuing you agree to the")}{" "}
+        <button type="button" className={S.link} onClick={() => setDoc("terms")}>{tr(LEGAL.terms.title)}</button>
+        {"."}
+      </p>
+      <LegalDialog doc={doc} onClose={() => setDoc(null)} />
+    </div>
   );
 }
 

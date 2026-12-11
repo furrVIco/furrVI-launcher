@@ -19,6 +19,7 @@ const THEME_PICTURE: Partial<Record<string, string>> = { night: "/assets/home-he
 import { cn } from "@/lib/cn";
 import { Credits } from "@/components/settings/Credits";
 import { AccountPanel } from "@/components/settings/Account";
+import { GuestLocked, useGuest } from "@/components/layout/GuestLocked";
 import { FileText, ImagePlus, MoreHorizontal, Trash2, UserRound } from "lucide-react";
 import { LegalDialog } from "@/pages/Auth";
 import type { LegalDoc } from "@/lib/legal";
@@ -66,6 +67,7 @@ function PathRow({ label, value, valid, detail, onBrowse, onReset }: { label: st
 }
 
 export function Settings() {
+  const guest = useGuest();
   const config = useApp((s) => s.config)!;
   const boot = useApp((s) => s.boot);
   const update = useApp((s) => s.update);
@@ -325,7 +327,7 @@ export function Settings() {
         </div>
       )}
 
-      {tab === "account" && <AccountPanel />}
+      {tab === "account" && (guest ? <GuestLocked feature="account" /> : <AccountPanel />)}
 
       {tab === "about" && (
         <div className="grid items-start gap-[clamp(16px,1.8vh,24px)] @min-[1000px]:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">

@@ -29,6 +29,7 @@ import { Multiplayer } from "@/pages/Multiplayer";
 import { MultiplayerPreview } from "@/pages/MultiplayerPreview";
 import { Auth } from "@/pages/Auth";
 import { useAuth } from "@/stores/auth";
+import { GuestLocked } from "@/components/layout/GuestLocked";
 import { cn } from "@/lib/cn";
 import { DEMO } from "@/lib/demo";
 
@@ -89,10 +90,11 @@ export default function App() {
     if (!seeThrough) void setWindowShadow(true);
   }, [seeThrough]);
 
-  // An account is required: after the splash, the sign-in screen stands in for setup and the app until someone is
-  // signed in with the current terms accepted (the website's preview has no accounts).
+  // After the splash, the sign-in screen stands in for setup and the app until someone is signed in with the
+  // current terms accepted, or continues as a guest (the website's preview has no accounts).
   const authStatus = useAuth((s) => s.status);
-  const gated = !DEMO && phase !== "splash" && authStatus !== "in";
+  const guest = !DEMO && authStatus === "guest";
+  const gated = !DEMO && phase !== "splash" && authStatus !== "in" && !guest;
 
   // Game process state for the whole app (status pill, PLAY, Tools).
   usePolling(refreshRuntime, 2000, phase === "app" && !gated);
@@ -164,7 +166,7 @@ export default function App() {
                             : "flex min-h-full w-full flex-col px-[clamp(24px,2.8vw,56px)] pb-8 pt-2"
                         }
                       >
-                        <Page />
+                        {guest && screen === "marketplace" ? <GuestLocked feature="marketplace" /> : guest && screen === "multiplayer" ? <GuestLocked feature="multiplayer" /> : <Page />}
                       </motion.div>
                     </AnimatePresence>
                   </main>

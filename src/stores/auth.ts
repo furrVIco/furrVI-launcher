@@ -11,8 +11,10 @@ import { acceptanceMeta, acceptedCurrent } from "@/lib/legal";
  *   terms        signed in, but the Terms of Service / Privacy Policy accepted are older than the current ones
  *   in           signed in with the current documents accepted
  *   unavailable  this build has no account server configured
+ *   guest        no account, by choice ("Continue as guest"): the launcher works, but the Marketplace,
+ *                multiplayer, friends and account settings ask to sign in (remembered on this computer)
  */
-export type AuthStatus = "loading" | "out" | "terms" | "in" | "unavailable";
+export type AuthStatus = "loading" | "out" | "terms" | "in" | "unavailable" | "guest";
 
 interface AuthState {
   status: AuthStatus;
@@ -37,9 +39,35 @@ interface AuthState {
   /** One code from the email change; "other" when the code sent to the other address is still needed. */
   confirmEmailChange: (email: string, code: string) => Promise<"done" | "other">;
   signOut: () => Promise<void>;
+  /** Uses the launcher without an account; remembered until signing in. */
+  continueAsGuest: () => void;
+  /** Leaves guest mode for the sign-in screen. */
+  leaveGuest: () => void;
 }
 
-const statusOf = (s: Session | null): AuthStatus => (!s ? "out" : acceptedCurrent(s.user.user_metadata) ? "in" : "terms");
+const GUEST_KEY = "furrvi.guest";
+function guestSaved(): boolean {
+  try {
+    return localStorage.getItem(GUEST_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function saveGuest(on: boolean) {
+  try {
+    if (on) localStorage.setItem(GUEST_KEY, "1");
+    else localStorage.removeItem(GUEST_KEY);
+  } catch {
+    /* storage off: guest for this run only */
+  }
+}
+
+const statusOf = (s: Session | null): AuthStatus => {
+  if (!s) return guestSaved() ? "guest" : "out";
+  // signed in: guest mode is over
+  saveGuest(false);
+  return acceptedCurrent(s.user.user_metadata) ? "in" : "terms";
+};
 
 /** Supabase's messages, in the launcher's words where they're unclear. */
 export function authMessage(e: unknown): string {
@@ -71,7 +99,7 @@ const check = <T extends { error: AuthError | null }>(r: T): T => {
 let started = false;
 
 export const useAuth = create<AuthState>((set) => ({
-  status: AUTH_UNAVAILABLE ? "unavailable" : "loading",
+  status: AUTH_UNAVAILABLE ? (guestSaved() ? "guest" : "unavailable") : "loading",
   session: null,
 
   init: () => {
@@ -174,5 +202,15 @@ export const useAuth = create<AuthState>((set) => ({
     // "local": this computer only; the session is removed from storage even when offline
     await need().auth.signOut({ scope: "local" });
     set({ session: null, status: "out" });
+  },
+
+  continueAsGuest: () => {
+    saveGuest(true);
+    set({ session: null, status: "guest" });
+  },
+
+  leaveGuest: () => {
+    saveGuest(false);
+    set({ status: AUTH_UNAVAILABLE ? "unavailable" : "out" });
   },
 }));
