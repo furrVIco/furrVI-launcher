@@ -334,6 +334,15 @@ fn adopt_emotes_at(config: &Path, game: &Path, emotes: &Path) -> Result<bool, St
     Ok(true)
 }
 
+/// Rewrites the menu's list of items for a game about to be played (every launch): an item whose files left the
+/// game, or a list copied in with someone else's game folder, stops showing in the menu's Extra page.
+pub fn refresh_extras(game: &Path) {
+    let Some(config) = CONFIG.get() else { return };
+    if let Err(e) = write_extras(game, &read_record_at(config)) {
+        eprintln!("FurrVI: {e}");
+    }
+}
+
 fn game_dir(state: &AppState) -> PathBuf {
     layout_from(&state.cfg.lock().unwrap()).package_dir
 }
@@ -375,11 +384,21 @@ fn stock_path(store: &Path, item: &str, k: usize) -> PathBuf {
     store.join(item).join(format!("stock-{k}.bin"))
 }
 
-/// Writes the menu's list of items in the game (only the items installed into this game folder).
+/// Writes the menu's list of items in the game: only the items installed into this game folder whose files are
+/// still in it (`still_in`), so a game whose files were put back to stock (a fresh download, a repair, a new build)
+/// no longer shows them in Extra.
 fn write_extras(game: &Path, r: &Record) -> Result<(), String> {
     let here = game.display().to_string();
-    let ids: Vec<&str> = r.items.iter().filter(|(id, i)| i.game_dir == here && !r.hidden.contains(*id)).map(|(id, _)| id.as_str()).collect();
+    let ids: Vec<&str> = r
+        .items
+        .iter()
+        .filter(|(id, i)| i.game_dir == here && !r.hidden.contains(*id) && still_in(game, i))
+        .map(|(id, _)| id.as_str())
+        .collect();
     let path = game.join(EXTRAS);
+    if ids.is_empty() && !path.exists() {
+        return Ok(());
+    }
     if let Some(p) = path.parent() {
         std::fs::create_dir_all(p).map_err(|e| format!("couldn't create {}: {e}", p.display()))?;
     }
@@ -1358,6 +1377,40 @@ pub fn load_list(core: Option<&Path>, p: &Prepared) -> Option<std::ffi::OsString
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The menu's list names an item only while its bytes are in the game: a game put back to stock (or a list
+    /// copied in with someone else's folder) shows nothing in Extra.
+    #[test]
+    fn extras_list_only_items_still_in_the_game() {
+        let game = std::env::temp_dir().join(format!("furrvi-extras-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&game);
+        std::fs::create_dir_all(&game).unwrap();
+        let file = game.join("levels.rpf");
+        std::fs::write(&file, b"stockNEWBYTESstock").unwrap();
+        let new = hex(&Sha256::digest(b"NEWBYTES"));
+        let item = InstalledItem {
+            version: "1".into(),
+            game_dir: game.display().to_string(),
+            files: Vec::new(),
+            ranges: vec![InstalledRanges { path: "levels.rpf".into(), size: 18, parts: vec![[5, 8]], old: vec![String::new()], new: vec![new] }],
+            textures: Vec::new(),
+            adopted: false,
+        };
+        let mut r = Record::default();
+        r.items.insert("nissan-gt-r".into(), item);
+        write_extras(&game, &r).unwrap();
+        assert_eq!(std::fs::read_to_string(game.join(EXTRAS)).unwrap().trim(), "nissan-gt-r");
+        // the game's file back to stock: the item leaves the list
+        std::fs::write(&file, b"stockOLDBYTESstock").unwrap();
+        write_extras(&game, &r).unwrap();
+        assert_eq!(std::fs::read_to_string(game.join(EXTRAS)).unwrap().trim(), "");
+        // a game folder with no list and nothing in it gets none
+        let other = game.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        write_extras(&other, &r).unwrap();
+        assert!(!other.join(EXTRAS).exists());
+        let _ = std::fs::remove_dir_all(&game);
+    }
 
     /// The RM shirt pack on a scratch game folder of hard links to the stock files (set FURRVI_PACK_TEST=<pack>
     /// and FURRVI_STOCK=<folder with data.rpf and data\ttdb\peds\decorations_0_3.ttpf>): installs, checks the stock

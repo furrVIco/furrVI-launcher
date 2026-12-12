@@ -685,6 +685,7 @@ pub fn stage_furrvi(game_dir: &Path, trainer: bool) -> Vec<String> {
     if let Err(e) = crate::market::adopt_emotes(game_dir, &res.join("emotes")) {
         notes.push(format!("emotes not taken in as a Marketplace item: {e}"));
     }
+    crate::market::refresh_extras(game_dir);
     notes
 }
 

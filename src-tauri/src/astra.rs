@@ -1569,6 +1569,10 @@ pub async fn launch_edition(state: &AppState, ed: Edition, build: Option<&LarpBu
         apply_picks(state, ed);
     }
     let (mut cmd, log, exe) = command(state, ed, false, menu.as_ref(), build)?;
+    // the menu's Extra list: only Marketplace items whose files are still in the game
+    if loads_menu {
+        crate::market::refresh_extras(&crate::commands::layout_from(&cfg).package_dir);
+    }
     // Marketplace mods turned on: loaded by the same list as the menu's core (a larp without FurrVI's loader can't)
     let mods = if loads_menu {
         crate::market::prepare_mods(&state.config_dir, ed.key(), menu.as_ref().map(|m| m.title.as_path()))

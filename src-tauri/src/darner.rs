@@ -480,6 +480,8 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
     }
     // Marketplace mods turned on (Kerosene, VISE scripts, Protagonist Swap, Menyoo…): staged in the launcher's folder
     // and loaded by the same list as the menu's core
+    // the menu's Extra list: only Marketplace items whose files are still in the game
+    crate::market::refresh_extras(&crate::commands::layout_from(&cfg).package_dir);
     let mods = crate::market::prepare_mods(&state.config_dir, "max", Some(&title))
         .map_err(|e| format!("Marketplace mods: {e}\nTurn the mod off on the Mods page to play without it."))?;
     let mut cmd = std::process::Command::new(&exe);
