@@ -970,6 +970,8 @@ pub struct LarpBuild {
     pub root: PathBuf,
     /// a ready-to-run larp release (its `Larp` folder): its larp.exe may be larp's own, without FurrVI's menu loader
     pub release: bool,
+    /// a Vodka release: its own cache and saves (`%LOCALAPPDATA%\larp`) and its `mods` folder; no FurrVI menu
+    pub vodka: bool,
 }
 
 /// FurrVI's build of larp's own release, the same source with only FurrVI's menu patch added (`LARP_BUILD_OF`,
@@ -1093,7 +1095,14 @@ fn command(state: &AppState, ed: Edition, precompile: bool, menu: Option<&Menu>,
             return Err(format!("{}'s folder {} is inside larp's source tree; larp refuses that. Pick another in Options.", ed.label(), r.root.display()));
         }
     }
-    let (cache, data, logs) = (r.root.join("cache"), r.root.join("data"), r.root.join("logs"));
+    let vodka = build.is_some_and(|b| b.vodka);
+    let (cache, data, logs) = if vodka {
+        // Vodka's own places: the shaders its launcher compiled and its saves carry over
+        let home = crate::custom::vodka_home();
+        (home.join("cache"), home.join("data"), r.root.join("logs"))
+    } else {
+        (r.root.join("cache"), r.root.join("data"), r.root.join("logs"))
+    };
     for d in [&cache, &data, &logs] {
         std::fs::create_dir_all(d).map_err(|e| format!("Could not make {}: {e}", d.display()))?;
     }
@@ -1186,7 +1195,8 @@ fn command(state: &AppState, ed: Edition, precompile: bool, menu: Option<&Menu>,
         .env("LARP_FRAME_GENERATION", fg)
         .env("LARP_FRAME_GENERATOR", if nvidia { or(&p.frame_generator, "dlss") } else { not_dlss(&p.frame_generator) })
         .env("LARP_REFLEX", if nvidia { or(&p.reflex, "on") } else { "off".to_string() })
-        .env("LARP_NO_MODS", "1")
+        // Vodka: its own `mods` folder (the player's DLL / ASI mods) stays on
+        .env("LARP_NO_MODS", if vodka { "0" } else { "1" })
         .env("LARP_RT", if p.rt { "1" } else { "0" })
         // plain log lines (no colour codes) for the log file and the pre-compile's progress
         .env("NO_COLOR", "1");
@@ -1303,11 +1313,12 @@ pub async fn launch_edition(state: &AppState, ed: Edition, build: Option<&LarpBu
     let cfg = state.cfg.lock().unwrap().clone();
     // a larp without FurrVI's trainer loader (upstream larp's releases) plays the plain game: no menu-patched title
     let mut swapped = None;
-    if let Some(b) = build.filter(|b| cfg.trainer.enabled && b.release && !has_menu_loader(&b.exe)) {
+    // (Vodka's releases have no FurrVI build: they play without the menu)
+    if let Some(b) = build.filter(|b| cfg.trainer.enabled && b.release && !b.vodka && !has_menu_loader(&b.exe)) {
         let amd = state.hardware().gpu.as_ref().is_some_and(|g| g.vendor == crate::hardware::GpuVendor::Amd);
         let root = b.root.clone();
         match tauri::async_runtime::spawn_blocking(move || larp_menu_exe(&root, amd)).await.map_err(|e| e.to_string()).and_then(|r| r) {
-            Ok(exe) => swapped = Some(LarpBuild { exe, root: b.root.clone(), release: true }),
+            Ok(exe) => swapped = Some(LarpBuild { exe, root: b.root.clone(), release: true, vodka: false }),
             // offline or not published: the plain game rather than no game
             Err(e) => eprintln!("FurrVI: larp's menu build not available ({e}); starting without the menu"),
         }

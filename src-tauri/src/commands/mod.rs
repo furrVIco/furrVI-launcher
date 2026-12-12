@@ -2179,7 +2179,8 @@ pub async fn custom_launch(state: State<'_, AppState>, id: String) -> Result<Str
         // from the folder beside it (larp refuses those inside its source tree)
         let root = if crate::custom::larp_release(Path::new(&b.dir)).is_some() { PathBuf::from(&b.dir) } else { crate::custom::work_dir(&b) };
         let release = crate::custom::larp_release(Path::new(&b.dir)).is_some();
-        let larp = crate::astra::LarpBuild { exe, root, release };
+        let vodka = crate::custom::is_vodka(&exe);
+        let larp = crate::astra::LarpBuild { exe, root, release, vodka };
         return crate::astra::launch(state.inner(), Some(&larp)).await;
     }
     let cfg = state.cfg.lock().unwrap().clone();

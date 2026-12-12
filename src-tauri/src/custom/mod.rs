@@ -225,6 +225,8 @@ pub struct CustomStatus {
     pub imported: bool,
     /// larp (a release or its source): plays with ASTRA's settings, not the MID recipe
     pub larp: bool,
+    /// A Vodka release: plays with ASTRA's settings, without the FurrVI menu (its vodka.exe has no loader for it).
+    pub vodka: bool,
 }
 
 /// Imported from a folder on this PC: its "url" is that folder.
@@ -305,7 +307,25 @@ pub fn is_larp(dir: &Path) -> bool {
 /// source): nothing to build, it plays as it is, with its own cache, data and logs folders.
 pub fn larp_release(dir: &Path) -> Option<PathBuf> {
     let exe = dir.join(r"bin\larp.exe");
-    (exe.is_file() && !dir.join("Cargo.toml").is_file()).then_some(exe)
+    (exe.is_file() && !dir.join("Cargo.toml").is_file()).then_some(exe).or_else(|| vodka_release(dir))
+}
+
+/// A Vodka release (skuza-oss/vodka, a larp fork): `vodka.exe` with its `shader-replace` folder beside it, no
+/// source. It plays as a larp release, with ASTRA's settings.
+pub fn vodka_release(dir: &Path) -> Option<PathBuf> {
+    let exe = dir.join("vodka.exe");
+    (exe.is_file() && dir.join("shader-replace").is_dir() && !dir.join("Cargo.toml").is_file()).then_some(exe)
+}
+
+/// Whether `exe` is Vodka's program.
+pub fn is_vodka(exe: &Path) -> bool {
+    exe.file_name().is_some_and(|n| n.eq_ignore_ascii_case("vodka.exe"))
+}
+
+/// Where Vodka keeps its cache and saves by default (`%LOCALAPPDATA%\larp`): a Vodka build uses the same, so the
+/// shaders its own launcher compiled and its saves carry over.
+pub fn vodka_home() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join("larp")
 }
 
 /// A ready-to-run VIctory fork (a folder with victory.exe, or a renamed host like darner.exe, and no source):
@@ -428,12 +448,19 @@ pub fn status(b: &CustomBuild, job: Option<&Job>) -> CustomStatus {
         message,
         exe: exe.map(|e| e.display().to_string()),
         trainer_loader,
-        data_dir: if larp_release(dir).is_some() { dir.join("data") } else { data_dir(b) }.display().to_string(),
+        data_dir: match larp_release(dir) {
+            Some(e) if is_vodka(&e) => vodka_home().join("data"),
+            Some(_) => dir.join("data"),
+            None => data_dir(b),
+        }
+        .display()
+        .to_string(),
         log_tail: log.as_deref().map(|l| tail(Path::new(l), 12)).unwrap_or_default(),
         log,
         needs_tools: job.as_ref().map(|j| j.step == Step::Failed && j.needs_tools).unwrap_or(false),
         imported: is_imported(b),
         larp: is_larp(dir),
+        vodka: larp_release(dir).is_some_and(|e| is_vodka(&e)),
     }
 }
 
@@ -476,6 +503,10 @@ pub fn start_install(b: &CustomBuild, log: PathBuf, install_tools: bool) -> Job 
         };
         let dir = PathBuf::from(&b.dir);
         if let Some(exe) = larp_release(&dir) {
+            if is_vodka(&exe) {
+                note(&format!("Vodka release ({}): nothing to build.", exe.display()));
+                return set(Step::Done, "Vodka release: nothing to build.");
+            }
             note(&format!("Ready-to-run larp release ({}): nothing to build.", exe.display()));
             return set(Step::Done, "Ready-to-run larp release: nothing to build.");
         }
@@ -831,6 +862,22 @@ mod tests {
         // a VIctory fork is not larp
         std::fs::write(ws.join(r"apps\larp\Cargo.toml"), "[package]\nname = \"victory\"\n").unwrap();
         assert!(!is_larp(ws));
+    }
+
+    #[test]
+    fn vodka_release_is_recognised() {
+        let dir = std::env::temp_dir().join(format!("furrvi-vodka-release-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("shader-replace")).unwrap();
+        assert!(larp_release(&dir).is_none());
+        std::fs::write(dir.join("vodka.exe"), b"MZ").unwrap();
+        std::fs::write(dir.join("vodka-launcher.exe"), b"MZ").unwrap();
+        assert_eq!(larp_release(&dir), Some(dir.join("vodka.exe")));
+        assert_eq!(find_exe(&dir), Some(dir.join("vodka.exe")));
+        assert!(is_larp(&dir) && is_vodka(&dir.join("vodka.exe")) && victory_release(&dir).is_none());
+        std::fs::write(dir.join("Cargo.toml"), b"[workspace]").unwrap();
+        assert!(vodka_release(&dir).is_none(), "Vodka's source is built, not played as it is");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

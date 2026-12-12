@@ -313,7 +313,9 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
               <span className="selectable break-all font-mono text-soft">{tr(shown.dataDir)}</span>
             </div>
             <p className="text-xs text-muted">
-              {shown.larp
+              {shown.vodka
+                ? tr("Vodka: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) from this folder's vodka.exe, with Vodka's own shader cache, saves and mods folder. vodka.exe can't load the FurrVI menu, so it starts without it.")
+                : shown.larp
                 ? shown.trainerLoader
                   ? tr("larp: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) and the FurrVI menu, from this folder's larp.exe. Cards without DLSS use FSR.")
                   : tr("larp: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) from this folder's larp.exe. Cards without DLSS use FSR. This larp.exe can't load the FurrVI menu, so with the Mod menu on, FurrVI plays it through its own build of the same larp release with the menu added (downloaded once into bin\furrvi-menu); with it off, through this larp.exe.")
