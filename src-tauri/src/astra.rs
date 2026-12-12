@@ -970,7 +970,8 @@ pub struct LarpBuild {
     pub root: PathBuf,
     /// a ready-to-run larp release (its `Larp` folder): its larp.exe may be larp's own, without FurrVI's menu loader
     pub release: bool,
-    /// a Vodka release: its own cache and saves (`%LOCALAPPDATA%\larp`) and its `mods` folder; no FurrVI menu
+    /// a Vodka release: its own cache and saves (`%LOCALAPPDATA%\larp`) and its `mods` folder; the menu through
+    /// FurrVI's build of its version ([`vodka_menu_exe`])
     pub vodka: bool,
 }
 
@@ -984,6 +985,58 @@ fn larp_menu_url(amd: bool) -> String {
     let v = LARP_MENU_VERSION;
     let kind = if amd { "amd" } else { "nvidia" };
     format!("https://github.com/furrVIco/furrVI-astra/releases/download/larp-menu-{v}/furrVI-larp-menu-{v}-{kind}.zip")
+}
+
+/// The Vodka versions FurrVI has built with its menu patch (only `build_of` and `load_host_dlls` added to Vodka's own
+/// source at that release's tag), published on furrVI-astra as `vodka-menu-<version>`.
+const VODKA_MENU_VERSIONS: &[&str] = &["0.6.1"];
+
+fn vodka_menu_url(v: &str) -> String {
+    format!("https://github.com/furrVIco/furrVI-astra/releases/download/vodka-menu-{v}/furrVI-vodka-menu-{v}.zip")
+}
+
+/// FurrVI's menu-capable build of a Vodka release's own version: `<release>\vodka-furrvi.exe` beside its vodka.exe
+/// (so it uses the release's shader-replace, D3D12, DLSS, FSR and Streamline folders), downloaded the first time
+/// and again when the release's version changed. `Err` for a version FurrVI hasn't built.
+fn vodka_menu_exe(root: &Path) -> Result<PathBuf, String> {
+    let v = crate::custom::vodka_version(root).ok_or("this Vodka folder has no CHANGELOG.md naming its version")?;
+    if !VODKA_MENU_VERSIONS.contains(&v.as_str()) {
+        return Err(format!("FurrVI has no menu build of Vodka {v} yet"));
+    }
+    let exe = root.join("vodka-furrvi.exe");
+    let stamp = root.join("vodka-furrvi.txt");
+    if exe.is_file() && has_menu_loader(&exe) && std::fs::read_to_string(&stamp).is_ok_and(|s| s.trim() == v) {
+        return Ok(exe);
+    }
+    let resp = crate::tierbuild::agent()?.get(&vodka_menu_url(&v)).timeout(std::time::Duration::from_secs(1800)).call().map_err(|e| format!("download failed: {e}"))?;
+    let zip = root.join(".vodka-furrvi.zip");
+    let mut out = std::fs::File::create(&zip).map_err(|e| format!("cannot write {}: {e}", zip.display()))?;
+    std::io::copy(&mut resp.into_reader(), &mut out).map_err(|e| format!("download interrupted: {e}"))?;
+    drop(out);
+    let staging = root.join(".vodka-furrvi.new");
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
+    let mut tar = Command::new(crate::tierbuild::tar_exe());
+    tar.arg("-xf").arg(&zip).arg("-C").arg(&staging).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        tar.creation_flags(0x0800_0000);
+    }
+    let o = tar.output().map_err(|e| format!("could not start tar: {e}"));
+    let _ = std::fs::remove_file(&zip);
+    let o = o?;
+    let built = staging.join("vodka.exe");
+    if !o.status.success() || !has_menu_loader(&built) {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(format!("unpacking failed: {}", String::from_utf8_lossy(&o.stderr).trim()));
+    }
+    let _ = std::fs::remove_file(&exe);
+    let placed = std::fs::rename(&built, &exe).map_err(|e| format!("cannot place {}: {e}", exe.display()));
+    let _ = std::fs::remove_dir_all(&staging);
+    placed?;
+    let _ = std::fs::write(&stamp, &v);
+    Ok(exe)
 }
 
 fn has_menu_loader(exe: &Path) -> bool {
@@ -1313,7 +1366,14 @@ pub async fn launch_edition(state: &AppState, ed: Edition, build: Option<&LarpBu
     let cfg = state.cfg.lock().unwrap().clone();
     // a larp without FurrVI's trainer loader (upstream larp's releases) plays the plain game: no menu-patched title
     let mut swapped = None;
-    // (Vodka's releases have no FurrVI build: they play without the menu)
+    // a Vodka release: FurrVI's build of the same Vodka version, beside its vodka.exe
+    if let Some(b) = build.filter(|b| cfg.trainer.enabled && b.release && b.vodka && !has_menu_loader(&b.exe)) {
+        let root = b.root.clone();
+        match tauri::async_runtime::spawn_blocking(move || vodka_menu_exe(&root)).await.map_err(|e| e.to_string()).and_then(|r| r) {
+            Ok(exe) => swapped = Some(LarpBuild { exe, root: b.root.clone(), release: true, vodka: true }),
+            Err(e) => eprintln!("FurrVI: Vodka's menu build not available ({e}); starting without the menu"),
+        }
+    }
     if let Some(b) = build.filter(|b| cfg.trainer.enabled && b.release && !b.vodka && !has_menu_loader(&b.exe)) {
         let amd = state.hardware().gpu.as_ref().is_some_and(|g| g.vendor == crate::hardware::GpuVendor::Amd);
         let root = b.root.clone();

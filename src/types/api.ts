@@ -781,7 +781,7 @@ export interface CustomStatus {
   trainerLoader: boolean | null;
   /** larp (a release or its source): plays with ASTRA's settings */
   larp?: boolean;
-  /** a Vodka release (skuza-oss/vodka): ASTRA's settings, Vodka's own cache and saves, no FurrVI menu */
+  /** a Vodka release (skuza-oss/vodka): ASTRA's settings, Vodka's own cache and saves, the menu via FurrVI's build of its version */
   vodka?: boolean;
   dataDir: string;
   log: string | null;

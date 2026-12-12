@@ -225,7 +225,7 @@ pub struct CustomStatus {
     pub imported: bool,
     /// larp (a release or its source): plays with ASTRA's settings, not the MID recipe
     pub larp: bool,
-    /// A Vodka release: plays with ASTRA's settings, without the FurrVI menu (its vodka.exe has no loader for it).
+    /// A Vodka release: plays with ASTRA's settings; the FurrVI menu through FurrVI's build of that Vodka version.
     pub vodka: bool,
 }
 
@@ -315,6 +315,15 @@ pub fn larp_release(dir: &Path) -> Option<PathBuf> {
 pub fn vodka_release(dir: &Path) -> Option<PathBuf> {
     let exe = dir.join("vodka.exe");
     (exe.is_file() && dir.join("shader-replace").is_dir() && !dir.join("Cargo.toml").is_file()).then_some(exe)
+}
+
+/// A Vodka release's version: the first `## <version>` heading of the `CHANGELOG.md` it ships (vodka.exe itself
+/// carries none).
+pub fn vodka_version(dir: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join("CHANGELOG.md")).ok()?;
+    let line = text.lines().find(|l| l.starts_with("## "))?;
+    let v = line[3..].split(|c: char| c.is_whitespace()).next()?.trim_start_matches('v');
+    (!v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.')).then(|| v.to_string())
 }
 
 /// Whether `exe` is Vodka's program.
@@ -862,6 +871,21 @@ mod tests {
         // a VIctory fork is not larp
         std::fs::write(ws.join(r"apps\larp\Cargo.toml"), "[package]\nname = \"victory\"\n").unwrap();
         assert!(!is_larp(ws));
+    }
+
+    #[test]
+    fn vodka_version_comes_from_its_changelog() {
+        let dir = std::env::temp_dir().join(format!("furrvi-vodka-version-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(vodka_version(&dir), None);
+        std::fs::write(dir.join("CHANGELOG.md"), "# Changelog\r\n\r\n## 0.6.1 - Nightclub lighting\r\n\r\n## 0.6.0 - Frame pacing\r\n").unwrap();
+        assert_eq!(vodka_version(&dir).as_deref(), Some("0.6.1"));
+        std::fs::write(dir.join("CHANGELOG.md"), "## v0.5.5 \u{2014} Warm pipeline\n").unwrap();
+        assert_eq!(vodka_version(&dir).as_deref(), Some("0.5.5"));
+        std::fs::write(dir.join("CHANGELOG.md"), "## Unreleased\n").unwrap();
+        assert_eq!(vodka_version(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

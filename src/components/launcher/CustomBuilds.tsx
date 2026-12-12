@@ -314,7 +314,7 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
             </div>
             <p className="text-xs text-muted">
               {shown.vodka
-                ? tr("Vodka: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) from this folder's vodka.exe, with Vodka's own shader cache, saves and mods folder. vodka.exe can't load the FurrVI menu, so it starts without it.")
+                ? tr("Vodka: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) with Vodka's own shader cache, saves and mods folder. With the Mod menu on, it plays FurrVI's build of the same Vodka version (vodka-furrvi.exe beside vodka.exe, downloaded the first time), which loads the FurrVI menu; a Vodka version FurrVI hasn't built yet starts from vodka.exe without the menu.")
                 : shown.larp
                 ? shown.trainerLoader
                   ? tr("larp: plays with the ASTRA card's settings (resolution, upscaler, frame generation, ray tracing, console) and the FurrVI menu, from this folder's larp.exe. Cards without DLSS use FSR.")
