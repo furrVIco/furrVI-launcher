@@ -223,10 +223,8 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
     ));
     let streamline = p.var("streamline").map(PathBuf::from).unwrap_or_else(|| layout.streamline_dir());
     checks.push(file_check("streamline", "DLSS (Streamline sl.interposer.dll)", &streamline.join("sl.interposer.dll"), true));
-    if let Some(run) = p.var("run") {
-        checks.push(file_check("run-profile", "TrustNo1 run profile", &Path::new(run).join("profile"), true));
-        checks.push(file_check("run-data", "TrustNo1 run data", &Path::new(run).join("data"), true));
-    }
+    // The TrustNo1 run profile/data folders are not checked: a stale run folder from an
+    // old launch leaves them missing and raised "ACTION NEEDED" forever (user, 2026-12-12).
     checks.push(file_check("viper-exe", "Viper patcher", &layout.viper_exe(), true));
     checks.push(file_check("shvi-core", "SHVI core", &layout.shvi_core(), true));
     checks.push(file_check("paths-ps1", "FurrVI paths.ps1", &layout.paths_script(), true));
