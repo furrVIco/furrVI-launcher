@@ -45,7 +45,6 @@ export function Switch({
   label = 'Notifications',
   description,
   theme,
-  color,
   size = 'md',
   labelSide = 'right',
   disabled = false,
@@ -90,16 +89,18 @@ export function Switch({
       const b = stepSpring(s.press, s.pressed || travelling ? 1 : 0, PRESS.omega, PRESS.zeta, dt)
       return a || b
     },
-    draw(bg, _fg, tokens) {
+    draw(bg, _fg, _tokens) {
       const s = sim.current
+      // Fixed colours the user asked for: off = dark grey, on = blue. The theme's
+      // accent (near-white in the black theme) made "on" invisible against the knob.
       drawTrack(bg, {
         x: MARGIN.x * unit,
         y: (MARGIN.top + TRACK.h / 2) * unit,
         length: w,
         height: h,
         fillEnd: (MARGIN.x + TRACK.w) * unit,
-        track: tokens.track,
-        accent: color ?? tokens.accent,
+        track: '#2b2e34',
+        accent: '#3291ff',
         fillOpacity: saturate(s.pos.x),
       })
       const k = (KNOB.h * lensScale) / 120

@@ -42,9 +42,13 @@ export function drawTrack(
     ctx.restore()
   }
 
-  // A faint rim so the pill's edge stays visible on every dark theme, on and off.
+  // A rim so the pill's edge stays visible on every dark theme: light while un-filled,
+  // dark once the accent fills it (a near-white accent, as the black theme's, would
+  // otherwise swallow the edge and the knob with it).
+  const filled = fillEnd > x ? (o.fillOpacity ?? 1) : 0
   roundRect(ctx, x, y - height / 2, length, height, height / 2)
-  ctx.strokeStyle = 'rgb(255 255 255 / 0.22)'
+  ctx.strokeStyle =
+    filled > 0.5 ? 'rgb(0 0 0 / 0.5)' : filled > 0 ? 'rgb(128 128 128 / 0.4)' : 'rgb(255 255 255 / 0.22)'
   ctx.lineWidth = Math.max(1, height * 0.03)
   ctx.stroke()
 }

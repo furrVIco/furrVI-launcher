@@ -356,9 +356,12 @@ function makeLayer() {
 }
 
 function themeOf(el: HTMLElement): GlassThemeName {
-  // The nearest data-theme wins; otherwise a Tailwind/shadcn-style class="dark" on <html>.
+  // An explicit data-theme="dark"/"light" wins; otherwise the Tailwind/shadcn-style
+  // class="dark" on <html> decides. The launcher's own themes (black, midnight, ...) are
+  // never named "dark", so they must not fall through to the light tokens.
   const scoped = el.closest('[data-theme]')?.getAttribute('data-theme')
-  if (scoped) return scoped === 'dark' ? 'dark' : 'light'
+  if (scoped === 'dark') return 'dark'
+  if (scoped === 'light') return 'light'
   return document.documentElement.classList.contains('dark') ? 'dark' : 'light'
 }
 
