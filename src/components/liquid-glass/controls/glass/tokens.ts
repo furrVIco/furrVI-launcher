@@ -28,7 +28,9 @@ export const glassTokens: Record<GlassThemeName, GlassTokens> = {
   },
   dark: {
     surface: '#17181c',
-    track: '#34353b',
+    // Lifted from #34353b: on the dark app themes (midnight et al) the old track all but
+    // vanished into the panel; with the rim in drawTrack the pill now reads at a glance.
+    track: '#4b4f5a',
     accent: '#3291FF',
     accentDeep: '#02458f',
     frostCenter: '#2a2c31',

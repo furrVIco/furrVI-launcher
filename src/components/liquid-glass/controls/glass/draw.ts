@@ -33,13 +33,20 @@ export function drawTrack(
   ctx.fill()
 
   const end = Math.max(x + height, fillEnd)
-  if (fillEnd <= x || (o.fillOpacity ?? 1) <= 0) return
-  ctx.save()
-  ctx.globalAlpha = o.fillOpacity ?? 1
-  roundRect(ctx, x, y - height / 2, end - x, height, height / 2)
-  ctx.fillStyle = o.accent
-  ctx.fill()
-  ctx.restore()
+  if (fillEnd > x && (o.fillOpacity ?? 1) > 0) {
+    ctx.save()
+    ctx.globalAlpha = o.fillOpacity ?? 1
+    roundRect(ctx, x, y - height / 2, end - x, height, height / 2)
+    ctx.fillStyle = o.accent
+    ctx.fill()
+    ctx.restore()
+  }
+
+  // A faint rim so the pill's edge stays visible on every dark theme, on and off.
+  roundRect(ctx, x, y - height / 2, length, height, height / 2)
+  ctx.strokeStyle = 'rgb(255 255 255 / 0.22)'
+  ctx.lineWidth = Math.max(1, height * 0.03)
+  ctx.stroke()
 }
 
 export function drawLabel(
