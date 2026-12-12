@@ -847,6 +847,11 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
           </Row>
           <Row label="Resolution">{select("resolution", resolutions)}</Row>
           <Row label="Upscaler">{select("upscaler", UPSCALERS)}</Row>
+          {isTauri && !info.dlssDir && (p.upscaler === "dlss" || (p.frameGenerator === "dlss" && p.frameGeneration !== "off") || p.dlss5) && (
+            <div className="py-2 text-[12.5px] text-amber-200">
+              {tr("DLSS's files (nvngx_dlss.dll) aren't found next to this larp.exe or in a downloaded ASTRA, POTATO or HIGH: DLSS, its frame generation and DLSS 5 stay off. Download {0} to get them.", meta.label)}
+            </div>
+          )}
           <Row label="Render scale">{select("upscalerScale", scales)}</Row>
           <Row label="Sharpening">{select("sharpening", SHARPENING)}</Row>
           <Row label="Texture detail" hint="1 level down uses about ¾ less video memory for near textures.">

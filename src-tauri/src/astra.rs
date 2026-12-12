@@ -349,6 +349,8 @@ fn dlss_dir(cfg: &crate::config::AppConfig, gta: &Path, exe: &Path) -> Option<Pa
     let mut dirs: Vec<PathBuf> = exe.parent().map(|d| [d.join("streamline"), d.join("dlss")]).into_iter().flatten().collect();
     dirs.extend(exe.parent().and_then(Path::parent).map(|d| d.join("dlss")));
     dirs.extend(crate::tierbuild::downloaded(cfg, crate::config::Tier::High).into_iter().map(|d| d.join(r"bin\streamline")));
+    // a downloaded ASTRA / POTATO carries the same Streamline: lets a hand-picked larp.exe (a dev build) find DLSS
+    dirs.extend(Edition::ALL.into_iter().filter_map(|ed| edition_dir(cfg, ed)).map(|d| d.join(r"bin\streamline")));
     dirs.push(gta.join(r"FurrVI\release\out\furrVI-high\bin\streamline"));
     dirs.into_iter().find(|d| d.join("nvngx_dlss.dll").is_file())
 }
@@ -1345,6 +1347,8 @@ fn command(state: &AppState, ed: Edition, precompile: bool, menu: Option<&Menu>,
     }
     if let Some(d) = dlss_dir(&cfg, &r.gta_root, &r.exe) {
         cmd.env("LARP_DLSS_PATH", d);
+    } else {
+        eprintln!("{}: no Streamline folder (nvngx_dlss.dll) found: DLSS, DLSS frame generation and DLSS 5 stay off this run", ed.label());
     }
     // FSR (and its frame generation, which larp uses by itself where DLSS's isn't there): the release's binsr
     if let Some(fsr) = fsr_dir(&r.exe) {
