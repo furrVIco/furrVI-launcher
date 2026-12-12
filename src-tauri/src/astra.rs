@@ -126,6 +126,13 @@ pub struct Prefs {
     /// OptiScaler beside larp.exe ([`crate::optiscaler`]): off, on (its upscaler, larp's frame generation), xefg or
     /// fsrfg (its frame generation, Intel's or AMD's). Empty: off.
     pub optiscaler: String,
+    /// DLSS 5 neural rendering ([`dlss5_dir`]): LARP_DLSS_NR=1 and the model's folder as LARP_DLSS_NR_PATH, on NVIDIA
+    /// RTX in ASTRA builds that have it (larpcity/larp #3157). A pass on every real frame: it changes the look and
+    /// costs fps.
+    pub dlss5: bool,
+    /// The part of the output's size DLSS 5 runs at (`scale` in larp's dlss5.ini): 1.0, 0.75, 0.67 or 0.5. Empty:
+    /// larp's (F10 → DLSS 5).
+    pub dlss5_scale: String,
 }
 
 impl Default for Prefs {
@@ -158,6 +165,8 @@ impl Default for Prefs {
             limit_spikes: false,
             display_mode: String::new(),
             optiscaler: String::new(),
+            dlss5: false,
+            dlss5_scale: String::new(),
         }
     }
 }
@@ -222,6 +231,13 @@ pub struct Info {
     pub optiscaler_ok: bool,
     /// its download, from the button
     pub optiscaler_job: Option<crate::darner::MaxJob>,
+    /// larp.exe has DLSS 5 (its LARP_DLSS_NR switch is in the program)
+    pub dlss5_code: bool,
+    /// the DLSS 5 model (`nvngx_dlssnr.dll`) in `dlssnr` beside larp.exe, and which build it is where the launcher put it
+    pub dlss5_ok: bool,
+    pub dlss5_build: Option<String>,
+    /// the card's RTX generation (20 / 30 / 40 / 50); None where it is not an RTX card or not read yet
+    pub rtx_generation: Option<u32>,
 }
 
 /// `<builds folder>\astra`, else `%LOCALAPPDATA%\FurrVI\astra`.
@@ -346,6 +362,8 @@ fn info(state: &AppState, ed: Edition) -> Info {
     let cfg = state.cfg.lock().unwrap().clone();
     let r = resolved(&prefs, &cfg, ed);
     let dir = edition_dir(&cfg, ed);
+    // read before the literal: dlss_fg_card below holds the hardware lock to its end
+    let rtx_generation = state.hw.lock().unwrap().as_ref().and_then(|h| h.gpu.as_ref()).and_then(|g| g.rtx_generation);
     Info {
         edition: ed.key(),
         astra_version: dir.as_deref().and_then(astra_version),
@@ -360,6 +378,10 @@ fn info(state: &AppState, ed: Edition) -> Info {
         ditto_job: DITTO_JOB[ed.idx()].lock().unwrap().clone(),
         optiscaler_ok: crate::optiscaler::dir(&r.exe).is_some(),
         optiscaler_job: OPTI_JOB[ed.idx()].lock().unwrap().clone(),
+        dlss5_code: exe_has_dlss5(&r.exe),
+        dlss5_ok: dlss5_dir(&r.exe).is_some(),
+        dlss5_build: dlss5_dir(&r.exe).and_then(|d| std::fs::read_to_string(d.join(DLSS5_MARK)).ok()).map(|t| t.trim().to_string()),
+        rtx_generation,
         dlss_fg_card: state.hw.lock().unwrap().as_ref().map(|h| crate::hardware::rules::capabilities(h, &cfg.hardware_overrides).smooth_motion),
         dlss_dir: dlss_dir(&cfg, &r.gta_root, &r.exe).map(|d| d.display().to_string()),
         exe: r.exe.display().to_string(),
@@ -624,6 +646,137 @@ pub fn astra_install_optiscaler(state: State<AppState>, edition: Option<String>)
     Ok(())
 }
 
+// ---- DLSS 5 neural rendering (larpcity/larp #3157, #3190, #5231 in ASTRA builds that have them) --------------------
+//
+// NVIDIA's model (`nvngx_dlssnr.dll`) is never downloaded or shipped by FurrVI: the player picks their own copy and the
+// launcher takes it only when its SHA-256 is one of the builds larp itself accepts. NVIDIA's own (from RTX Remix 1.6)
+// runs on RTX 50; openNR's FP16 builds (github.com/clshortfuse/openNR, made locally from NVIDIA's) on RTX 40 and older.
+
+/// The model's folder beside larp.exe.
+const DLSS5_FOLDER: &str = "dlssnr";
+const DLSS5_DLL: &str = "nvngx_dlssnr.dll";
+/// Which build the launcher put there (a line of text), beside the DLL.
+const DLSS5_MARK: &str = "furrvi-build.txt";
+
+/// The builds larp's DLSS 5 accepts (`dlssnr::runtime`): SHA-256, what it is, whether it needs an RTX 50.
+const DLSS5_BUILDS: [(&str, &str, bool); 3] = [
+    ("2bc19bc09a7b89dd44f73e2ac0108fcc586e2154bdd0830f242f4f040e28789f", "NVIDIA 310.9.16 (RTX 50)", true),
+    ("cdfa6c1ec784867182164c7836f324f087b5c9f374d0c9fe46f54999feabf3ed", "openNR FP16 310.9.16 (RTX 40 and older)", false),
+    ("e67dee209320cdafe0e93e45675d7aa34323a53acc57a72b2e40a181581c989a", "openNR FP16 310.8 (RTX 40 and older)", false),
+];
+
+/// `dlssnr` beside larp.exe (or beside its folder, as in releases' `bin`), where the model is.
+fn dlss5_dir(exe: &Path) -> Option<PathBuf> {
+    let here = exe.parent()?;
+    [here.join(DLSS5_FOLDER), here.parent().map(|d| d.join(DLSS5_FOLDER)).unwrap_or_default()]
+        .into_iter()
+        .find(|d| d.join(DLSS5_DLL).is_file())
+}
+
+/// Whether larp.exe has DLSS 5: its switch's name is in the program. Read once per file and time it was written.
+fn exe_has_dlss5(exe: &Path) -> bool {
+    static SEEN: std::sync::Mutex<Option<(PathBuf, std::time::SystemTime, bool)>> = std::sync::Mutex::new(None);
+    let Some(when) = exe.metadata().and_then(|m| m.modified()).ok() else { return false };
+    let mut seen = SEEN.lock().unwrap();
+    if let Some((p, w, has)) = seen.as_ref() {
+        if p == exe && *w == when {
+            return *has;
+        }
+    }
+    let has = std::fs::read(exe).is_ok_and(|b| b.windows(17).any(|w| w == b"LARP_DLSS_NR_PATH"));
+    *seen = Some((exe.to_path_buf(), when, has));
+    has
+}
+
+/// The build a model file is, by its SHA-256: its name and whether it needs an RTX 50.
+fn dlss5_build(bytes: &[u8]) -> Option<(&'static str, bool)> {
+    use sha2::{Digest, Sha256};
+    let hash: String = Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+    DLSS5_BUILDS.iter().find(|(h, _, _)| *h == hash).map(|(_, name, rtx50)| (*name, *rtx50))
+}
+
+/// Takes the player's `nvngx_dlssnr.dll` (from the button in the Graphics tab) into `dlssnr` beside larp.exe, when it
+/// is a build larp accepts and the card can run it.
+#[tauri::command]
+pub async fn astra_install_dlss5(state: State<'_, AppState>, path: String, edition: Option<String>) -> Result<String, String> {
+    let ed = Edition::of(edition.as_deref());
+    let exe = {
+        let cfg = state.cfg.lock().unwrap().clone();
+        resolved(&load(&state.config_dir, ed), &cfg, ed).exe
+    };
+    if !exe.is_file() {
+        return Err(format!("{} is not installed yet.", ed.label()));
+    }
+    if crate::processes::list_game_processes().iter().any(|p| p.name.eq_ignore_ascii_case("larp.exe")) {
+        return Err("Close the game first.".into());
+    }
+    let generation = state.hardware().gpu.as_ref().and_then(|g| g.rtx_generation);
+    tauri::async_runtime::spawn_blocking(move || install_dlss5(&exe, Path::new(&path), generation))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+fn install_dlss5(exe: &Path, file: &Path, generation: Option<u32>) -> Result<String, String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("Could not read {}: {e}", file.display()))?;
+    let Some((name, rtx50)) = dlss5_build(&bytes) else {
+        return Err("This is not a DLSS 5 model build larp accepts. Pick NVIDIA's nvngx_dlssnr.dll 310.9.16 (RTX 50) or an \
+                    openNR FP16 build of it (RTX 40 and older)."
+            .into());
+    };
+    if rtx50 && generation.is_some_and(|g| g < 50) {
+        return Err(format!("{name} runs only on RTX 50 cards. On RTX {generation} cards use an openNR FP16 build.", generation = generation.unwrap_or(0)));
+    }
+    let dir = exe.parent().ok_or("larp.exe has no folder")?.join(DLSS5_FOLDER);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
+    let target = dir.join(DLSS5_DLL);
+    let same = std::fs::canonicalize(file).ok().zip(std::fs::canonicalize(&target).ok()).is_some_and(|(a, b)| a == b);
+    if !same {
+        std::fs::write(&target, &bytes).map_err(|e| format!("Could not write {}: {e}", target.display()))?;
+    }
+    std::fs::write(dir.join(DLSS5_MARK), name).map_err(|e| e.to_string())?;
+    Ok(format!("DLSS 5 model installed: {name}. Turn DLSS 5 on to use it."))
+}
+
+/// DLSS 5's `scale` for larp's dlss5.ini beside settings.ini: the launcher's own line (marked by the comment before
+/// it) is replaced or taken out; the player's lines are left as they are. With no settings.ini yet (larp writes it at
+/// its first start) nothing is written.
+fn write_dlss5_scale(root: &Path, scale: Option<&str>) -> Result<(), String> {
+    const MARK: &str = "# FurrVI launcher: DLSS 5 scale (ASTRA Options)";
+    let Some(ini) = settings_ini(root).map(|s| s.with_file_name("dlss5.ini")) else { return Ok(()) };
+    let text = std::fs::read_to_string(&ini).unwrap_or_default();
+    if scale.is_none() && !text.contains(MARK) {
+        return Ok(());
+    }
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut out: Vec<String> = Vec::new();
+    let mut skip = false;
+    for line in text.lines() {
+        if skip {
+            skip = false;
+            continue;
+        }
+        if line.trim() == MARK {
+            skip = true;
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    if let Some(s) = scale {
+        // after the last line, so it wins over a `scale` the player left above
+        if out.is_empty() {
+            out.push("[dlss5]".into());
+        }
+        out.push(MARK.into());
+        out.push(format!("scale = {s}"));
+    }
+    let mut new = out.join(nl);
+    new.push_str(nl);
+    if new != text {
+        std::fs::write(&ini, new).map_err(|e| format!("Could not write {}: {e}", ini.display()))?;
+    }
+    Ok(())
+}
+
 /// The FSR runtime's download, from the button in ASTRA's options.
 #[tauri::command]
 pub fn astra_install_fsr(state: State<AppState>, edition: Option<String>) -> Result<(), String> {
@@ -658,6 +811,7 @@ pub fn astra_save(state: State<AppState>, prefs: Prefs, edition: Option<String>)
     pick(&mut p.texture_detail, &["", "full", "1 level down", "2 levels down"], "");
     pick(&mut p.display_mode, &["", "windowed", "borderless", "fullscreen"], "");
     pick(&mut p.optiscaler, &["", "off", "on", "xefg", "fsrfg"], "");
+    pick(&mut p.dlss5_scale, &["", "1.0", "0.75", "0.67", "0.5"], "");
     pick(&mut p.controls, &["mnk", "pad", "auto"], "auto");
     p.controls_auto = true;
     if !p.sharpening.trim().is_empty() && p.sharpening.trim().parse::<f64>().map_or(true, |s| !(0.0..=1.0).contains(&s)) {
@@ -1215,6 +1369,22 @@ fn command(state: &AppState, ed: Edition, precompile: bool, menu: Option<&Menu>,
     } else {
         crate::optiscaler::sync(&exe_dir, opti, card, dlss_dir(&cfg, &r.gta_root, &r.exe).as_deref())?;
     }
+    // DLSS 5: on NVIDIA RTX, in a build that has it, with the model installed; never in a pre-compile. Its scale goes
+    // into larp's dlss5.ini (the launcher's own line; taken out again when the form leaves it to larp).
+    if !precompile {
+        let on = p.dlss5 && nvidia && exe_has_dlss5(&r.exe);
+        match dlss5_dir(&r.exe).filter(|_| on) {
+            Some(dir) => {
+                cmd.env("LARP_DLSS_NR", "1").env("LARP_DLSS_NR_PATH", dir);
+            }
+            None if p.dlss5 => eprintln!("FurrVI: DLSS 5 is on but not used (not NVIDIA, a build without it, or no model)"),
+            None => {}
+        }
+        let scale = Some(p.dlss5_scale.trim()).filter(|s| on && !s.is_empty());
+        if let Err(e) = write_dlss5_scale(&r.root, scale) {
+            eprintln!("FurrVI: {e}");
+        }
+    }
     let fg = if p.frame_generation.trim().is_empty() { if p.frame_gen { "2x" } else { "off" } } else { p.frame_generation.trim() };
     let or = |v: &str, d: &'static str| if v.trim().is_empty() { d.to_string() } else { v.trim().to_string() };
     if !p.sharpening.trim().is_empty() {
@@ -1600,6 +1770,40 @@ async fn prepare_menu(cfg: &crate::config::AppConfig, game: &Path) -> Result<Men
     Ok(Menu { title, core })
 }
 
+
+#[cfg(test)]
+mod dlss5_tests {
+    use super::*;
+
+    #[test]
+    fn the_launchers_scale_line_is_added_replaced_and_taken_out_leaving_the_players() {
+        let root = std::env::temp_dir().join(format!("furrvi-dlss5-{}", std::process::id()));
+        let title = root.join(r"data\7952987A");
+        std::fs::create_dir_all(&title).unwrap();
+        std::fs::write(title.join("settings.ini"), "[picture]\n").unwrap();
+        let ini = title.join("dlss5.ini");
+        std::fs::write(&ini, "[dlss5]\n# scale = 1.0\npreset = a\n").unwrap();
+        write_dlss5_scale(&root, Some("0.67")).unwrap();
+        write_dlss5_scale(&root, Some("0.5")).unwrap();
+        let text = std::fs::read_to_string(&ini).unwrap();
+        assert_eq!(text.matches("scale = 0.").count(), 1, "{text}");
+        assert!(text.trim_end().ends_with("scale = 0.5"), "{text}");
+        assert!(text.contains("preset = a") && text.contains("# scale = 1.0"));
+        write_dlss5_scale(&root, None).unwrap();
+        assert_eq!(std::fs::read_to_string(&ini).unwrap(), "[dlss5]\n# scale = 1.0\npreset = a\n");
+        // no settings.ini yet: nothing written
+        let fresh = root.join("fresh");
+        write_dlss5_scale(&fresh, Some("0.67")).unwrap();
+        assert!(!fresh.exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn only_known_model_builds_are_taken() {
+        assert_eq!(dlss5_build(b"not a model"), None);
+        assert_eq!(DLSS5_BUILDS.iter().filter(|(_, _, rtx50)| *rtx50).count(), 1);
+    }
+}
 
 #[cfg(test)]
 mod untested_tests {

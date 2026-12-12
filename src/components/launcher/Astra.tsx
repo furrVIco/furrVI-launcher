@@ -58,6 +58,10 @@ export interface AstraPrefs {
   displayMode?: string;
   /** OptiScaler beside larp.exe: "" / off, on (its upscaler), xefg or fsrfg (its frame generation) */
   optiscaler?: string;
+  /** DLSS 5 neural rendering (LARP_DLSS_NR), in ASTRA builds that have it, with the player's model installed */
+  dlss5?: boolean;
+  /** the part of the output's size DLSS 5 runs at: "" (larp's F10 value), 1.0, 0.75, 0.67, 0.5 */
+  dlss5Scale?: string;
 }
 
 /** The larp cards: ASTRA and POTATO (the same code, each with its own build, folder and settings). */
@@ -107,6 +111,13 @@ export interface AstraInfo {
   optiscalerOk?: boolean;
   /** their download, from the button */
   optiscalerJob?: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
+  /** larp.exe has DLSS 5 */
+  dlss5Code?: boolean;
+  /** the DLSS 5 model (nvngx_dlssnr.dll) in dlssnr beside larp.exe, and which build the launcher put there */
+  dlss5Ok?: boolean;
+  dlss5Build?: string | null;
+  /** 20 / 30 / 40 / 50; null where it is not an RTX card or not read yet */
+  rtxGeneration?: number | null;
 }
 
 const EMPTY: AstraInfo = {
@@ -156,6 +167,8 @@ interface AstraStore {
   installFgFiles: () => Promise<void>;
   /** downloads OptiScaler into bin\optiscaler and follows it until it ends */
   installOptiscaler: () => Promise<void>;
+  /** asks for the player's nvngx_dlssnr.dll and takes it into dlssnr beside larp.exe when larp accepts it */
+  installDlss5: () => Promise<void>;
 }
 
 const makeStore = (edition: Edition) => create<AstraStore>((set, get) => ({
@@ -254,6 +267,20 @@ const makeStore = (edition: Edition) => create<AstraStore>((set, get) => ({
       }
       await new Promise((r) => setTimeout(r, 1000));
     }
+  },
+  installDlss5: async () => {
+    if (!isTauri) return;
+    const toast = useApp.getState().toast;
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const path = await open({ title: tr("Pick nvngx_dlssnr.dll (the DLSS 5 model)"), multiple: false, filters: [{ name: "nvngx_dlssnr.dll", extensions: ["dll"] }] });
+    if (typeof path !== "string") return;
+    try {
+      const message = await invoke<string>("astra_install_dlss5", { path, edition });
+      toast({ kind: "ok", title: "DLSS 5", body: message });
+    } catch (e) {
+      toast({ kind: "error", title: tr("DLSS 5 model not installed"), body: errText(e) });
+    }
+    await get().refresh();
   },
   select: async (on) => {
     const i = get().info;
@@ -612,6 +639,14 @@ const OPTISCALER: [string, string][] = [
   ["xefg", "On + Intel XeFG frame generation"],
   ["fsrfg", "On + AMD FSR frame generation"],
 ];
+/** DLSS 5's size: the part of the output's size it runs at; its change is carried up to the full picture */
+const DLSS5_SCALES: [string, string][] = [
+  ["", "larp's (F10 → DLSS 5)"],
+  ["1.0", "100% (full size, slowest)"],
+  ["0.75", "75%"],
+  ["0.67", "67% (about half the cost)"],
+  ["0.5", "50% (fastest)"],
+];
 const REFLEX: [string, string][] = [
   ["off", "Off"],
   ["on", "On"],
@@ -665,6 +700,8 @@ function normalized(p: AstraPrefs): AstraPrefs {
     textureDetail: p.textureDetail ?? "",
     limitSpikes: !!p.limitSpikes,
     displayMode: p.displayMode ?? "",
+    dlss5: !!p.dlss5,
+    dlss5Scale: p.dlss5Scale ?? "",
   };
 }
 
@@ -817,6 +854,31 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
           </Row>
           <Toggle label="Ray tracing" hint="Off is faster; on looks like the console." checked={p.rt} onChange={(v) => set("rt", v)} />
           <Toggle label="HDR" checked={p.hdr} onChange={(v) => set("hdr", v)} />
+          <Toggle
+            label="DLSS 5 (experimental)"
+            hint="NVIDIA's neural rendering re-lights every frame: a different look, and it costs fps. In game F11 turns it off and on, Ctrl+F11 compares side by side, F10 → DLSS 5 has its settings."
+            checked={!!p.dlss5}
+            onChange={(v) => set("dlss5", v)}
+          />
+          {p.dlss5 && <Row label="DLSS 5 size" hint="Smaller runs faster; only its change is scaled, the picture keeps its detail.">{select("dlss5Scale", DLSS5_SCALES)}</Row>}
+          {p.dlss5 && isTauri && (
+            <div className="space-y-2 py-2 text-[12.5px] text-amber-200">
+              {info.dlss5Code === false && <div>{tr("This {0} build has no DLSS 5: it starts without it.", meta.label)}</div>}
+              {info.rtxGeneration != null && info.rtxGeneration < 40 && (
+                <div>{tr("DLSS 5 is made for RTX 50 cards (RTX 40 through openNR). On this card it may not run.")}</div>
+              )}
+              {info.dlss5Ok ? (
+                <div className="text-white/70">{tr("Model: {0}", info.dlss5Build || "nvngx_dlssnr.dll")}</div>
+              ) : (
+                <div>
+                  {tr("Pick your own nvngx_dlssnr.dll: NVIDIA's 310.9.16 (RTX 50) or an openNR FP16 build of it (RTX 40). FurrVI doesn't download it; the file is checked before it is used.")}
+                </div>
+              )}
+              <Button size="sm" variant={info.dlss5Ok ? "ghost" : "primary"} onClick={() => void stores[edition].getState().installDlss5()}>
+                <FolderOpen className="h-3.5 w-3.5" /> {info.dlss5Ok ? tr("Replace DLSS 5 model…") : tr("Install DLSS 5 model…")}
+              </Button>
+            </div>
+          )}
         </Group>
 
         <Group title="Frames">

@@ -104,6 +104,7 @@ pub fn run() {
             astra::astra_install_fsr,
             astra::astra_install_fg_files,
             astra::astra_install_optiscaler,
+            astra::astra_install_dlss5,
             astra::astra_latest,
             darner::darner_get,
             darner::darner_save,
