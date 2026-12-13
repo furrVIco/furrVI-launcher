@@ -50,7 +50,7 @@ const BUILDS: { title: string; repos: { repo: string; note: string }[] }[] = [
   },
 ];
 
-const DONATORS = ["dascooleschaf", "eightyhd", "saiti1917", "hulkspacca2011", "vxndr"];
+const DONATORS = ["dascooleschaf", "eightyhd", "saiti1917", "hulkspacca2011", "vxndr", "egkcoupe"];
 
 export function Credits() {
   return (
