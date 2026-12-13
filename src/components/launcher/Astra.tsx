@@ -169,10 +169,15 @@ interface AstraStore {
   installOptiscaler: () => Promise<void>;
   /** asks for the player's nvngx_dlssnr.dll and takes it into dlssnr beside larp.exe when larp accepts it */
   installDlss5: () => Promise<void>;
+  /** downloads FurrVI's DLSS 5 model (checked by SHA-256) into dlssnr beside larp.exe */
+  downloadDlss5: () => Promise<void>;
+  /** the DLSS 5 model is downloading */
+  dlss5Busy: boolean;
 }
 
 const makeStore = (edition: Edition) => create<AstraStore>((set, get) => ({
   info: null,
+  dlss5Busy: false,
   refresh: async () => {
     if (!isTauri) return set({ info: EMPTY });
     try {
@@ -279,6 +284,20 @@ const makeStore = (edition: Edition) => create<AstraStore>((set, get) => ({
       toast({ kind: "ok", title: "DLSS 5", body: message });
     } catch (e) {
       toast({ kind: "error", title: tr("DLSS 5 model not installed"), body: errText(e) });
+    }
+    await get().refresh();
+  },
+  downloadDlss5: async () => {
+    if (!isTauri || get().dlss5Busy) return;
+    const toast = useApp.getState().toast;
+    set({ dlss5Busy: true });
+    try {
+      const message = await invoke<string>("astra_download_dlss5", { edition });
+      toast({ kind: "ok", title: "DLSS 5", body: message });
+    } catch (e) {
+      toast({ kind: "error", title: tr("DLSS 5 not downloaded"), body: errText(e) });
+    } finally {
+      set({ dlss5Busy: false });
     }
     await get().refresh();
   },
@@ -727,6 +746,7 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
   const edition: Edition = info.edition === "potato" ? "potato" : "astra";
   const meta = EDITIONS[edition];
   const save = stores[edition]((s) => s.save);
+  const dlss5Busy = stores[edition]((s) => s.dlss5Busy);
   const [p, setP] = useState<AstraPrefs>(() => normalized(info.prefs));
   const [busy, setBusy] = useState(false);
   // inline (the Graphics page) saves each change by itself: editSeq counts edits, savedSeq the last one sent to a save
@@ -863,7 +883,11 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
             label="DLSS 5 (experimental)"
             hint="NVIDIA's neural rendering re-lights every frame: a different look, and it costs fps. In game F11 turns it off and on, Ctrl+F11 compares side by side, F10 → DLSS 5 has its settings."
             checked={!!p.dlss5}
-            onChange={(v) => set("dlss5", v)}
+            onChange={(v) => {
+              set("dlss5", v);
+              // turning it on is all the player does: the model comes by itself when it isn't there yet
+              if (v && isTauri && !info.dlss5Ok && info.dlss5Code !== false) void stores[edition].getState().downloadDlss5();
+            }}
           />
           {p.dlss5 && <Row label="DLSS 5 size" hint="Smaller runs faster; only its change is scaled, the picture keeps its detail.">{select("dlss5Scale", DLSS5_SCALES)}</Row>}
           {p.dlss5 && isTauri && (
@@ -874,14 +898,22 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
               )}
               {info.dlss5Ok ? (
                 <div className="text-white/70">{tr("Model: {0}", info.dlss5Build || "nvngx_dlssnr.dll")}</div>
+              ) : dlss5Busy ? (
+                <div className="text-white/70">{tr("Downloading the DLSS 5 model (about 260 MB)…")}</div>
               ) : (
-                <div>
-                  {tr("Pick your own nvngx_dlssnr.dll: NVIDIA's 310.9.16 (RTX 50) or an openNR FP16 build of it (RTX 40). FurrVI doesn't download it; the file is checked before it is used.")}
-                </div>
+                <div>{tr("DLSS 5 needs its model (about 260 MB). Click Download: it is checked and put in place for you.")}</div>
               )}
-              <Button size="sm" variant={info.dlss5Ok ? "ghost" : "primary"} onClick={() => void stores[edition].getState().installDlss5()}>
-                <FolderOpen className="h-3.5 w-3.5" /> {info.dlss5Ok ? tr("Replace DLSS 5 model…") : tr("Install DLSS 5 model…")}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                {!info.dlss5Ok && (
+                  <Button size="sm" variant="primary" disabled={dlss5Busy} onClick={() => void stores[edition].getState().downloadDlss5()}>
+                    {dlss5Busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}{" "}
+                    {dlss5Busy ? tr("Downloading DLSS 5…") : tr("Download DLSS 5")}
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" disabled={dlss5Busy} onClick={() => void stores[edition].getState().installDlss5()}>
+                  <FolderOpen className="h-3.5 w-3.5" /> {info.dlss5Ok ? tr("Replace DLSS 5 model…") : tr("Use my own file…")}
+                </Button>
+              </div>
             </div>
           )}
         </Group>

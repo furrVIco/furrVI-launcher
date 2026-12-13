@@ -650,8 +650,8 @@ pub fn astra_install_optiscaler(state: State<AppState>, edition: Option<String>)
 
 // ---- DLSS 5 neural rendering (larpcity/larp #3157, #3190, #5231 in ASTRA builds that have them) --------------------
 //
-// NVIDIA's model (`nvngx_dlssnr.dll`) is never downloaded or shipped by FurrVI: the player picks their own copy and the
-// launcher takes it only when its SHA-256 is one of the builds larp itself accepts. NVIDIA's own (from RTX Remix 1.6)
+// The model (`nvngx_dlssnr.dll`): the launcher downloads the openNR FP16 build from furrVIco/furrVI-nr (user's decision,
+// 2026-12-13) or takes the player's own copy, and installs it only when its SHA-256 is one of the builds larp accepts. NVIDIA's own (from RTX Remix 1.6)
 // runs on RTX 50; openNR's FP16 builds (github.com/clshortfuse/openNR, made locally from NVIDIA's) on RTX 40 and older.
 
 /// The model's folder beside larp.exe.
@@ -659,6 +659,9 @@ const DLSS5_FOLDER: &str = "dlssnr";
 const DLSS5_DLL: &str = "nvngx_dlssnr.dll";
 /// Which build the launcher put there (a line of text), beside the DLL.
 const DLSS5_MARK: &str = "furrvi-build.txt";
+/// The model the "Download DLSS 5" button gets: openNR FP16 310.9.16 (runs on RTX 20 to 50), hosted by FurrVI.
+const DLSS5_URL: &str = "https://github.com/furrVIco/furrVI-nr/releases/download/v1/nvngx_dlssnr.dll";
+const DLSS5_URL_SHA: &str = "cdfa6c1ec784867182164c7836f324f087b5c9f374d0c9fe46f54999feabf3ed";
 
 /// The builds larp's DLSS 5 accepts (`dlssnr::runtime`): SHA-256, what it is, whether it needs an RTX 50.
 const DLSS5_BUILDS: [(&str, &str, bool); 3] = [
@@ -701,7 +704,61 @@ fn dlss5_build(bytes: &[u8]) -> Option<(&'static str, bool)> {
 /// is a build larp accepts and the card can run it.
 #[tauri::command]
 pub async fn astra_install_dlss5(state: State<'_, AppState>, path: String, edition: Option<String>) -> Result<String, String> {
-    let ed = Edition::of(edition.as_deref());
+    let (exe, generation) = dlss5_target(&state, edition.as_deref())?;
+    tauri::async_runtime::spawn_blocking(move || install_dlss5(&exe, Path::new(&path), generation))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Downloads the DLSS 5 model from FurrVI's own release (checked by SHA-256) and installs it beside larp.exe: the
+/// one-click route of the Graphics tab's button.
+#[tauri::command]
+pub async fn astra_download_dlss5(state: State<'_, AppState>, edition: Option<String>) -> Result<String, String> {
+    let (exe, generation) = dlss5_target(&state, edition.as_deref())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = exe.parent().ok_or("larp.exe has no folder")?.join(DLSS5_FOLDER);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Could not make {}: {e}", dir.display()))?;
+        let part = dir.join("nvngx_dlssnr.dll.download");
+        let got = fetch_checked(DLSS5_URL, DLSS5_URL_SHA, &part);
+        let done = got.and_then(|()| install_dlss5(&exe, &part, generation));
+        let _ = std::fs::remove_file(&part);
+        done
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// `url` streamed into `to`, refused unless its SHA-256 is `sha256`.
+fn fetch_checked(url: &str, sha256: &str, to: &Path) -> Result<(), String> {
+    use sha2::{Digest, Sha256};
+    use std::io::{Read, Write};
+    let resp = crate::tierbuild::agent()?.get(url).call().map_err(|e| match e {
+        ureq::Error::Status(404, _) => "The DLSS 5 download isn't available right now. Try again later.".to_string(),
+        e => format!("DLSS 5 download failed: {e}"),
+    })?;
+    let mut reader = resp.into_reader().take(1 << 30);
+    let mut file = std::fs::File::create(to).map_err(|e| format!("Could not write {}: {e}", to.display()))?;
+    let mut hash = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = reader.read(&mut buf).map_err(|e| format!("DLSS 5 download interrupted: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+        file.write_all(&buf[..n]).map_err(|e| format!("Could not write {}: {e}", to.display()))?;
+    }
+    file.flush().map_err(|e| e.to_string())?;
+    let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if got != sha256 {
+        return Err("The DLSS 5 download is damaged (checksum). Try again.".into());
+    }
+    Ok(())
+}
+
+/// The edition's larp.exe and the card's RTX generation, when the model may go in now (installed, game closed).
+fn dlss5_target(state: &State<'_, AppState>, edition: Option<&str>) -> Result<(PathBuf, Option<u32>), String> {
+    let ed = Edition::of(edition);
     let exe = {
         let cfg = state.cfg.lock().unwrap().clone();
         resolved(&load(&state.config_dir, ed), &cfg, ed).exe
@@ -713,9 +770,7 @@ pub async fn astra_install_dlss5(state: State<'_, AppState>, path: String, editi
         return Err("Close the game first.".into());
     }
     let generation = state.hardware().gpu.as_ref().and_then(|g| g.rtx_generation);
-    tauri::async_runtime::spawn_blocking(move || install_dlss5(&exe, Path::new(&path), generation))
-        .await
-        .map_err(|e| e.to_string())?
+    Ok((exe, generation))
 }
 
 fn install_dlss5(exe: &Path, file: &Path, generation: Option<u32>) -> Result<String, String> {
