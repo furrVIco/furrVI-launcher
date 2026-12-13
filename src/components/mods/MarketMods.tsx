@@ -169,6 +169,26 @@ export function MarketPill({ id }: { id: string }) {
   return <StatusPill tone={off ? "warn" : "ok"}>{off ? tr("Installed · off") : tr("Installed · on")}</StatusPill>;
 }
 
+/** The Uninstall button at the right of the panel's head, beside the switch: removes the installed files. */
+export function MarketUninstall({ item }: { item: MarketItem }) {
+  const uninstall = useMarket((s) => s.uninstall);
+  const running = useApp((s) => s.runtime?.running ?? false);
+  const adopted = useMarket((s) => !!s.adopted[item.id]);
+  // a game-file item is in the game's files while it runs: leave it alone until the game is closed
+  const locked = running && item.category !== "mods" && !adopted;
+  return (
+    <button
+      type="button"
+      disabled={locked}
+      title={locked ? tr("Close the game first.") : undefined}
+      onClick={() => uninstall(item.id)}
+      className="h-7 cursor-pointer rounded-full bg-red-500/85 px-2.5 text-[12px] font-semibold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
+    >
+      {tr("Uninstall")}
+    </button>
+  );
+}
+
 /** The on/off switch at the right of the panel's head. */
 export function MarketSwitch({ item }: { item: MarketItem }) {
   const off = useMarket((s) => !!s.off[item.id]);
