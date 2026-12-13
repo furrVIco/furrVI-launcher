@@ -169,6 +169,54 @@ export function MarketPill({ id }: { id: string }) {
   return <StatusPill tone={off ? "warn" : "ok"}>{off ? tr("Installed · off") : tr("Installed · on")}</StatusPill>;
 }
 
+/** a > b for dotted version strings ("1.10" > "1.9"), missing parts reading as 0. */
+function cmpVer(a: string, b: string): number {
+  const pa = a.split(".").map((x) => parseInt(x, 10) || 0);
+  const pb = b.split(".").map((x) => parseInt(x, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+}
+
+/** The Update button at the right of the panel's head: offered while the catalog's version is newer than the
+ * installed one (the pack's sha256 comes with it), then it re-downloads and re-patches like a fresh install.
+ * Disabled — greyed, not hidden — while the installed version is the newest or a download runs. */
+export function MarketUpdate({ item }: { item: MarketItem }) {
+  const d = useMarket((s) => s.downloads[item.id]);
+  const install = useMarket((s) => s.install);
+  const running = useApp((s) => s.runtime?.running ?? false);
+  const adopted = useMarket((s) => !!s.adopted[item.id]);
+  const have = d?.state === "installed" ? d.version : null;
+  const newer = have !== null && cmpVer(item.version, have) > 0;
+  const busy = d?.state === "downloading" || d?.state === "installing";
+  const locked = running && item.category !== "mods" && !adopted;
+  const title = !newer
+    ? have === null
+      ? tr("Not installed.")
+      : tr("You have the newest version ({0}).", have)
+    : busy
+      ? tr("Updating…")
+      : locked
+        ? tr("Close the game first.")
+        : tr("Downloads version {0} and patches the game with it.", item.version);
+  return (
+    <button
+      type="button"
+      disabled={!newer || busy || locked}
+      title={title}
+      onClick={() => install(item.id)}
+      className={cn(
+        "h-7 cursor-pointer rounded-full px-2.5 text-[12px] font-semibold text-white ring-1 ring-inset",
+        newer && !busy && !locked ? "bg-sky-500/80 ring-white/25 hover:bg-sky-500" : "bg-white/[0.08] ring-white/10 opacity-40",
+      )}
+    >
+      {newer ? tr("Update to {0}", item.version) : tr("Up to date")}
+    </button>
+  );
+}
+
 /** The Uninstall button at the right of the panel's head, beside the switch: removes the installed files. */
 export function MarketUninstall({ item }: { item: MarketItem }) {
   const uninstall = useMarket((s) => s.uninstall);

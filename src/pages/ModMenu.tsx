@@ -19,7 +19,7 @@ import { ALWAYS_ON, loadSelection, MODS, saveSelection, type ModId, type ModInfo
 const SHOWN = MODS.filter((m) => m.status !== "soon");
 import { ChaosChat } from "@/components/launcher/ChaosChat";
 import { StartSettings } from "@/components/launcher/StartSettings";
-import { MarketDetail, MarketMods, MarketPill, MarketSwitch, MarketUninstall, useMarketCards, useMarketLoad } from "@/components/mods/MarketMods";
+import { MarketDetail, MarketMods, MarketPill, MarketSwitch, MarketUninstall, MarketUpdate, useMarketCards, useMarketLoad } from "@/components/mods/MarketMods";
 import type { CardInfo } from "@/lib/mods";
 
 import { tr } from "@/lib/i18n";
@@ -217,6 +217,7 @@ export function ModMenu() {
                   status={<MarketPill id={market.item.id} />}
                   action={
                     <div className="flex items-center gap-2">
+                      <MarketUpdate item={market.item} />
                       <MarketUninstall item={market.item} />
                       <MarketSwitch item={market.item} />
                     </div>
