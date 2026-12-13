@@ -16,7 +16,7 @@ on conflict (id) do nothing;
 
 update public.market_items set pack = 'ford-mustang-gt/ford-mustang-gt-1.0.fvpack',
        pack_sha256 = '291096337769ad5395e636a53b3cc5d0ccbfdd2fa4b4f26e87ab7c34ebadcde6', pack_size = 9196276, size_mb = 9,
-       published = true
+       published = true, images = array['/assets/marketplace/mustang/1.webp'], focus = '46% 72%', zoom = 1.6
  where id = 'ford-mustang-gt';
 
 -- Mods off the store (owner's call): unpublished, not deleted, so gifts and installs stay on record and
