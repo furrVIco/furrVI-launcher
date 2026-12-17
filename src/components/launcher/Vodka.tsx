@@ -472,7 +472,6 @@ function VodkaSettingsForm({ info, inline, onDone, onCancel }: { info: VodkaInfo
   // larp's F10 settings: read from (and written to) VODKA's settings.ini, not the launcher's prefs
   const [ut, setUt] = useState<UntestedList | null>(null);
   const [utEdits, setUtEdits] = useState<Record<string, string>>({});
-  const [utOpen, setUtOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   useEffect(() => {
     if (!isTauri) return;
@@ -626,28 +625,20 @@ function VodkaSettingsForm({ info, inline, onDone, onCancel }: { info: VodkaInfo
           </Group>
         </div>
 
-        <Group
-          title="larp's F10 settings"
-          right={
-            utItems.length > 0 ? (
-              <button type="button" className="cursor-pointer text-xs text-muted hover:text-white" onClick={() => setUtOpen((o) => !o)}>
-                {utOpen ? tr("Hide") : tr("Show all {0}", utItems.length)}
-              </button>
-            ) : null
-          }
-        >
-          <p className="py-1.5 text-[12.5px] text-muted">
-            {ut?.path ? (changedF10 ? tr("{0} changed from default.", changedF10) : tr("All at default.")) : tr("Start {0} once to see them.", VODKA_INFO.label)}
-          </p>
-          {utOpen &&
-            UT_PAGES.flatMap(([page, title]) => {
-              const items = utItems.filter((i) => (i.section ?? "untested") === page);
-              if (!items.length) return [];
-              return [
-                <div key={`h-${page}`} className="label-micro pt-3 text-white/40">
-                  {tr(title)}
-                </div>,
-                ...items.map((i) => {
+        {utItems.length === 0 ? (
+          <Group title="larp's F10 settings">
+            <p className="py-1.5 text-[12.5px] text-muted">{ut?.path ? tr("All at default.") : tr("Start {0} once to see them.", VODKA_INFO.label)}</p>
+          </Group>
+        ) : (
+          UT_PAGES.map(([page, title, blurb]) => {
+            const items = utItems.filter((i) => (i.section ?? "untested") === page);
+            if (!items.length) return null;
+            return (
+              <Group key={page} title={title}>
+                <p className="py-1.5 text-[12.5px] text-muted">
+                  {tr(blurb)} {changedF10 ? tr("{0} changed from default.", changedF10) : tr("All at default.")}
+                </p>
+                {items.map((i) => {
                   const v = utEdits[i.key] ?? i.value;
                   const opts = i.values.includes(v) ? i.values : [v, ...i.values];
                   return (
@@ -669,10 +660,11 @@ function VodkaSettingsForm({ info, inline, onDone, onCancel }: { info: VodkaInfo
                       />
                     </Row>
                   );
-                }),
-              ];
-            })}
-        </Group>
+                })}
+              </Group>
+            );
+          })
+        )}
       </div>
 
       <div>

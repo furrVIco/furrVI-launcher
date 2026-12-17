@@ -64,7 +64,7 @@ impl Default for Prefs {
             console: "series-s".into(),
             skip_intro: false,
             menu: false,
-            override_settings: false,
+            override_settings: true,
             settings: BTreeMap::new(),
             extra_env: String::new(),
         }
@@ -339,12 +339,32 @@ pub fn values_of(v: &Value) -> BTreeMap<String, String> {
     out
 }
 
-/// This game's settings as text (see [`values_of`]); empty when it has no graphics.json yet.
-pub fn read_merged_graphics(home: &Path) -> Result<BTreeMap<String, String>, String> {
+/// This game's settings as text (see [`values_of`]): graphics.json over the console's own defaults
+/// (console-values.json holds the title's value set for each console); empty when it has neither yet.
+pub fn read_merged_graphics(home: &Path, console: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    if let Ok(text) = std::fs::read_to_string(home.join("console-values.json")) {
+        if let Ok(Value::Object(consoles)) = serde_json::from_str::<Value>(&text) {
+            let pick = consoles.get(console).or_else(|| consoles.get("series-x")).or_else(|| consoles.get("series-s"));
+            if let Some(Value::Object(vals)) = pick {
+                for (k, v) in vals {
+                    if let Some(s) = scalar(v) {
+                        out.insert(k.clone(), s);
+                    }
+                }
+            }
+        }
+    }
     let file = home.join("graphics.json");
-    let text = std::fs::read_to_string(&file).map_err(|e| format!("Could not read {}: {e}", file.display()))?;
-    let v: Value = serde_json::from_str(&text).map_err(|e| format!("{} is not JSON: {e}", file.display()))?;
-    Ok(values_of(&v))
+    match std::fs::read_to_string(&file) {
+        Ok(text) => {
+            let v: Value = serde_json::from_str(&text).map_err(|e| format!("{} is not JSON: {e}", file.display()))?;
+            out.extend(values_of(&v));
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("Could not read {}: {e}", file.display())),
+    }
+    Ok(out)
 }
 
 /// A setting's text as the JSON value the file holds: title settings are text, the top-level ones keep their
@@ -945,7 +965,7 @@ fn info(state: &AppState) -> Info {
     let cfg = state.cfg.lock().unwrap().clone();
     let r = resolved(&prefs, &cfg, &state.config_dir);
     let _ = seed_graphics(&profile_dir().join("graphics.json"), &r.title_home);
-    let values = read_merged_graphics(&r.title_home).unwrap_or_default();
+    let values = read_merged_graphics(&r.title_home, &prefs.console).unwrap_or_default();
     Info {
         catalogue: catalogue(&entries_for(&r.exe), &values),
         exe_ok: r.exe.is_file(),

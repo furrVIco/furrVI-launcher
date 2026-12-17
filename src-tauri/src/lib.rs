@@ -44,7 +44,12 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let dir = app.path().app_config_dir()?;
+            // A preview/dev run keeps its settings to itself (FURRVI_CONFIG_DIR); a normal start uses the app's own
+            // folder, which is what every update keeps - so the account session beside it survives updates.
+            let dir = match std::env::var_os("FURRVI_CONFIG_DIR") {
+                Some(custom) => std::path::PathBuf::from(custom),
+                None => app.path().app_config_dir()?,
+            };
             if let Ok(res) = app.path().resource_dir() {
                 tierbuild::set_resource_dir(res);
             }

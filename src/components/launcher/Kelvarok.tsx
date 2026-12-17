@@ -495,6 +495,8 @@ function KelvarokSettingsForm({ info, inline, onDone, onCancel }: { info: Kelvar
       const options = (s.values ?? []).map(([value, label]) => ({ value, label }));
       // a file value the catalogue no longer lists stays selectable
       if (v && !options.some((o) => o.value === v)) options.unshift({ value: v, label: v });
+      // nothing set and no default: say so instead of an empty pill
+      if (!v) options.unshift({ value: "", label: `${tr("Game's default")}${s.default ? ` (${s.default})` : ""}` });
       return (
         <Row key={s.key} label={s.label} hint={hint} strong={over}>
           <Select label={s.label} className="w-full min-w-0" value={v} onChange={(nv) => setSetting(s.key, nv)} options={options} />
