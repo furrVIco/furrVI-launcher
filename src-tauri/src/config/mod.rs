@@ -30,14 +30,19 @@ pub enum Resolution {
     R1080,
     #[serde(rename = "1440p")]
     R1440,
+    /// Any size the player typed: kept in `GraphicsSettings::custom_resolution` ("WIDTHxHEIGHT").
+    #[serde(rename = "custom")]
+    Custom,
 }
 
 impl Resolution {
-    pub fn display_mode(self) -> &'static str {
+    /// The fixed size of a preset, or None for Custom (see `GraphicsSettings::display_mode`).
+    pub fn preset(self) -> Option<&'static str> {
         match self {
-            Resolution::R720 => "1280x720",
-            Resolution::R1080 => "1920x1080",
-            Resolution::R1440 => "2560x1440",
+            Resolution::R720 => Some("1280x720"),
+            Resolution::R1080 => Some("1920x1080"),
+            Resolution::R1440 => Some("2560x1440"),
+            Resolution::Custom => None,
         }
     }
 }
@@ -179,6 +184,9 @@ impl BakeSources {
 #[serde(rename_all = "camelCase", default)]
 pub struct GraphicsSettings {
     pub resolution: Resolution,
+    /// The size used when `resolution` is Custom: "WIDTHxHEIGHT", written into the game's settings for each run.
+    #[serde(default = "default_custom_resolution")]
+    pub custom_resolution: String,
     /// HIGH and custom builds (see [`WindowMode`]).
     #[serde(default)]
     pub window_mode: WindowMode,
@@ -213,6 +221,19 @@ fn default_fsr_quality() -> u8 {
     2
 }
 
+fn default_custom_resolution() -> String {
+    "1920x1080".into()
+}
+
+/// "WIDTHxHEIGHT" as the player typed it, kept to a size a game can take: 320–7680 × 240–4320.
+fn sanitize_resolution(s: &str) -> String {
+    let parsed = s.trim().to_ascii_lowercase().split_once('x').and_then(|(w, h)| Some((w.trim().parse::<u32>().ok()?, h.trim().parse::<u32>().ok()?)));
+    match parsed {
+        Some((w, h)) => format!("{}x{}", w.clamp(320, 7680), h.clamp(240, 4320)),
+        None => default_custom_resolution(),
+    }
+}
+
 fn default_fsr_sharpen() -> f64 {
     0.45
 }
@@ -231,6 +252,7 @@ impl GraphicsSettings {
     pub fn mid_default() -> Self {
         Self {
             resolution: Resolution::R1080,
+            custom_resolution: default_custom_resolution(),
             window_mode: WindowMode::Windowed,
             console: ConsoleProfile::SeriesS,
             upscaler: Upscaler::FsrQuality,
@@ -251,6 +273,7 @@ impl GraphicsSettings {
     pub fn high_default() -> Self {
         Self {
             resolution: Resolution::R1080,
+            custom_resolution: default_custom_resolution(),
             window_mode: WindowMode::Windowed,
             console: ConsoleProfile::SeriesS,
             upscaler: Upscaler::DlssQuality,
@@ -274,8 +297,16 @@ impl GraphicsSettings {
             Tier::High => Self::high_default(),
         }
     }
+    /// The size written into the game's settings for this build: the preset's, or the custom one.
+    pub fn display_mode(&self) -> String {
+        match self.resolution.preset() {
+            Some(size) => size.to_string(),
+            None => self.custom_resolution.clone(),
+        }
+    }
     /// Clamp values that arrive from the UI or an older file.
     pub fn sanitize(&mut self) {
+        self.custom_resolution = sanitize_resolution(&self.custom_resolution);
         if !self.ambient_floor.is_finite() {
             self.ambient_floor = 0.28;
         }
@@ -775,6 +806,28 @@ mod tests {
         let raw: Value = serde_json::from_str(&fs::read_to_string(store.path()).unwrap()).unwrap();
         assert_eq!(raw["version"], CONFIG_VERSION);
         assert_eq!(raw["graphics"]["high"]["resolution"], "1440p");
+    }
+
+    #[test]
+    fn custom_resolution() {
+        let mut g = GraphicsSettings::high_default();
+        g.resolution = Resolution::Custom;
+        g.custom_resolution = " 2560X1080 ".into();
+        g.sanitize();
+        assert_eq!(g.custom_resolution, "2560x1080");
+        assert_eq!(g.display_mode(), "2560x1080");
+        g.custom_resolution = "99999x1".into();
+        g.sanitize();
+        assert_eq!(g.custom_resolution, "7680x240", "kept to what a game can take");
+        g.custom_resolution = "not a size".into();
+        g.sanitize();
+        assert_eq!(g.custom_resolution, "1920x1080", "a broken size goes back to 1080p");
+        g.resolution = Resolution::R1440;
+        assert_eq!(g.display_mode(), "2560x1440", "a preset ignores the custom size");
+        // an older file without the fields loads with the defaults
+        let g: GraphicsSettings = serde_json::from_value(json!({"resolution": "720p"})).unwrap();
+        assert_eq!(g.custom_resolution, "1920x1080");
+        assert_eq!(g.display_mode(), "1280x720");
     }
 
     #[test]

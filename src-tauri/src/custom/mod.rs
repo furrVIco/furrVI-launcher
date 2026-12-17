@@ -767,7 +767,7 @@ pub fn launch_args(i: &LaunchInput, exe: &Path, script: &Path) -> Vec<String> {
     }
     kv("ShviCore", i.layout.shvi_core().display().to_string());
     kv("FpsOverlay", fps_overlay.display().to_string());
-    kv("DisplayMode", g.resolution.display_mode().into());
+    kv("DisplayMode", g.display_mode());
     kv("WindowMode", g.window_mode.cli().into());
     kv("FsrQuality", g.fsr_quality.min(4).to_string());
     kv("FsrSharpen", format!("{:.2}", g.fsr_sharpen));

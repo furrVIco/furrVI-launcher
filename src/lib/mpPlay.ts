@@ -19,7 +19,7 @@ export const CHARACTERS = [
 export type CharacterId = (typeof CHARACTERS)[number]["id"];
 
 /** The larp cards a squad can play (they load the FurrVI menu, and the multiplayer plugin with it). */
-const LARP_EDITIONS: Edition[] = ["astra", "potato"];
+const LARP_EDITIONS: Edition[] = ["astra"];
 const isEdition = (v: string): v is Edition => (LARP_EDITIONS as string[]).includes(v);
 
 /** The larp card's info, asked once if the card hasn't been read yet. */
@@ -29,14 +29,12 @@ async function editionInfo(e: Edition) {
   return store.getState().info;
 }
 
-/** The builds this PC can play: "mid", "high", "max", the larp cards "astra" / "potato" and its ready custom builds ("custom:<id>"). */
+/** The builds this PC can play: "mid", "max", the larp card "astra" and its ready custom builds ("custom:<id>"). */
 export async function buildOptions(): Promise<BuildOption[]> {
-  const caps = useApp.getState().hardware?.capabilities ?? null;
   if (!useDarner.getState().info) await useDarner.getState().refresh();
   const darner = useDarner.getState().info;
   const customs: CustomStatus[] = isTauri ? await api.customList().catch(() => []) : [];
   const o: BuildOption[] = [{ value: "mid", label: "MID" }];
-  if (!caps || caps.highAllowed) o.push({ value: "high", label: "HIGH" });
   if (darner?.exeOk) o.push({ value: "max", label: "MAX" });
   for (const e of LARP_EDITIONS) if ((await editionInfo(e))?.exeOk) o.push({ value: e, label: EDITIONS[e].label });
   for (const c of customs) if (c.state === "ready") o.push({ value: `custom:${c.build.id}`, label: c.build.name });

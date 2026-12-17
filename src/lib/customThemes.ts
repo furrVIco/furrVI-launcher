@@ -33,8 +33,7 @@ export function useActiveCustomArt(): string | undefined {
 }
 
 /** Shrinks a picture to at most 2560 px wide, as WebP. */
-async function shrink(file: File): Promise<string> {
-  const bmp = await createImageBitmap(file);
+async function shrink(bmp: ImageBitmap): Promise<string> {
   const scale = Math.min(1, 2560 / bmp.width);
   const canvas = document.createElement("canvas");
   canvas.width = Math.round(bmp.width * scale);
@@ -44,18 +43,32 @@ async function shrink(file: File): Promise<string> {
   return canvas.toDataURL("image/webp", 0.88);
 }
 
-/** Makes a theme from `file` and puts it in use. */
-export async function addCustomTheme(file: File) {
-  const url = await shrink(file);
+/** Keeps `url` as a theme named `name` and puts it in use. */
+async function keep(url: string, name: string) {
   const id = `img-${Date.now().toString(36)}`;
   if (isTauri) await invoke("custom_theme_save", { id, image: url });
   useArt.setState({ [id]: url });
-  const name = file.name.replace(/\.[^.]+$/, "").slice(0, 40) || "My image";
   useApp.getState().update((c) => {
     c.app.customThemes = [...(c.app.customThemes ?? []), { id, name }];
     c.app.customTheme = id;
     c.app.theme = "night";
   });
+}
+
+/** Makes a theme from `file` and puts it in use (the browser's own file input). */
+export async function addCustomTheme(file: File) {
+  const bmp = await createImageBitmap(file);
+  await keep(await shrink(bmp), file.name.replace(/\.[^.]+$/, "").slice(0, 40) || "My image");
+}
+
+/** Makes a theme from a picture the file dialog picked (in the app the native dialog opens, not the webview's). */
+export async function addCustomThemeFromPath(path: string) {
+  const bytes = await invoke<ArrayBuffer>("read_image_bytes", { path });
+  const ext = path.split(".").pop()?.toLowerCase();
+  const type = ext === "png" ? "image/png" : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : "image/webp";
+  const bmp = await createImageBitmap(new Blob([bytes], { type }));
+  const name = path.split(/[\\/]/).pop()!.replace(/\.[^.]+$/, "").slice(0, 40) || "My image";
+  await keep(await shrink(bmp), name);
 }
 
 export async function deleteCustomTheme(id: string) {

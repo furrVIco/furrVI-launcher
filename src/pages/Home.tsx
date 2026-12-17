@@ -1,18 +1,14 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import { Check, Lock } from "lucide-react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import type { Tier } from "@/types/api";
-import { themedArt } from "@/lib/themes";
 import { useApp } from "@/stores/app";
 import { PlayButton } from "@/components/launcher/GameControls";
 import { CustomBuildsAction } from "@/components/launcher/CustomBuilds";
 import { ArchivedButton, useArchived } from "@/components/launcher/Archive";
 import { DarnerCard, DarnerPlayButton, useDarner, useDarnerInfo } from "@/components/launcher/Darner";
-import { AstraCard, AstraPlayButton, useAstra, useAstraInfo, usePotato } from "@/components/launcher/Astra";
-import { TierCardBadge, TierCardMenu, useTierBuild } from "@/components/launcher/TierBuilds";
+import { AstraCard, AstraPlayButton, useAstra, useAstraInfo } from "@/components/launcher/Astra";
 import { Wordmark } from "@/components/layout/brand";
 import { useLaunchPlan } from "@/hooks";
 import { NewsPanel } from "@/components/launcher/News";
-import { cn } from "@/lib/cn";
 
 import { tr } from "@/lib/i18n";
 const TIER_INFO = {
@@ -31,7 +27,6 @@ const TIER_INFO = {
 };
 const DARNER_INFO = { label: "MAX", sub: "Darner", desc: "TrustNo1's Darner with DLSS, frame generation and its tuned play profile." };
 const ASTRA_INFO = { label: "ASTRA", sub: "larp", desc: "The larp build with DLSS, frame generation and ray tracing." };
-const POTATO_INFO = { label: "POTATO", sub: "larp", desc: "larp tuned for RTX 30 cards: ray tracing kept, DLSS Performance, lighter textures and fewer hitches." };
 
 
 
@@ -82,7 +77,6 @@ export function Home() {
   const runtime = useApp((s) => s.runtime);
   const update = useApp((s) => s.update);
   const setBackdrop = useApp((s) => s.setBackdrop);
-  const caps = useApp((s) => s.hardware?.capabilities ?? null);
   // MID is no longer offered here: a MID choice saved earlier shows (and plays) HIGH
   const tier: Tier = config.selectedTier === "mid" ? "high" : config.selectedTier;
   // keeps the plan fresh for the title bar's status and PLAY
@@ -93,55 +87,57 @@ export function Home() {
   const selectDarner = useDarner((s) => s.select);
   const astra = useAstraInfo();
   const selectAstra = useAstra((s) => s.select);
-  const potato = useAstraInfo("potato");
-  const selectPotato = usePotato((s) => s.select);
   const darnerRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("darner"));
   const larpRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("larp"));
-  // ASTRA and POTATO both run larp.exe: the chosen card says which one is running
-  const potatoSelected = running ? larpRunning && !!potato?.prefs.selected : !!potato?.prefs.selected;
-  const astraSelected = !potatoSelected && (running ? larpRunning : !!astra?.prefs.selected);
-  const darnerSelected = !astraSelected && !potatoSelected && (running ? darnerRunning : !!darner?.prefs.selected);
+  const astraSelected = running ? larpRunning : !!astra?.prefs.selected;
+  const darnerSelected = !astraSelected && (running ? darnerRunning : !!darner?.prefs.selected);
   useEffect(() => {
     if (config.selectedTier === "mid") update((c) => void (c.selectedTier = "high"));
   }, [config.selectedTier, update]);
-  const select = (t: Tier) => {
-    void selectDarner(false);
-    void selectAstra(false);
-    void selectPotato(false);
-    update((c) => void (c.selectedTier = t));
-  };
+  // a pick of ours is in flight: the effect below must not start the other one in the gap between the two writes
+  const picking = useRef(false);
+  // target first: while the old build is still selected the effect sees a choice, never "nothing selected"
   const pickDarner = async () => {
-    await selectAstra(false);
-    await selectPotato(false);
-    await selectDarner(true);
+    picking.current = true;
+    try {
+      await selectDarner(true);
+      await selectAstra(false);
+    } finally {
+      picking.current = false;
+    }
   };
   const pickAstra = async () => {
-    await selectDarner(false);
-    await selectPotato(false);
-    await selectAstra(true);
-  };
-  const pickPotato = async () => {
-    await selectDarner(false);
-    await selectAstra(false);
-    await selectPotato(true);
+    picking.current = true;
+    try {
+      await selectAstra(true);
+      await selectDarner(false);
+    } finally {
+      picking.current = false;
+    }
   };
   const activeTier = running ? runningTier : tier;
-  // archiving the chosen card moves the choice to the first card still on Home
+  // MAX is Home's build now (HIGH is no longer offered): picked only while nothing is chosen, and when the chosen
+  // card is archived - never over a choice the player just made.
   const archived = useArchived();
-  const chosen = potatoSelected ? "potato" : astraSelected ? "astra" : darnerSelected ? "max" : "high";
   useEffect(() => {
-    if (running || !archived.includes(chosen)) return;
-    const next = (["high", "max", "astra", "potato"] as const).find((k) => !archived.includes(k));
-    if (next === "high") select("high");
-    else if (next === "max") void pickDarner();
-    else if (next === "astra") void pickAstra();
-    else if (next === "potato") void pickPotato();
+    // both cards read: before that, "nothing selected" means "not loaded yet"
+    if (running || picking.current || !darner || !astra) return;
+    const selected = darnerSelected ? "max" : astraSelected ? "astra" : null;
+    const next = selected
+      ? archived.includes(selected)
+        ? selected === "max"
+          ? "astra"
+          : "max"
+        : null
+      : ((["max", "astra"] as const).find((k) => !archived.includes(k)) ?? null);
+    if (!next || archived.includes(next)) return;
+    void (next === "max" ? pickDarner() : pickAstra());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [archived, chosen, running]);
+  }, [archived, darner, astra, darnerSelected, astraSelected, running]);
 
   useEffect(() => setBackdrop("/assets/home-hero.webp"), [setBackdrop]);
 
-  const info = potatoSelected ? POTATO_INFO : astraSelected ? ASTRA_INFO : darnerSelected ? DARNER_INFO : TIER_INFO[activeTier];
+  const info = astraSelected ? ASTRA_INFO : darnerSelected ? DARNER_INFO : TIER_INFO[activeTier];
 
   return (
     <div className="flex flex-1 flex-col" style={SCALE}>
@@ -152,9 +148,7 @@ export function Home() {
         <p className="mt-[var(--fv-hero-gap)] max-w-[var(--fv-lead-w)] text-[length:var(--fv-lead)] leading-relaxed text-white/70">
           <span className="font-semibold text-white">{tr(info.label)}</span> · {tr(info.sub)}. {tr(info.desc)}
         </p>
-        {potatoSelected && !running ? (
-          <AstraPlayButton edition="potato" className="mt-[var(--fv-play-mt)]" />
-        ) : astraSelected && !running ? (
+        {astraSelected && !running ? (
           <AstraPlayButton className="mt-[var(--fv-play-mt)]" />
         ) : darnerSelected && !running ? (
           <DarnerPlayButton className="mt-[var(--fv-play-mt)]" />
@@ -172,104 +166,14 @@ export function Home() {
         <div className="flex items-end gap-[var(--fv-card-gap)]">
           {/* the cards share what the links leave, up to their full size */}
           <div className="flex min-w-0 flex-1 gap-[var(--fv-card-gap)]">
-            {!archived.includes("high") && <ProfileCard
-              tier="high"
-              selected={tier === "high" && !running && !darnerSelected && !astraSelected && !potatoSelected}
-              locked={!!caps && !caps.highAllowed}
-              onSelect={() => select("high")}
-            />}
             {!archived.includes("max") && <DarnerCard selected={darnerSelected && !running} onSelect={() => void pickDarner()} />}
             {!archived.includes("astra") && <AstraCard selected={astraSelected && !running} onSelect={() => void pickAstra()} />}
-            {!archived.includes("potato") && <AstraCard edition="potato" selected={potatoSelected && !running} onSelect={() => void pickPotato()} />}
 
             <CustomBuildsAction card />
           </div>
         </div>
       </section>
       <ArchivedButton />
-    </div>
-  );
-}
-
-/** A tier as a photo card: the art, its name and sub-label, a short description. The chosen one has a white ring. */
-function ProfileCard({
-  tier,
-  selected,
-  locked,
-  onSelect,
-}: {
-  tier: Tier;
-  selected: boolean;
-  locked?: boolean;
-  onSelect: () => void;
-}) {
-  const info = TIER_INFO[tier];
-  const theme = useApp((s) => s.config?.app.theme);
-  const themed = !!theme && theme !== "night";
-  const [failed, setFailed] = useState(false);
-
-  const build = useTierBuild(tier);
-  const notDownloaded = !!build && !build.installed;
-  return (
-    <div className="group relative h-[var(--fv-card-h)] min-w-0 max-w-[var(--fv-card-w)] flex-1">
-    <button
-      onClick={onSelect}
-      disabled={locked}
-      aria-pressed={selected}
-      title={locked ? tr("HIGH needs an NVIDIA RTX graphics card") : notDownloaded ? tr("Not downloaded yet: select it, then Download") : undefined}
-      className={cn(
-        "relative h-full w-full overflow-hidden rounded-[var(--fv-card-r)] text-left outline-none",
-        "transition-shadow focus-visible:ring-2 focus-visible:ring-white",
-        selected ? "ring-2 ring-white" : "ring-1 ring-white/10",
-        locked ? "cursor-not-allowed" : "cursor-pointer",
-        !locked && !selected && "hover:ring-white/40",
-      )}
-    >
-      {!failed ? (
-        <img
-          src={themedArt(theme, info.img)}
-          alt=""
-          draggable={false}
-          onError={() => setFailed(true)}
-          // the theme tint darkens a picture; the card frames get it back so the skyline reads
-          style={themed ? { filter: "var(--art-filter) brightness(1.4) saturate(1.1)" } : undefined}
-          className={cn(
-            "theme-art absolute inset-0 h-full w-full object-cover transition-transform duration-500",
-            locked ? "opacity-60 grayscale" : notDownloaded ? "opacity-70 group-hover:scale-[1.04]" : "group-hover:scale-[1.04]",
-          )}
-        />
-      ) : (
-        <span className="absolute inset-0 bg-white/[0.04]" />
-      )}
-      {/* a dark side for the text: Default darkens the foot; the theme frames are shaded from the left only, so the
-          picture stays bright on the right. The unchosen card is dimmed a little more. */}
-      {themed ? (
-        <span className="absolute inset-0 bg-gradient-to-r from-black/85 from-5% via-black/50 via-45% to-black/0" />
-      ) : (
-        <span className="absolute inset-0 bg-gradient-to-t from-black/95 from-15% via-black/65 via-50% to-black/0" />
-      )}
-      <span className={cn("absolute inset-0 bg-black transition-opacity", selected ? "opacity-0" : "opacity-25 group-hover:opacity-10")} />
-
-      {selected && (
-        <span className={cn("absolute top-[0.7em] flex size-[var(--fv-check)] items-center justify-center rounded-full bg-white text-ink", "right-[calc(0.7em+var(--fv-check)+0.4em)]")}>
-          <Check className="size-[58%]" strokeWidth={3} />
-        </span>
-      )}
-      {!locked && notDownloaded && <TierCardBadge tier={tier} className="absolute left-[var(--fv-card-pad)] top-[var(--fv-card-pad)]" />}
-      {locked && (
-        <span className="absolute left-[var(--fv-card-pad)] top-[var(--fv-card-pad)] inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white/85 ring-1 ring-white/15">
-          <Lock className="size-2.5" aria-hidden />{" "}{tr("RTX only")}</span>
-      )}
-
-      <span className="absolute inset-x-0 bottom-0 flex flex-col p-[var(--fv-card-pad)]">
-        <span className="flex items-baseline gap-[0.6em]">
-          <span className="font-display text-[length:var(--fv-name)] font-semibold leading-none tracking-[-0.02em] text-white">{tr(info.label)}</span>
-          <span className="label-micro truncate text-[length:var(--fv-label)] text-white/65">{tr(info.sub)}</span>
-        </span>
-        <span className="mt-[0.5em] line-clamp-2 text-[length:var(--fv-desc)] leading-snug text-white/70">{tr(info.desc)}</span>
-      </span>
-    </button>
-    <TierCardMenu tier={tier} className="absolute right-[0.7em] top-[0.7em] z-10" />
     </div>
   );
 }

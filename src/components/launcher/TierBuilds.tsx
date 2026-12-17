@@ -1,4 +1,3 @@
-import { ArchiveItem } from "@/components/launcher/Archive";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
 import { Cpu, Download, ExternalLink, FileDown, FileUp, FolderOpen, FolderSearch, Loader2, MoreHorizontal, RefreshCw, Trash2 } from "lucide-react";
@@ -14,7 +13,7 @@ import { Badge, KV, Panel } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
 import { newer, useDarner, useDarnerInfo } from "@/components/launcher/Darner";
-import { useAstra, useAstraInfo, usePotato } from "@/components/launcher/Astra";
+import { useAstra, useAstraInfo } from "@/components/launcher/Astra";
 
 /**
  * MID and HIGH as downloadable builds (GitHub releases of furrVIco/furrVI-mid and furrVI-high): one shared
@@ -308,7 +307,6 @@ export function TierCardMenu({ tier, className }: { tier: Tier; className?: stri
             <Trash2 className="size-4" />
             {tr("Delete")}
           </button>
-          <ArchiveItem build={tier === "mid" ? "high" : tier} className={item} onDone={() => setOpen(false)} />
         </div>
       )}
       <ConfirmDialog
@@ -346,8 +344,7 @@ const fmtSize = (n: number) => (n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB
 
 /** Settings → Updates: each build's installed and latest version, Check for updates, and Install update. */
 export function TierUpdatesPanel() {
-  const high = useTierBuild("high");
-  const { latest, checking, check, install } = useTierBuilds();
+  const { checking, check } = useTierBuilds();
   useEffect(() => {
     void check();
   }, [check]);
@@ -360,54 +357,6 @@ export function TierUpdatesPanel() {
           <RefreshCw className="size-3.5" /> {tr("Check for updates")}
         </Button>
       </div>
-      {/* MID isn't offered on Home any more: only HIGH here */}
-      {([high] as (TierBuildStatus | undefined)[]).map((b, i) => {
-        const tier = (["high"] as Tier[])[i];
-        const rel = latest[tier];
-        const release = rel && !("error" in rel) ? rel : null;
-        const active = jobActive(b);
-        const newer = !!release && !!b?.installed && b.source === "downloaded" && release.tag !== b.version;
-        const missing = !!b && !b.installed;
-        return (
-          <div key={tier} className="border-t border-white/[0.06] py-3 first-of-type:border-t-0">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 font-semibold text-white">
-                  {tier.toUpperCase()}
-                  {b?.source === "local" && <Badge tone="muted">{tr("Your own build")}</Badge>}
-                  {b?.source === "downloaded" && !newer && release && <Badge tone="ok">{tr("Up to date")}</Badge>}
-                  {newer && <Badge tone="brand">{tr("Update available")}</Badge>}
-                  {missing && <Badge tone="warn">{tr("Not downloaded")}</Badge>}
-                </div>
-                <a
-                  href={b?.repoUrl}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    if (b?.repoUrl) void openExternalUrl(b.repoUrl);
-                  }}
-                  className="mt-0.5 inline-flex items-center gap-1 truncate font-mono text-[12px] text-muted hover:text-white"
-                >
-                  {b?.repo ?? `furrVIco/furrVI-${tier}`} <ExternalLink className="size-3" />
-                </a>
-              </div>
-              {(missing || newer) && (
-                <Button size="sm" variant="primary" disabled={active} loading={active} onClick={() => void install(tier)}>
-                  <Download className="size-3.5" /> {active ? jobLabel(b) : missing ? tr("Download") : tr("Install update")}
-                </Button>
-              )}
-            </div>
-            <div className="mt-2 grid gap-0.5">
-              <KV k="Installed" v={b?.source === "local" ? tr("Original scripts on this PC") : b?.version ?? (b?.installed ? tr("Unknown version") : "—")} />
-              <KV
-                k="Latest"
-                v={rel ? ("error" in rel ? <span className="text-warn">{tr(rel.error)}</span> : `${release!.tag}${release!.size ? ` · ${fmtSize(release!.size)}` : ""}`) : checking ? tr("Checking…") : "—"}
-              />
-              {active && b?.job && <KV k="Progress" v={tr(b.job.message)} />}
-              {!active && b?.job?.step === "failed" && <KV k="Last attempt" v={<span className="text-warn">{tr(b.job.message)}</span>} />}
-            </div>
-          </div>
-        );
-      })}
       <MaxAstraRows checking={checking} />
     </Panel>
   );
@@ -419,16 +368,14 @@ type Job = { running: boolean; failed: boolean; message: string; received: numbe
 function MaxAstraRows({ checking }: { checking: boolean }) {
   const max = useDarnerInfo();
   const astra = useAstraInfo();
-  const potato = useAstraInfo("potato");
-  const [latest, setLatest] = useState<{ max?: string | null; astra?: string | null; potato?: string | null }>({});
+  const [latest, setLatest] = useState<{ max?: string | null; astra?: string | null }>({});
   useEffect(() => {
     if (checking || !isTauri) return;
     let live = true;
     void Promise.all([
       invoke<string | null>("darner_max_latest").catch(() => null),
       invoke<string | null>("astra_latest").catch(() => null),
-      invoke<string | null>("astra_latest", { edition: "potato" }).catch(() => null),
-    ]).then(([m, a, p]) => live && setLatest({ max: m, astra: a, potato: p }));
+    ]).then(([m, a]) => live && setLatest({ max: m, astra: a }));
     return () => {
       live = false;
     };
@@ -436,7 +383,6 @@ function MaxAstraRows({ checking }: { checking: boolean }) {
   const rows = [
     { key: "max", name: "MAX", repo: "furrVIco/furrVI-max", version: max?.maxVersion ?? null, own: !max?.maxVersion && !!max?.exeOk, job: max?.maxJob as Job, latest: latest.max, install: () => void useDarner.getState().install() },
     { key: "astra", name: "ASTRA", repo: "furrVIco/furrVI-astra", version: astra?.astraVersion ?? null, own: !astra?.astraVersion && !!astra?.exeOk, job: astra?.astraJob as Job, latest: latest.astra, install: () => void useAstra.getState().install() },
-    { key: "potato", name: "POTATO", repo: "furrVIco/furrvi-potato", version: potato?.astraVersion ?? null, own: !potato?.astraVersion && !!potato?.exeOk, job: potato?.astraJob as Job, latest: latest.potato, install: () => void usePotato.getState().install() },
 
   ];
   return (
@@ -514,7 +460,6 @@ const later = new Set<string>();
  */
 export function BuildUpdatePrompt() {
   const mid = useTierBuild("mid");
-  const high = useTierBuild("high");
   const latest = useTierBuilds((s) => s.latest);
   const install = useTierBuilds((s) => s.install);
   const launcher = useTierBuilds((s) => s.launcher);
@@ -587,7 +532,7 @@ export function BuildUpdatePrompt() {
     );
   }
 
-  const offer = ([mid, high] as (TierBuildStatus | undefined)[])
+  const offer = ([mid] as (TierBuildStatus | undefined)[])
     .map((b) => {
       const rel = b && latest[b.tier];
       if (!b || !rel || "error" in rel || b.source !== "downloaded" || !b.version || jobActive(b)) return null;

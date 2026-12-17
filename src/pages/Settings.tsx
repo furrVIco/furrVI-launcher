@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LauncherUpdatePanel, TierUpdatesPanel } from "@/components/launcher/TierBuilds";
 import { AppWindow, Download, Languages, FolderOpen, Info, MessageCircle, MonitorUp, Palette, Power, RotateCcw, Settings2, SlidersHorizontal, Wand2, Zap } from "lucide-react";
 import type { LayoutInfo, MinimizeBehavior, StartupBehavior } from "@/types/api";
-import { api, isTauri, pickFolder } from "@/services/api";
+import { api, isTauri, pickFolder, pickImageFile } from "@/services/api";
 import { useApp } from "@/stores/app";
 import { KV, PageHeader, PageTabs, Panel, SectionLabel, StatusIcon } from "@/components/ui/primitives";
 import { Select, Switch } from "@/components/ui/controls";
@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { SettingRow } from "@/components/settings/SettingRow";
 import { THEMES } from "@/lib/themes";
-import { addCustomTheme, deleteCustomTheme, useCustomArt } from "@/lib/customThemes";
+import { addCustomTheme, addCustomThemeFromPath, deleteCustomTheme, useCustomArt } from "@/lib/customThemes";
 import { invoke } from "@tauri-apps/api/core";
 import { language, type Lang } from "@/lib/i18n";
 
@@ -510,31 +510,46 @@ function CustomThemeCard({ id, name, on }: { id: string; name: string; on: boole
 function UploadThemeCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const run = (picture: Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    picture
+      .catch(() => setError(tr("That picture couldn't be used.")))
+      .finally(() => setBusy(false));
+  };
   return (
-    <label
-      className={cn(
-        "relative flex min-h-[150px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-white/15 px-4 text-center transition-colors hover:border-white/40 hover:bg-white/[0.03] has-[:focus-visible]:border-white",
-        busy && "pointer-events-none opacity-60",
-      )}
-    >
+    <>
       <input
+        ref={input}
         type="file"
         accept="image/png,image/jpeg,image/webp"
         className="sr-only"
+        tabIndex={-1}
         onChange={(e) => {
           const file = e.target.files?.[0];
           e.target.value = "";
-          if (!file) return;
-          setBusy(true);
-          setError(null);
-          addCustomTheme(file)
-            .catch(() => setError(tr("That picture couldn't be used.")))
-            .finally(() => setBusy(false));
+          if (file) run(addCustomTheme(file));
         }}
       />
-      <ImagePlus className="size-7 text-white/70" />
-      <div className="text-[clamp(14px,1.5vh,16px)] font-semibold text-strong">{busy ? tr("Adding…") : tr("Upload image")}</div>
-      <div className="text-[clamp(11.5px,1.2vh,13px)] text-muted">{error ?? tr("PNG, JPG or WebP. It becomes the launcher's background.")}</div>
-    </label>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          // In the app the webview's file input doesn't open the picker: use the launcher's own dialog.
+          if (!isTauri) return input.current?.click();
+          const path = await pickImageFile();
+          if (path) run(addCustomThemeFromPath(path));
+        }}
+        className={cn(
+          "relative flex min-h-[150px] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-white/15 px-4 text-center transition-colors hover:border-white/40 hover:bg-white/[0.03] focus-visible:border-white",
+          busy && "pointer-events-none opacity-60",
+        )}
+      >
+        <ImagePlus className="size-7 text-white/70" />
+        <div className="text-[clamp(14px,1.5vh,16px)] font-semibold text-strong">{busy ? tr("Adding…") : tr("Upload image")}</div>
+        <div className="text-[clamp(11.5px,1.2vh,13px)] text-muted">{error ?? tr("PNG, JPG or WebP. It becomes the launcher's background.")}</div>
+      </button>
+    </>
   );
 }

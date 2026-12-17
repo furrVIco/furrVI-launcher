@@ -532,7 +532,7 @@ fn start(state: &AppState, tier: Tier) -> Result<runner::LaunchSnapshot, String>
                 Tier::Mid => "MID",
                 Tier::High => "HIGH",
             },
-            g.resolution.display_mode(),
+            g.display_mode(),
             g.upscaler.label(),
             g.ambient_mode.flag()
         ),
@@ -1063,6 +1063,18 @@ pub fn custom_theme_delete(state: State<AppState>, id: String) -> Result<(), Str
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
     }
+}
+
+/// The bytes of a picture the player picked for a theme (the file dialog gives a path, the webview shrinks it to
+/// WebP before `custom_theme_save` keeps it). Only image extensions are read.
+#[tauri::command]
+pub fn read_image_bytes(path: String) -> Result<tauri::ipc::Response, String> {
+    let ext = Path::new(&path).extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).unwrap_or_default();
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp") {
+        return Err("Not a picture (PNG, JPG, WebP, GIF or BMP)".into());
+    }
+    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 /// Opens one of the launcher’s fixed, user-requested product links in the default browser.

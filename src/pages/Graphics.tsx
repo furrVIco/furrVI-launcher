@@ -13,7 +13,7 @@ import { GraphicsPresets } from "@/components/graphics/GraphicsPresets";
 import { SmoothMotionOneClick, SmoothMotionPreset } from "@/components/launcher/SmoothMotionPreset";
 import { LosslessButtons, LosslessOptions } from "@/components/launcher/LosslessScaling";
 import { TierSwitch, type BuildPick } from "@/components/layout/TierSwitch";
-import { DarnerGraphicsPanel, useDarnerInfo } from "@/components/launcher/Darner";
+import { DarnerGraphicsPanel } from "@/components/launcher/Darner";
 import { AstraGraphicsPanel, useAstraInfo } from "@/components/launcher/Astra";
 import { dlssOptions, FG_NOTE, FSR_LEVELS, SERIES_X_WARNING, smoothMotionAvailable } from "@/lib/graphicsRules";
 import { DEFAULT_GRAPHICS } from "@/lib/defaults";
@@ -39,17 +39,14 @@ export function Graphics() {
   const screen = useApp((s) => s.screen);
   const go = useApp((s) => s.go);
   const detectedAt = useApp((s) => s.hardware?.report.detectedAt ?? null);
-  const selectedTier = useApp((s) => s.config!.selectedTier);
-  const darner = useDarnerInfo();
   const astra = useAstraInfo();
-  const potato = useAstraInfo("potato");
-  // the build chosen on Launch (MID is no longer offered there: HIGH)
-  const selected: BuildPick = potato?.prefs.selected ? "potato" : astra?.prefs.selected ? "astra" : darner?.prefs.selected ? "max" : selectedTier === "mid" ? "high" : selectedTier;
+  // the build chosen on Launch: MAX unless ASTRA is (HIGH and MID are no longer offered)
+  const selected: BuildPick = astra?.prefs.selected ? "astra" : "max";
   // Custom builds have their own graphics settings (keybinds stay per tier); MAX and ASTRA have their builds' own
   const [pick, setSel] = useState<BuildPick | null>(null);
   const sel = pick ?? selected;
-  const build = sel === "max" || sel === "astra" || sel === "potato" ? sel : null;
-  const tier: Tier = sel === "custom" ? "mid" : sel === "max" || sel === "astra" || sel === "potato" ? "high" : sel;
+  const build = sel === "max" || sel === "astra" ? sel : null;
+  const tier: Tier = sel === "mid" || sel === "high" ? sel : sel === "custom" ? "mid" : "high";
   const tab = screen === "hardware" || screen === "keybinds" ? screen : "graphics";
   const update = useApp((s) => s.update);
   const caps = useApp((s) => s.hardware?.capabilities ?? null);
@@ -101,9 +98,8 @@ export function Graphics() {
         <KeybindsSection tier={tier} />
       ) : build ? (
         <div className="space-y-[clamp(12px,1.5vh,18px)]">
-          {/* not on ASTRA / POTATO: their larp.exe profile's Smooth Motion did nothing in practice */}
           {build === "max" && <SmoothMotionOneClick build="max" />}
-          <Panel>{build === "max" ? <DarnerGraphicsPanel /> : <AstraGraphicsPanel edition={build === "potato" ? "potato" : "astra"} />}</Panel>
+          <Panel>{build === "max" ? <DarnerGraphicsPanel /> : <AstraGraphicsPanel edition="astra" />}</Panel>
 
         </div>
       ) : (
@@ -168,8 +164,14 @@ function GraphicsSection({ tier: which }: { tier: Tier | "custom" }) {
                 { value: "720p", label: tr("720p (1280 × 720)") },
                 { value: "1080p", label: tr("1080p (1920 × 1080)") },
                 { value: "1440p", label: tr("1440p (2560 × 1440)") },
+                { value: "custom", label: tr("Custom…") },
               ], (v) => set("resolution", v as Resolution))}
             </Row>
+            {g.resolution === "custom" && (
+              <Row label="Custom size" hint="Width × height in pixels, e.g. 2560x1080 for an ultrawide. 320–7680 wide, 240–4320 tall.">
+                <CustomSize value={g.customResolution} onChange={(v) => set("customResolution", v)} />
+              </Row>
+            )}
             <Row label="Window" hint="Borderless: a frameless window over the whole screen. Fullscreen: the screen switches to the game's resolution while it is in front.">
               {picked("Window", g.windowMode ?? "windowed", [
                 { value: "windowed", label: tr("Windowed") },
@@ -266,5 +268,30 @@ function GraphicsSection({ tier: which }: { tier: Tier | "custom" }) {
         )}
       </div>
     </div>
+  );
+}
+
+/** The Resolution row's custom size: "WIDTHxHEIGHT", checked when the field is left (320–7680 × 240–4320). */
+function CustomSize({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => {
+    const m = draft.trim().toLowerCase().match(/^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/);
+    if (!m) return setDraft(value);
+    const w = Math.min(7680, Math.max(320, Number(m[1])));
+    const h = Math.min(4320, Math.max(240, Number(m[2])));
+    onChange(`${w}x${h}`);
+  };
+  return (
+    <input
+      className="h-9 w-[200px] rounded-lg bg-white/[0.06] px-3 text-[13px] text-strong ring-1 ring-inset ring-white/[0.12] outline-none placeholder:text-white/30 focus:ring-white/40"
+      value={draft}
+      inputMode="numeric"
+      placeholder="1920x1080"
+      aria-label={tr("Custom resolution")}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === "Enter" && commit()}
+    />
   );
 }

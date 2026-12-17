@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "FurrVI",
-  "version": "1.0.78",
-  "identifier": "com.furrvi.launcher",
+  "version": "1.0.80",
+  "identifier": "com.furrvi.launcher.preview",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",

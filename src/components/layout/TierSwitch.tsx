@@ -8,10 +8,8 @@ export type BuildPick = Tier | "custom" | "max" | "astra" | "potato";
 
 const TIERS: { id: BuildPick; label: string }[] = [
   { id: "mid", label: "MID" },
-  { id: "high", label: "HIGH" },
   { id: "max", label: "MAX" },
   { id: "astra", label: "ASTRA" },
-  { id: "potato", label: "POTATO" },
   { id: "custom", label: "Custom" },
 ];
 
@@ -35,8 +33,9 @@ export function TierSwitch<T extends BuildPick = Tier>({
   withBuilds?: boolean;
   noMid?: boolean;
 }) {
-  const shown = TIERS.filter((t) => (withCustom || t.id !== "custom") && (withBuilds || (t.id !== "max" && t.id !== "astra" && t.id !== "potato"))
+  const shown = TIERS.filter((t) => (withCustom || t.id !== "custom") && (withBuilds || (t.id !== "max" && t.id !== "astra"))
  && !(noMid && t.id === "mid"));
+  if (!shown.length) return null;
   return (
     <div role="radiogroup" aria-label={tr("Build")} className="flex gap-0.5 rounded-full bg-[rgb(var(--shade)/0.35)] p-1 ring-1 ring-inset ring-white/[0.10] backdrop-blur-xl">
       {shown.map((t) => {

@@ -2,7 +2,7 @@
 // src-tauri/src/{config,hardware,launcher,trainer,monitoring,commands}.
 
 export type Tier = "mid" | "high";
-export type Resolution = "720p" | "1080p" | "1440p";
+export type Resolution = "720p" | "1080p" | "1440p" | "custom";
 export type ConsoleProfile = "series-s" | "series-x";
 export type WindowMode = "windowed" | "borderless" | "fullscreen";
 export type Upscaler =
@@ -19,6 +19,8 @@ export type BakeSources = "Off" | "Count" | "Upload";
 
 export interface GraphicsSettings {
   resolution: Resolution;
+  /** "WIDTHxHEIGHT", used when resolution is "custom" */
+  customResolution: string;
   windowMode: WindowMode;
   console: ConsoleProfile;
   upscaler: Upscaler;

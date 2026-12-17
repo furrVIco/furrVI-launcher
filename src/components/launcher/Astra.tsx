@@ -44,6 +44,8 @@ export interface AstraPrefs {
   hdr: boolean;
   console: "series-s" | "series-x";
   resolution: string;
+  /** the title's -skipToIIS after `--`: the intro scenes play at 100× */
+  skipIntro: boolean;
   upscalerScale: string;
   frameRate: number;
   /** more LARP_ settings for test runs, `LARP_NAME=value; …` */
@@ -137,6 +139,7 @@ const EMPTY: AstraInfo = {
     hdr: false,
     console: "series-s",
     resolution: "1920x1080",
+    skipIntro: false,
     upscalerScale: "0.667",
     frameRate: 60,
   },
@@ -597,7 +600,7 @@ function AstraMenu({ className, edition }: { className?: string; edition: Editio
             <Cpu className="size-4 text-white/60" />
             {tr("Pre-compile shaders + pipelines")}
           </button>
-          <ArchiveItem build={edition === "potato" ? "potato" : "astra"} className={item} onDone={() => setOpen(false)} />
+          <ArchiveItem build="astra" className={item} onDone={() => setOpen(false)} />
         </div>
       )}
       {options && info && <AstraOptions info={info} edition={edition} onClose={() => setOptions(false)} />}
@@ -826,7 +829,6 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
     />
   );
   const scales = SCALES.some(([v]) => v === p.upscalerScale) ? SCALES : [...SCALES, [p.upscalerScale, p.upscalerScale] as [string, string]];
-  const resolutions: [string, string][] = (RESOLUTIONS.includes(p.resolution) ? RESOLUTIONS : [...RESOLUTIONS, p.resolution]).map((r) => [r, r.replace("x", " × ")]);
   const most = GENERATOR_MOST[p.frameGenerator] ?? 4;
   const asked = p.frameGeneration === "off" ? 1 : Number.parseInt(p.frameGeneration, 10);
   const ditto = p.frameGenerator === "ditto" || p.upscaler === "dittosr";
@@ -865,7 +867,21 @@ function AstraSettingsForm({ info, inline, onDone, onCancel }: { info: AstraInfo
           <Row label="Display mode" hint="larp has no exclusive fullscreen: Fullscreen and Borderless both cover the monitor with a frameless window.">
             {select("displayMode", DISPLAY_MODES)}
           </Row>
-          <Row label="Resolution">{select("resolution", resolutions)}</Row>
+          <Row label="Resolution" hint="larp's output size: any width × height, e.g. 2560x1080. The presets are suggestions.">
+            <input
+              className={field}
+              list={`${edition}-resolution-presets`}
+              value={p.resolution}
+              onChange={(e) => set("resolution", e.target.value)}
+              placeholder="1920x1080"
+            />
+            <datalist id={`${edition}-resolution-presets`}>
+              {RESOLUTIONS.map((r) => (
+                <option key={r} value={r} />
+              ))}
+            </datalist>
+          </Row>
+          <Toggle label="Skip intro movies" hint="Starts past the opening scenes (the game plays them at 100× speed): the title's own -skipToIIS switch, as Vodka's launcher has it. Off by default." checked={p.skipIntro} onChange={(v) => set("skipIntro", v)} />
           <Row label="Upscaler">{select("upscaler", UPSCALERS)}</Row>
           {isTauri && !info.dlssDir && (p.upscaler === "dlss" || (p.frameGenerator === "dlss" && p.frameGeneration !== "off") || p.dlss5) && (
             <div className="py-2 text-[12.5px] text-amber-200">

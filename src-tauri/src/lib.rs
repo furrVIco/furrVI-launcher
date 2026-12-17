@@ -95,6 +95,7 @@ pub fn run() {
             commands::custom_theme_save,
             commands::custom_theme_read,
             commands::custom_theme_delete,
+            commands::read_image_bytes,
             astra::astra_get,
             astra::astra_save,
             astra::astra_untested_get,

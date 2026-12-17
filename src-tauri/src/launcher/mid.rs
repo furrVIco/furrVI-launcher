@@ -84,8 +84,8 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
         let t = if input.cfg.trainer.enabled { "On" } else { "Off" };
         flag("Trainer", "trainer", "Mod menu", Some(t.into()), t.into());
     }
-    let mode = g.resolution.display_mode();
-    flag("DisplayMode", "resolution", "Resolution", Some(mode.into()), mode.into());
+    let mode = g.display_mode();
+    flag("DisplayMode", "resolution", "Resolution", Some(mode.clone()), mode);
     let fsr = g.fsr_quality.min(4).to_string();
     flag("FsrQuality", "fsrQuality", "FSR quality", Some(fsr.clone()), fsr);
     let sharpen = format!("{:.2}", g.fsr_sharpen);

@@ -6,8 +6,8 @@ import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
 
 /** The Home cards a build menu can archive (hide from Home; files and settings stay). */
-export type BuildKey = "high" | "max" | "astra" | "potato";
-const LABEL: Record<BuildKey, string> = { high: "HIGH", max: "MAX", astra: "ASTRA", potato: "POTATO" };
+export type BuildKey = "max" | "astra";
+const LABEL: Record<BuildKey, string> = { max: "MAX", astra: "ASTRA" };
 const NONE: string[] = [];
 
 /** The archived cards (a stable empty list, so the selector never makes a new array). */

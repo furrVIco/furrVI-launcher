@@ -133,6 +133,8 @@ pub struct Prefs {
     /// The part of the output's size DLSS 5 runs at (`scale` in larp's dlss5.ini): 1.0, 0.75, 0.67 or 0.5. Empty:
     /// larp's (F10 → DLSS 5).
     pub dlss5_scale: String,
+    /// -skipToIIS after `--`: the title's intro scenes play at 100× (Vodka's "Skip Intro Movies")
+    pub skip_intro: bool,
 }
 
 impl Default for Prefs {
@@ -167,6 +169,7 @@ impl Default for Prefs {
             optiscaler: String::new(),
             dlss5: false,
             dlss5_scale: String::new(),
+            skip_intro: false,
         }
     }
 }
@@ -1387,6 +1390,11 @@ fn command(state: &AppState, ed: Edition, precompile: bool, menu: Option<&Menu>,
     // the FurrVI menu: the menu-patched title (larp identifies it as the build it was patched from)
     let title = menu.map_or(r.game.clone(), |m| m.title.clone());
     cmd.arg("run").arg(&title).arg("--execute").args(["--console", &p.console]);
+    // -skipToIIS after `--`: larp forwards it to the title, whose intro scenes then play at 100× (Vodka's "Skip Intro
+    // Movies"); never for a pre-compile. No larp argument may come after it.
+    if p.skip_intro && !precompile {
+        cmd.arg("--").arg("-skipToIIS");
+    }
     cmd.current_dir(&exe_dir);
     for (k, _) in std::env::vars_os() {
         let k = k.to_string_lossy().to_string();

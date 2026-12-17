@@ -29,6 +29,8 @@ export interface DarnerPrefs {
   settings: Record<string, string>;
   /** frames a second shown with frame generation (0: off) */
   fgCap: number;
+  /** skip the title's intro movies (DARNER_SKIP_TO_IIS=1) */
+  skipIntro: boolean;
 }
 
 export interface DarnerInfo {
@@ -60,6 +62,7 @@ const EMPTY: DarnerInfo = {
     overrideSettings: false,
     settings: {},
     fgCap: 0,
+    skipIntro: false,
   },
   exe: "",
   gameExe: "",
@@ -495,9 +498,31 @@ function DarnerRow({ it, has, v, now, set }: { it: DarnerItem; has: boolean; v: 
   const sel = !has ? UNSET : v === "" ? EMPTY_VALUE : (v as string);
   const choices = it.values.filter(([val]) => !(it.key === "DARNER_MENU_S_OUT" && val === "4k")).map(([val, label]) => [val === "" ? EMPTY_VALUE : val, label] as [string, string]);
   if (has && v && !choices.some(([c]) => c === v)) choices.push([v, v]);
+  // The two resolution rows take any size: the presets are suggestions, the field is free.
+  const free = it.key === "DARNER_MENU_RES" || it.key === "DARNER_MENU_S_RES";
   return (
     <Row label={it.label} hint={it.key} strong={has}>
-      {it.values.length ? (
+      {free ? (
+        <div className="flex w-full min-w-0 items-center justify-end gap-2">
+          <Select
+            label={it.label}
+            className="min-w-0 flex-1"
+            value={sel}
+            onChange={(nv) => set(it.key, nv === UNSET ? null : nv === EMPTY_VALUE ? "" : nv)}
+            options={[
+              { value: UNSET, label: tr("Darner's choice") + (now !== undefined ? ` (${now || tr("unset")})` : "") },
+              ...choices.map(([c, label]) => ({ value: c, label: label || tr("Off / unset") })),
+            ]}
+          />
+          <input
+            className={cn(field, "w-[120px] shrink-0")}
+            value={v ?? ""}
+            placeholder={now ?? tr("Darner's choice")}
+            aria-label={tr("Custom value for {0}", it.label)}
+            onChange={(e) => set(it.key, e.target.value === "" ? null : e.target.value)}
+          />
+        </div>
+      ) : it.values.length ? (
         <Select
           label={it.label}
           className="w-full min-w-0"
@@ -637,6 +662,12 @@ function DarnerOptions({ info, onClose, inline }: { info: DarnerInfo; onClose: (
               }}
             />
           </Row>
+          <Toggle
+            label="Skip intro movies"
+            hint="Starts past the opening scenes: the game plays them at 100× speed instead (DARNER_SKIP_TO_IIS=1). Off by default; never use Darner's 'all' value."
+            checked={p.skipIntro}
+            onChange={(v) => setP({ ...p, skipIntro: v })}
+          />
         </Group>
 
         <div className={cn("space-y-4", !p.overrideSettings && "opacity-50")}>

@@ -4,6 +4,7 @@ import type { GraphicsSettings, Tier } from "@/types/api";
 export const DEFAULT_GRAPHICS: Record<Tier, GraphicsSettings> = {
   mid: {
     resolution: "1080p",
+    customResolution: "1920x1080",
     windowMode: "windowed",
     console: "series-s",
     upscaler: "fsr-quality",
@@ -22,6 +23,7 @@ export const DEFAULT_GRAPHICS: Record<Tier, GraphicsSettings> = {
   },
   high: {
     resolution: "1080p",
+    customResolution: "1920x1080",
     windowMode: "windowed",
     console: "series-s",
     upscaler: "dlss-quality",

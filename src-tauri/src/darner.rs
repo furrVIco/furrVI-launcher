@@ -34,6 +34,8 @@ pub struct Prefs {
     /// frames a second shown with frame generation (0: no cap of ours); the real frames are capped at this
     /// divided by frame generation's multiplier
     pub fg_cap: u32,
+    /// Skip the title's intro movies: DARNER_SKIP_TO_IIS=1 (the scenes marked to play at the start run at 100×)
+    pub skip_intro: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -527,6 +529,10 @@ pub async fn darner_launch(state: State<'_, AppState>) -> Result<(), String> {
         if saved.lines().any(|l| l.trim().to_ascii_uppercase().starts_with("DARNER_FRAME_INTERVAL_MS=")) {
             cmd.args(["--set", "DARNER_FRAME_INTERVAL_MS=0"]); // 0: no wait (it goes before _US)
         }
+    }
+    // the title's own intro skip (Darner's scene patch): `play` clears DARNER_ variables, so it goes as --set
+    if p.skip_intro {
+        cmd.args(["--set", "DARNER_SKIP_TO_IIS=1"]);
     }
     // what this start was, for support (the player sends this file)
     let _ = std::fs::write(

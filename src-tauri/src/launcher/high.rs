@@ -87,12 +87,12 @@ pub fn plan_with(input: &PlanInput, script: &Path) -> LaunchPlan {
             s
         });
     };
-    let mode = g.resolution.display_mode();
+    let mode = g.display_mode();
     if p.param_effect("DisplayMode") == ParamEffect::Effective {
-        pending.push(("-DisplayMode", mode.to_string()));
-        settings_pre.push(applied_param("resolution", "Resolution", "DisplayMode", mode, "VICTORY_DISPLAY_MODE"));
+        pending.push(("-DisplayMode", mode.clone()));
+        settings_pre.push(applied_param("resolution", "Resolution", "DisplayMode", &mode, "VICTORY_DISPLAY_MODE"));
     } else {
-        envset("resolution", "Resolution", "VICTORY_DISPLAY_MODE", Some(mode.into()), mode.into());
+        envset("resolution", "Resolution", "VICTORY_DISPLAY_MODE", Some(mode.clone()), mode);
     }
     // Window: windowed / borderless / fullscreen, the host's VICTORY_WINDOW_MODE. Not an environment variable:
     // `play` clears those; it goes in the -SettingsFile the script writes into victory-settings.txt.

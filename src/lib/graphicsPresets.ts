@@ -22,7 +22,7 @@ export const PRESET_VERSION = 1;
 export const TIERS: Tier[] = ["mid", "high"];
 
 /** The basic settings a preset carries (mouse settings are not graphics and stay out). */
-export type PresetGraphics = Partial<Pick<GraphicsSettings, "resolution" | "console" | "upscaler" | "frameGeneration" | "smoothMotion" | "rayTracing" | "ambientMode" | "ambientFloor" | "ambientStrength" | "bakeSources" | "framesInFlight" | "fsrQuality" | "fsrSharpen">>;
+export type PresetGraphics = Partial<Pick<GraphicsSettings, "resolution" | "customResolution" | "console" | "upscaler" | "frameGeneration" | "smoothMotion" | "rayTracing" | "ambientMode" | "ambientFloor" | "ambientStrength" | "bakeSources" | "framesInFlight" | "fsrQuality" | "fsrSharpen">>;
 
 export interface PresetTier {
   graphics?: PresetGraphics;
@@ -43,7 +43,7 @@ export interface ParsedPreset {
   warnings: string[];
 }
 
-const RESOLUTIONS: Resolution[] = ["720p", "1080p", "1440p"];
+const RESOLUTIONS: Resolution[] = ["720p", "1080p", "1440p", "custom"];
 const CONSOLES: ConsoleProfile[] = ["series-s", "series-x"];
 const AMBIENT: AmbientMode[] = ["Constant", "Estimate", "Off"];
 const BAKE: BakeSources[] = ["Off", "Count", "Upload"];
@@ -58,10 +58,19 @@ const oneOf = <T extends string>(list: readonly T[]): Check => (v) => (typeof v 
 const bool: Check = (v) => (typeof v === "boolean" ? v : undefined);
 const num = (min: number, max: number, int = false): Check => (v) =>
   typeof v === "number" && Number.isFinite(v) && v >= min && v <= max && (!int || Number.isInteger(v)) ? v : undefined;
+/** "WIDTHxHEIGHT", the same limits the launcher keeps a custom resolution to. */
+const resolutionSize: Check = (v) => {
+  if (typeof v !== "string") return undefined;
+  const m = v.trim().toLowerCase().match(/^(\d{3,5})x(\d{3,5})$/);
+  if (!m) return undefined;
+  const [w, h] = [Number(m[1]), Number(m[2])];
+  return w >= 320 && w <= 7680 && h >= 240 && h <= 4320 ? `${w}x${h}` : undefined;
+};
 
 function graphicsChecks(tier: Tier): Record<keyof PresetGraphics, Check> {
   return {
     resolution: oneOf(RESOLUTIONS),
+    customResolution: resolutionSize,
     console: oneOf(CONSOLES),
     upscaler: oneOf(UPSCALERS[tier]),
     frameGeneration: bool,

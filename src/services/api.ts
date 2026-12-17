@@ -290,6 +290,19 @@ export async function pickPresetFile(): Promise<string | null> {
   return typeof result === "string" ? result : null;
 }
 
+/** A picture for a custom theme (Settings → Themes → Upload image). */
+export async function pickImageFile(): Promise<string | null> {
+  if (!isTauri) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const result = await open({ title: tr("Pick a picture for your theme"), multiple: false, filters: [{ name: tr("Pictures"), extensions: ["png", "jpg", "jpeg", "webp", "gif", "bmp"] }] });
+  return typeof result === "string" ? result : null;
+}
+
+/** The bytes of a picture the dialog picked (the launcher reads it, not the webview). */
+export async function readImageBytes(path: string): Promise<ArrayBuffer> {
+  return call<ArrayBuffer>("read_image_bytes", { path });
+}
+
 /** Where to save an exported graphics preset. */
 export async function pickPresetSavePath(defaultName: string): Promise<string | null> {
   if (!isTauri) return null;

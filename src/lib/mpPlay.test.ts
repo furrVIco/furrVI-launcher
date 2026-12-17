@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The squad's build list and Play for the larp cards (ASTRA / POTATO), with the launcher's backend stubbed.
+// The squad's build list and Play for the larp card (ASTRA), with the launcher's backend stubbed.
 const invoke = vi.fn();
 const larp: Record<string, { exeOk: boolean; prefs: { selected: boolean } } | null> = { astra: null, potato: null };
 const refreshes: string[] = [];
@@ -48,8 +48,8 @@ describe("larp cards in multiplayer", () => {
     larp.astra = { exeOk: true, prefs: { selected: false } };
     const o = await buildOptions();
     expect(o).toContainEqual({ value: "astra", label: "ASTRA" });
-    // POTATO wasn't read yet: asked, and not installed
-    expect(refreshes).toEqual(["potato"]);
+    // ASTRA is the only larp card offered now
+    expect(refreshes).toEqual([]);
     expect(o.some((x) => x.value === "potato")).toBe(false);
   });
 

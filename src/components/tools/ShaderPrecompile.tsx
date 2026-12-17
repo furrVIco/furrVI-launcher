@@ -78,7 +78,7 @@ export function ShaderPrecompile() {
         </div>
       ) : (
         <ul className="divide-y divide-white/[0.06] overflow-hidden rounded-2xl bg-white/[0.03] ring-1 ring-white/[0.06]">
-          {targets.map((t) => {
+          {targets.filter((t) => t.key !== "high" && t.key !== "potato").map((t) => {
             const job = t.job;
             const isRunning = job?.step === "running";
             // the last full run's count is the best guess of the total
