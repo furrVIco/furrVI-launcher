@@ -20,7 +20,9 @@ fn path(app: &tauri::AppHandle, key: &str) -> Result<PathBuf, String> {
     if name.is_empty() {
         return Err("empty session key".into());
     }
-    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    // the same folder as the rest of the launcher's settings (a preview run's FURRVI_CONFIG_DIR included), so a
+    // preview session never shares (and never rotates away) the player's real one
+    let dir = app.state::<crate::commands::AppState>().config_dir.clone();
     Ok(dir.join(format!("session-{name}.bin")))
 }
 
