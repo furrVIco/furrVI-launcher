@@ -27,9 +27,9 @@ import type { VodkaInfo, VodkaPrefs } from "@/types/api";
 /** The VODKA card's name and blurb (shaped like ASTRA's EDITIONS). */
 export const VODKA_INFO = {
   label: "VODKA",
-  repo: "skuza-oss/vodka",
-  sub: "larp · skuza-oss/vodka",
-  desc: "skuza's larp fork as its own card: its build, its settings and its folders.",
+  repo: "furrVIco/furrvi-VDK",
+  sub: "larp · furrVIco/furrvi-VDK",
+  desc: "a larp fork as its own card: its build, its settings and its folders.",
   hue: "hue-rotate(190deg) saturate(1.15)",
 };
 
@@ -72,7 +72,7 @@ interface VodkaStore {
   refresh: () => Promise<void>;
   save: (p: VodkaPrefs) => Promise<boolean>;
   select: (on: boolean) => Promise<void>;
-  /** downloads the latest skuza-oss/vodka release and follows it until it ends */
+  /** downloads the latest furrVIco/furrvi-VDK release and follows it until it ends */
   install: () => Promise<void>;
   /** starts VODKA; the run log's path comes back */
   launch: () => Promise<string>;
@@ -306,7 +306,7 @@ function VodkaMenu({ className }: { className?: string }) {
   const save = useVodka((s) => s.save);
   const buildsDir = useApp((s) => s.config?.paths.buildsDir ?? null);
   const [open, setOpen] = useState(false);
-  // the latest skuza-oss/vodka release, asked when the menu opens: "Update VODKA" only when the installed one is behind it
+  // the latest furrVIco/furrvi-VDK release, asked when the menu opens: "Update VODKA" only when the installed one is behind it
   const [latest, setLatest] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;

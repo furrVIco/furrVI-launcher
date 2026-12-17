@@ -33,13 +33,14 @@ pub struct AppState {
     pub last_start: Mutex<Option<LastStart>>,
 }
 
-/// The build a Play started: MID / HIGH, an ASTRA / POTATO card, MAX, VODKA, or a custom build (its id).
+/// The build a Play started: MID / HIGH, an ASTRA / POTATO card, MAX, VODKA, KELVAROK, or a custom build (its id).
 #[derive(Debug, Clone, PartialEq)]
 pub enum LastStart {
     Tier(Tier),
     Larp(crate::astra::Edition),
     Max,
     Vodka,
+    Kelvarok,
     Custom(String),
 }
 
@@ -610,6 +611,8 @@ pub async fn restart_game(state: State<'_, AppState>, confirmed: bool, tier: Tie
             LastStart::Max
         } else if running.iter().any(|p| p.name.to_ascii_lowercase().starts_with("vodka")) {
             LastStart::Vodka
+        } else if running.iter().any(|p| p.name.to_ascii_lowercase().starts_with("kelvarok")) {
+            LastStart::Kelvarok
         } else {
             LastStart::Tier(tier)
         }
@@ -632,6 +635,7 @@ pub async fn restart_game(state: State<'_, AppState>, confirmed: bool, tier: Tie
         LastStart::Larp(ed) => crate::astra::launch_edition(state.inner(), ed, None).await.map(|_| None),
         LastStart::Max => crate::darner::darner_launch(state).await.map(|_| None),
         LastStart::Vodka => crate::vodka::vodka_launch(state).await.map(|_| None),
+        LastStart::Kelvarok => crate::kelvarok::kelvarok_launch(state).await.map(|_| None),
         LastStart::Custom(id) => custom_launch(state, id).await.map(|_| None),
     }
 }

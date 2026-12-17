@@ -310,7 +310,7 @@ pub fn larp_release(dir: &Path) -> Option<PathBuf> {
     (exe.is_file() && !dir.join("Cargo.toml").is_file()).then_some(exe).or_else(|| vodka_release(dir))
 }
 
-/// A Vodka release (skuza-oss/vodka, a larp fork): `vodka.exe` with its `shader-replace` folder beside it, no
+/// A Vodka release (furrVIco/furrvi-VDK, a larp fork): `vodka.exe` with its `shader-replace` folder beside it, no
 /// source. It plays as a larp release, with ASTRA's settings.
 pub fn vodka_release(dir: &Path) -> Option<PathBuf> {
     let exe = dir.join("vodka.exe");

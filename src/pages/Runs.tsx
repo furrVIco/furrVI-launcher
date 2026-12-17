@@ -11,7 +11,8 @@ import { timeAgo } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
 import { tr } from "@/lib/i18n";
-const TIER_TONE: Record<RunInfo["tier"], "brand" | "cyan" | "muted"> = { mid: "brand", high: "brand", max: "cyan", astra: "cyan", potato: "cyan", vodka: "cyan", custom: "muted" };
+// KELVAROK runs carry their own tier name; it is allowed here until api.ts's RunInfo["tier"] lists it.
+const TIER_TONE: Record<RunInfo["tier"] | "kelvarok", "brand" | "cyan" | "muted"> = { mid: "brand", high: "brand", max: "cyan", astra: "cyan", potato: "cyan", vodka: "cyan", kelvarok: "cyan", custom: "muted" };
 const fileName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 const mb = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 

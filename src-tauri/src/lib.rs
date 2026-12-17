@@ -10,6 +10,7 @@ pub mod custom;
 pub mod darner;
 pub mod dlss_unlock;
 pub mod hardware;
+pub mod kelvarok;
 pub mod keybinds;
 pub mod launcher;
 pub mod launches;
@@ -124,6 +125,11 @@ pub fn run() {
             vodka::vodka_latest,
             vodka::vodka_untested_get,
             vodka::vodka_untested_set,
+            kelvarok::kelvarok_get,
+            kelvarok::kelvarok_save,
+            kelvarok::kelvarok_launch,
+            kelvarok::kelvarok_install,
+            kelvarok::kelvarok_latest,
             multiplayer::mp_status,
             multiplayer::mp_start,
             multiplayer::mp_stop,

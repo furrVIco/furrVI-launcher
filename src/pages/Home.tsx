@@ -7,6 +7,7 @@ import { ArchivedButton, useArchived } from "@/components/launcher/Archive";
 import { DarnerCard, DarnerPlayButton, useDarner, useDarnerInfo } from "@/components/launcher/Darner";
 import { AstraCard, AstraPlayButton, useAstra, useAstraInfo } from "@/components/launcher/Astra";
 import { VodkaCard, VodkaPlayButton, useVodka, useVodkaInfo, VODKA_INFO } from "@/components/launcher/Vodka";
+import { KelvarokCard, KelvarokPlayButton, useKelvarok, useKelvarokInfo, KELVAROK_INFO } from "@/components/launcher/Kelvarok";
 import { Wordmark } from "@/components/layout/brand";
 import { useLaunchPlan } from "@/hooks";
 import { NewsPanel } from "@/components/launcher/News";
@@ -90,12 +91,17 @@ export function Home() {
   const selectAstra = useAstra((s) => s.select);
   const vodka = useVodkaInfo();
   const selectVodka = useVodka((s) => s.select);
+  const kelvarok = useKelvarokInfo();
+  const selectKelvarok = useKelvarok((s) => s.select);
   const darnerRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("darner"));
   const larpRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("larp"));
   const vodkaRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("vodka"));
-  const vodkaSelected = running ? vodkaRunning : !!vodka?.prefs.selected;
-  const astraSelected = !vodkaSelected && (running ? larpRunning : !!astra?.prefs.selected);
-  const darnerSelected = !vodkaSelected && !astraSelected && (running ? darnerRunning : !!darner?.prefs.selected);
+  // Kelvarok.exe or kelvaroq-engine.exe (the package spells the engine with a q)
+  const kelvarokRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("kelvar"));
+  const kelvarokSelected = running ? kelvarokRunning : !!kelvarok?.prefs.selected;
+  const vodkaSelected = !kelvarokSelected && (running ? vodkaRunning : !!vodka?.prefs.selected);
+  const astraSelected = !kelvarokSelected && !vodkaSelected && (running ? larpRunning : !!astra?.prefs.selected);
+  const darnerSelected = !kelvarokSelected && !vodkaSelected && !astraSelected && (running ? darnerRunning : !!darner?.prefs.selected);
   useEffect(() => {
     if (config.selectedTier === "mid") update((c) => void (c.selectedTier = "high"));
   }, [config.selectedTier, update]);
@@ -108,6 +114,7 @@ export function Home() {
       await selectDarner(true);
       await selectAstra(false);
       await selectVodka(false);
+      await selectKelvarok(false);
     } finally {
       picking.current = false;
     }
@@ -118,6 +125,7 @@ export function Home() {
       await selectAstra(true);
       await selectDarner(false);
       await selectVodka(false);
+      await selectKelvarok(false);
     } finally {
       picking.current = false;
     }
@@ -126,6 +134,18 @@ export function Home() {
     picking.current = true;
     try {
       await selectVodka(true);
+      await selectAstra(false);
+      await selectDarner(false);
+      await selectKelvarok(false);
+    } finally {
+      picking.current = false;
+    }
+  };
+  const pickKelvarok = async () => {
+    picking.current = true;
+    try {
+      await selectKelvarok(true);
+      await selectVodka(false);
       await selectAstra(false);
       await selectDarner(false);
     } finally {
@@ -138,19 +158,19 @@ export function Home() {
   const archived = useArchived();
   useEffect(() => {
     // every card read: before that, "nothing selected" means "not loaded yet"
-    if (running || picking.current || !darner || !astra || !vodka) return;
-    const selected = darnerSelected ? "max" : astraSelected ? "astra" : vodkaSelected ? "vodka" : null;
+    if (running || picking.current || !darner || !astra || !vodka || !kelvarok) return;
+    const selected = darnerSelected ? "max" : astraSelected ? "astra" : vodkaSelected ? "vodka" : kelvarokSelected ? "kelvarok" : null;
     // a pick that is still on Home stays: only an archived one is replaced
     if (selected && !archived.includes(selected)) return;
-    const next = (["max", "astra", "vodka"] as const).find((k) => !archived.includes(k) && k !== selected) ?? null;
+    const next = (["max", "astra", "vodka", "kelvarok"] as const).find((k) => !archived.includes(k) && k !== selected) ?? null;
     if (!next) return;
-    void (next === "max" ? pickDarner() : next === "astra" ? pickAstra() : pickVodka());
+    void (next === "max" ? pickDarner() : next === "astra" ? pickAstra() : next === "vodka" ? pickVodka() : pickKelvarok());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [archived, darner, astra, vodka, darnerSelected, astraSelected, vodkaSelected, running]);
+  }, [archived, darner, astra, vodka, kelvarok, darnerSelected, astraSelected, vodkaSelected, kelvarokSelected, running]);
 
   useEffect(() => setBackdrop("/assets/home-hero.webp"), [setBackdrop]);
 
-  const info = vodkaSelected ? VODKA_INFO : astraSelected ? ASTRA_INFO : darnerSelected ? DARNER_INFO : TIER_INFO[activeTier];
+  const info = kelvarokSelected ? KELVAROK_INFO : vodkaSelected ? VODKA_INFO : astraSelected ? ASTRA_INFO : darnerSelected ? DARNER_INFO : TIER_INFO[activeTier];
 
   return (
     <div className="flex flex-1 flex-col" style={SCALE}>
@@ -161,7 +181,9 @@ export function Home() {
         <p className="mt-[var(--fv-hero-gap)] max-w-[var(--fv-lead-w)] text-[length:var(--fv-lead)] leading-relaxed text-white/70">
           <span className="font-semibold text-white">{tr(info.label)}</span> · {tr(info.sub)}. {tr(info.desc)}
         </p>
-        {vodkaSelected && !running ? (
+        {kelvarokSelected && !running ? (
+          <KelvarokPlayButton className="mt-[var(--fv-play-mt)]" />
+        ) : vodkaSelected && !running ? (
           <VodkaPlayButton className="mt-[var(--fv-play-mt)]" />
         ) : astraSelected && !running ? (
           <AstraPlayButton className="mt-[var(--fv-play-mt)]" />
@@ -184,6 +206,7 @@ export function Home() {
             {!archived.includes("max") && <DarnerCard selected={darnerSelected && !running} onSelect={() => void pickDarner()} />}
             {!archived.includes("astra") && <AstraCard selected={astraSelected && !running} onSelect={() => void pickAstra()} />}
             {!archived.includes("vodka") && <VodkaCard selected={vodkaSelected && !running} onSelect={() => void pickVodka()} />}
+            {!archived.includes("kelvarok") && <KelvarokCard selected={kelvarokSelected && !running} onSelect={() => void pickKelvarok()} />}
 
             <CustomBuildsAction card />
           </div>

@@ -783,7 +783,7 @@ export interface CustomStatus {
   trainerLoader: boolean | null;
   /** larp (a release or its source): plays with ASTRA's settings */
   larp?: boolean;
-  /** a Vodka release (skuza-oss/vodka): ASTRA's settings, Vodka's own cache and saves, the menu via FurrVI's build of its version */
+  /** a Vodka release (furrVIco/furrvi-VDK): ASTRA's settings, Vodka's own cache and saves, the menu via FurrVI's build of its version */
   vodka?: boolean;
   dataDir: string;
   log: string | null;
@@ -1052,4 +1052,50 @@ export interface TierRelease {
   assetName: string;
   assetUrl: string;
   size: number;
+}
+
+// ---- KELVAROK -------------------------------------------------------------------------------
+/** KELVAROK's launcher-side choices (`kelvarok.json`; src-tauri/src/kelvarok.rs). An empty path means "find it". */
+export interface KelvarokPrefs {
+  exe: string;
+  gameExe: string;
+  root: string;
+  selected: boolean;
+  console: "series-s" | "series-x";
+  skipIntro: boolean;
+  /** the FurrVI menu build */
+  menu: boolean;
+  overrideSettings: boolean;
+  /** the settings written over Kelvarok's own, key → value */
+  settings: Record<string, string>;
+  /** more settings for test runs, `NAME=value; …` */
+  extraEnv: string;
+}
+/** One of Kelvarok's settings, as its catalogue lists it (`kelvarok-cli settings --json`). */
+export interface KelvarokSetting {
+  key: string;
+  label: string;
+  group: string;
+  kind: "select" | "number" | "bool" | "text";
+  value: string | null;
+  default: string | null;
+  /** a select's (or bool's) values as [value, label] */
+  values: [string, string][] | null;
+  hint: string | null;
+}
+/** What the KELVAROK card reads: its prefs, the resolved paths, its build and the settings catalogue. */
+export interface KelvarokInfo {
+  prefs: KelvarokPrefs;
+  exe: string;
+  gameExe: string;
+  root: string;
+  titleHome: string;
+  graphicsFile: string;
+  settingsFile: string;
+  exeOk: boolean;
+  gameOk: boolean;
+  kelvarokDir: string | null;
+  kelvarokVersion: string | null;
+  kelvarokJob: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
+  catalogue: KelvarokSetting[];
 }

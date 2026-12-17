@@ -16,6 +16,7 @@ import { TierSwitch, type BuildPick } from "@/components/layout/TierSwitch";
 import { DarnerGraphicsPanel } from "@/components/launcher/Darner";
 import { AstraGraphicsPanel, useAstraInfo } from "@/components/launcher/Astra";
 import { VodkaGraphicsPanel, useVodkaInfo } from "@/components/launcher/Vodka";
+import { KelvarokGraphicsPanel, useKelvarokInfo } from "@/components/launcher/Kelvarok";
 import { dlssOptions, FG_NOTE, FSR_LEVELS, SERIES_X_WARNING, smoothMotionAvailable } from "@/lib/graphicsRules";
 import { DEFAULT_GRAPHICS } from "@/lib/defaults";
 import { tierLabel, timeAgo } from "@/lib/format";
@@ -42,12 +43,13 @@ export function Graphics() {
   const detectedAt = useApp((s) => s.hardware?.report.detectedAt ?? null);
   const astra = useAstraInfo();
   const vodka = useVodkaInfo();
-  // the build chosen on Launch: MAX unless ASTRA or VODKA is (HIGH and MID are no longer offered)
-  const selected: BuildPick = vodka?.prefs.selected ? "vodka" : astra?.prefs.selected ? "astra" : "max";
-  // Custom builds have their own graphics settings (keybinds stay per tier); MAX, ASTRA and VODKA have their builds' own
+  const kelvarok = useKelvarokInfo();
+  // the build chosen on Launch: MAX unless ASTRA, VODKA or KELVAROK is (HIGH and MID are no longer offered)
+  const selected: BuildPick = kelvarok?.prefs.selected ? "kelvarok" : vodka?.prefs.selected ? "vodka" : astra?.prefs.selected ? "astra" : "max";
+  // Custom builds have their own graphics settings (keybinds stay per tier); MAX, ASTRA, VODKA and KELVAROK have their builds' own
   const [pick, setSel] = useState<BuildPick | null>(null);
   const sel = pick ?? selected;
-  const build = sel === "max" || sel === "astra" || sel === "vodka" ? sel : null;
+  const build = sel === "max" || sel === "astra" || sel === "vodka" || sel === "kelvarok" ? sel : null;
   const tier: Tier = sel === "mid" || sel === "high" ? sel : sel === "custom" ? "mid" : "high";
   const tab = screen === "hardware" || screen === "keybinds" ? screen : "graphics";
   const update = useApp((s) => s.update);
@@ -101,7 +103,7 @@ export function Graphics() {
       ) : build ? (
         <div className="space-y-[clamp(12px,1.5vh,18px)]">
           {build === "max" && <SmoothMotionOneClick build="max" />}
-          <Panel>{build === "max" ? <DarnerGraphicsPanel /> : build === "astra" ? <AstraGraphicsPanel edition="astra" /> : <VodkaGraphicsPanel />}</Panel>
+          <Panel>{build === "max" ? <DarnerGraphicsPanel /> : build === "astra" ? <AstraGraphicsPanel edition="astra" /> : build === "vodka" ? <VodkaGraphicsPanel /> : <KelvarokGraphicsPanel />}</Panel>
 
         </div>
       ) : (

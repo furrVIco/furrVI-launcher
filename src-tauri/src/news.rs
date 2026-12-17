@@ -15,7 +15,7 @@ const SOURCES: &[(&str, &str, &str)] = &[
     ("max", "MAX", "furrVIco/furrVI-max"),
     ("astra", "ASTRA", "furrVIco/furrVI-astra"),
     ("potato", "POTATO", "furrVIco/furrvi-potato"),
-    ("vodka", "VODKA", "skuza-oss/vodka"),
+    ("vodka", "VODKA", "furrVIco/furrvi-VDK"),
 ];
 const FRESH_SECS: i64 = 30 * 60;
 const KEEP: usize = 15;
@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(items[0].body, "- faster");
         // VODKA's releases are tagged `vodka-<version>`; a tool tag is not news
         assert_eq!(SOURCES.iter().filter(|(k, ..)| *k == "vodka").count(), 1, "VODKA is a news source once");
-        let blog = |tag: &str| serde_json::json!([{ "tag_name": tag, "name": "", "body": "", "html_url": format!("https://github.com/skuza-oss/vodka/releases/tag/{tag}"), "published_at": "2026-12-08T10:00:00Z" }]);
+        let blog = |tag: &str| serde_json::json!([{ "tag_name": tag, "name": "", "body": "", "html_url": format!("https://github.com/furrVIco/furrvi-VDK/releases/tag/{tag}"), "published_at": "2026-12-08T10:00:00Z" }]);
         assert_eq!(from_releases("vodka", "VODKA", &blog("vodka-1.2.3")).len(), 1, "a vodka- version tag is news");
         assert!(from_releases("vodka", "VODKA", &blog("vodka-menu-1")).is_empty(), "a tool tag is not");
     }

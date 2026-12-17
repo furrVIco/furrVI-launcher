@@ -14,6 +14,7 @@ const TIERS: [string, string, string][] = [
   ["darner.exe", "MAX", "max"],
   ["larp.exe", "ASTRA", "astra"],
   ["vodka.exe", "VODKA", "vodka"],
+  ["kelvaroq-engine.exe", "KELVAROK", "kelvarok"],
   ["furrvi-custom.exe", "Custom builds", "custom"],
 ];
 

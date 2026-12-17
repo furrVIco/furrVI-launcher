@@ -20,7 +20,7 @@ import { useApp } from "@/stores/app";
 
 const input =
   "h-9 w-full min-w-[220px] rounded-xl bg-white/[0.06] px-3 text-sm text-white outline-none ring-1 ring-inset ring-white/[0.12] placeholder:text-muted focus:ring-white/40";
-const BUILD_NAMES: Record<string, string> = { max: "MAX", astra: "ASTRA", potato: "POTATO", high: "HIGH", mid: "MID", vodka: "VODKA" };
+const BUILD_NAMES: Record<string, string> = { max: "MAX", astra: "ASTRA", potato: "POTATO", high: "HIGH", mid: "MID", vodka: "VODKA", kelvarok: "KELVAROK" };
 
 /** The key a setting's value names, as people read it (for spotting two mods on one key). */
 function keyName(s: ModSetting, value: string): string | null {

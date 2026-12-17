@@ -1,4 +1,4 @@
-//! VODKA (github.com/skuza-oss/vodka, a larp fork) as its own card beside ASTRA, POTATO and MAX.
+//! VODKA (github.com/furrVIco/furrvi-VDK, a larp fork) as its own card beside ASTRA, POTATO and MAX.
 //! Started like its own launcher does: `vodka.exe run <game exe> --execute --console <profile>` with the LARP_*
 //! settings in the environment (they win over VODKA's `settings.ini`), its console output in `<root>\logs`.
 //!
@@ -6,7 +6,7 @@
 //! F10 menu's file). With Override on, the launcher writes the card's values into it before a start, after backing
 //! it up as `settings.ini.before-launcher`; the launch's environment is still what the game reads first.
 //!
-//! Download: releases of skuza-oss/vodka, `vodka-win64.zip` (vodka.exe at its root, never the GUI
+//! Download: releases of furrVIco/furrvi-VDK, `vodka-win64.zip` (vodka.exe at its root, never the GUI
 //! vodka-launcher.exe), unpacked into `<builds folder>\vodka` (else %LOCALAPPDATA%\FurrVI\vodka).
 
 use crate::commands::AppState;
@@ -17,7 +17,7 @@ use std::process::{Command, Stdio};
 use tauri::State;
 
 pub const KEY: &str = "vodka";
-pub const REPO_VODKA: &str = "skuza-oss/vodka";
+pub const REPO_VODKA: &str = "furrVIco/furrvi-VDK";
 const MARKER: &str = "furrvi-build.json";
 const TITLE_ID: &str = "7952987A";
 
@@ -114,7 +114,7 @@ pub struct Info {
     pub settings_file: String,
     pub exe_ok: bool,
     pub game_ok: bool,
-    /// VODKA as downloaded (github.com/skuza-oss/vodka): its folder, the release there, a download in progress
+    /// VODKA as downloaded (github.com/furrVIco/furrvi-VDK): its folder, the release there, a download in progress
     pub vodka_dir: Option<String>,
     pub vodka_version: Option<String>,
     pub vodka_job: Option<crate::darner::MaxJob>,
@@ -469,7 +469,7 @@ fn budget_args(p: &Prefs) -> Vec<String> {
     args
 }
 
-// ---- download: releases of skuza-oss/vodka --------------------------------------------------------------
+// ---- download: releases of furrVIco/furrvi-VDK ------------------------------------------------------------
 
 static VODKA_JOB: std::sync::Mutex<Option<crate::darner::MaxJob>> = std::sync::Mutex::new(None);
 

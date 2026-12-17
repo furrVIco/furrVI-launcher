@@ -17,6 +17,7 @@ import { Switch } from "@/components/ui/controls";
 import { newer, useDarner, useDarnerInfo } from "@/components/launcher/Darner";
 import { useAstra, useAstraInfo } from "@/components/launcher/Astra";
 import { useVodka, useVodkaInfo } from "@/components/launcher/Vodka";
+import { useKelvarok, useKelvarokInfo } from "@/components/launcher/Kelvarok";
 
 /**
  * MID and HIGH as downloadable builds (GitHub releases of furrVIco/furrVI-mid and furrVI-high): one shared
@@ -367,12 +368,13 @@ export function TierUpdatesPanel() {
 
 type Job = { running: boolean; failed: boolean; message: string; received: number; total: number } | null | undefined;
 
-/** MAX (furrVIco/furrVI-max), ASTRA (furrVIco/furrVI-astra) and VODKA (skuza-oss/vodka): their own download commands, under the same Check for updates. */
+/** MAX (furrVIco/furrVI-max), ASTRA (furrVIco/furrVI-astra), VODKA (furrVIco/furrvi-VDK) and KELVAROK (furrVIco/furrVI-KEL): their own download commands, under the same Check for updates. */
 function MaxAstraRows({ checking }: { checking: boolean }) {
   const max = useDarnerInfo();
   const astra = useAstraInfo();
   const vodka = useVodkaInfo();
-  const [latest, setLatest] = useState<{ max?: string | null; astra?: string | null; vodka?: string | null }>({});
+  const kelvarok = useKelvarokInfo();
+  const [latest, setLatest] = useState<{ max?: string | null; astra?: string | null; vodka?: string | null; kelvarok?: string | null }>({});
   useEffect(() => {
     if (checking || !isTauri) return;
     let live = true;
@@ -380,15 +382,17 @@ function MaxAstraRows({ checking }: { checking: boolean }) {
       invoke<string | null>("darner_max_latest").catch(() => null),
       invoke<string | null>("astra_latest").catch(() => null),
       invoke<string | null>("vodka_latest").catch(() => null),
-    ]).then(([m, a, v]) => live && setLatest({ max: m, astra: a, vodka: v }));
+      invoke<string | null>("kelvarok_latest").catch(() => null),
+    ]).then(([m, a, v, k]) => live && setLatest({ max: m, astra: a, vodka: v, kelvarok: k }));
     return () => {
       live = false;
     };
   }, [checking]);
-  const rows = [
+  const rows: { key: string; name: string; repo?: string; version: string | null; own: boolean; job: Job; latest: string | null | undefined; install: () => void }[] = [
     { key: "max", name: "MAX", repo: "furrVIco/furrVI-max", version: max?.maxVersion ?? null, own: !max?.maxVersion && !!max?.exeOk, job: max?.maxJob as Job, latest: latest.max, install: () => void useDarner.getState().install() },
     { key: "astra", name: "ASTRA", repo: "furrVIco/furrVI-astra", version: astra?.astraVersion ?? null, own: !astra?.astraVersion && !!astra?.exeOk, job: astra?.astraJob as Job, latest: latest.astra, install: () => void useAstra.getState().install() },
-    { key: "vodka", name: "VODKA", repo: "skuza-oss/vodka", version: vodka?.vodkaVersion ?? null, own: !vodka?.vodkaVersion && !!vodka?.exeOk, job: vodka?.vodkaJob as Job, latest: latest.vodka, install: () => void useVodka.getState().install() },
+    { key: "vodka", name: "VODKA", repo: "furrVIco/furrvi-VDK", version: vodka?.vodkaVersion ?? null, own: !vodka?.vodkaVersion && !!vodka?.exeOk, job: vodka?.vodkaJob as Job, latest: latest.vodka, install: () => void useVodka.getState().install() },
+    { key: "kelvarok", name: "KELVAROK", repo: "furrVIco/furrVI-KEL", version: kelvarok?.kelvarokVersion ?? null, own: !kelvarok?.kelvarokVersion && !!kelvarok?.exeOk, job: kelvarok?.kelvarokJob as Job, latest: latest.kelvarok, install: () => void useKelvarok.getState().install() },
   ];
   return (
     <>
@@ -408,16 +412,18 @@ function MaxAstraRows({ checking }: { checking: boolean }) {
                   {isNewer && <Badge tone="brand">{tr("Update available")}</Badge>}
                   {missing && <Badge tone="warn">{tr("Not downloaded")}</Badge>}
                 </div>
-                <a
-                  href={`https://github.com/${r.repo}`}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    void openExternalUrl(`https://github.com/${r.repo}`);
-                  }}
-                  className="mt-0.5 inline-flex items-center gap-1 truncate font-mono text-[12px] text-muted hover:text-white"
-                >
-                  {r.repo} <ExternalLink className="size-3" />
-                </a>
+                {r.repo && (
+                  <a
+                    href={`https://github.com/${r.repo}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void openExternalUrl(`https://github.com/${r.repo}`);
+                    }}
+                    className="mt-0.5 inline-flex items-center gap-1 truncate font-mono text-[12px] text-muted hover:text-white"
+                  >
+                    {r.repo} <ExternalLink className="size-3" />
+                  </a>
+                )}
               </div>
               {(missing || isNewer) && (
                 <Button size="sm" variant="primary" disabled={active} loading={active} onClick={r.install}>
