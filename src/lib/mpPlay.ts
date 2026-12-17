@@ -6,6 +6,7 @@ import { api, isTauri } from "@/services/api";
 import { useApp } from "@/stores/app";
 import { useDarner } from "@/components/launcher/Darner";
 import { EDITIONS, storeOf, type Edition } from "@/components/launcher/Astra";
+import { useVodka } from "@/components/launcher/Vodka";
 import { launchNow } from "@/components/launcher/GameControls";
 import { tr } from "@/lib/i18n";
 import type { CustomStatus } from "@/types/api";
@@ -29,14 +30,18 @@ async function editionInfo(e: Edition) {
   return store.getState().info;
 }
 
-/** The builds this PC can play: "mid", "max", the larp card "astra" and its ready custom builds ("custom:<id>"). */
+/** The builds this PC can play: "mid", "max", the larp card "astra", "vodka" and the ready custom builds ("custom:<id>"). */
 export async function buildOptions(): Promise<BuildOption[]> {
   if (!useDarner.getState().info) await useDarner.getState().refresh();
   const darner = useDarner.getState().info;
+  if (!useVodka.getState().info) await useVodka.getState().refresh();
+  const vodka = useVodka.getState().info;
   const customs: CustomStatus[] = isTauri ? await api.customList().catch(() => []) : [];
   const o: BuildOption[] = [{ value: "mid", label: "MID" }];
   if (darner?.exeOk) o.push({ value: "max", label: "MAX" });
   for (const e of LARP_EDITIONS) if ((await editionInfo(e))?.exeOk) o.push({ value: e, label: EDITIONS[e].label });
+  // VODKA is its own card, not an Astra Edition (astra::Edition::of must never receive "vodka")
+  if (vodka?.exeOk) o.push({ value: "vodka", label: "VODKA" });
   for (const c of customs) if (c.state === "ready") o.push({ value: `custom:${c.build.id}`, label: c.build.name });
   return o;
 }
@@ -44,7 +49,9 @@ export async function buildOptions(): Promise<BuildOption[]> {
 /** The build this PC would play for a squad's pick: the same one, else one with the same name, else the Home pick. */
 export function matchBuild(opts: BuildOption[], value: string, label: string): BuildOption {
   const larp = LARP_EDITIONS.find((e) => storeOf(e).getState().info?.prefs.selected);
-  const home = useDarner.getState().info?.prefs.selected ? "max" : larp ?? (useApp.getState().config?.selectedTier ?? "mid");
+  const home = useDarner.getState().info?.prefs.selected
+    ? "max"
+    : larp ?? (useVodka.getState().info?.prefs.selected ? "vodka" : useApp.getState().config?.selectedTier ?? "mid");
   return (
     opts.find((o) => o.value === value) ??
     opts.find((o) => o.label.toLowerCase() === label.toLowerCase()) ??
@@ -87,6 +94,10 @@ export async function playOn(addr: string, pick: BuildOption, name: string, char
     // ASTRA / POTATO: larp with the FurrVI menu (checked above), which loads the multiplayer plugin
     await invoke<string>("astra_launch", { edition: build }).catch(failed);
     void storeOf(build).getState().refresh();
+  } else if (build === "vodka") {
+    // VODKA is its own card, not an Astra Edition: it starts through its own command, with the same FurrVI menu
+    await invoke("vodka_launch").catch(failed);
+    void useVodka.getState().refresh();
   } else if (build.startsWith("custom:")) {
     const since = Date.now();
     app.setLaunching({ tier: "mid", since, custom: pick.label });

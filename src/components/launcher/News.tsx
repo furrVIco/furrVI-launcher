@@ -35,6 +35,7 @@ const TINT: Record<string, string> = {
   max: "bg-red-400/15 text-red-200 ring-red-400/25",
   astra: "bg-emerald-400/15 text-emerald-200 ring-emerald-400/25",
   potato: "bg-violet-400/15 text-violet-200 ring-violet-400/25",
+  vodka: "bg-amber-400/15 text-amber-200 ring-amber-400/25",
 };
 
 const useNews = create<{ feed: NewsFeed | null; loading: boolean; load: (force?: boolean) => Promise<void> }>((set, get) => ({

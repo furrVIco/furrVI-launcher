@@ -1066,3 +1066,75 @@ Arctic Frost
 White frosted glass, light mode.
 Midnight Black
 Pure black and white.
+Check for updates automatically
+Open the VODKA card
+FurrVI checks for a new launcher when it starts and every 30 minutes, and asks before updating. The update downloads the new setup from GitHub, checks it, installs it and starts FurrVI again. Settings, builds and saves stay.
+Importing…
+{0} on
+Imported from your computer
+Local
+Off: left out when you press Play.
+Off: taken out of the game. Turning it on installs it again.
+Close the game to turn it off or on.
+Loads with the game when you press Play.
+In the game. Off puts the game's own files back.
+A pack can run code, like a program: only import files you trust.
+Import failed
+From the Marketplace
+What you own and haven't installed. Installed items join the row above.
+Import .fvpack
+Multiplayer under {0} needs the Mod menu on (Mods page): the multiplayer plugin loads with it.
+Import a .fvpack
+FurrVI pack
+VODKA settings not saved
+VODKA download failed
+VODKA is starting
+Its output goes to {0}. The first start of a session holds at the menu while its pipelines are made.
+Downloads {0} from github.com/{1}
+Downloading
+Not downloaded yet: select it, then Download
+Not downloaded
+Update available
+{0} build options
+Options…
+Pick vodka.exe
+Locate vodka.exe
+Locate…
+Could not open the folder
+Open in Explorer
+Downloads the latest release of github.com/{0}
+Update VODKA ({0} → {1})
+Download VODKA
+VODKA's warm-up on its own: every shader is made and written to the cache, then it closes
+Pre-compile shaders + pipelines
+Untested settings not saved
+VODKA options saved
+Used from the next start and pre-compile.
+VODKA's choice
+value
+Add
+Show all {0}
+{0} changed from default.
+All at default.
+Start {0} once to see them.
+{0} (FurrVI pick)
+Advanced
+Undo changes
+VODKA options
+Loading…
+Version
+Size
+SHA-256
+Source
+Local file
+larp · skuza-oss/vodka
+skuza's larp fork as its own card: its build, its settings and its folders.
+Series S
+Series X
+Stream budget
+Card budget
+Picture (F10)
+Untested (F10)
+VODKA
+Data (saves, settings.ini)
+Cache (shaders)

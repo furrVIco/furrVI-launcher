@@ -290,6 +290,14 @@ export async function pickPresetFile(): Promise<string | null> {
   return typeof result === "string" ? result : null;
 }
 
+/** A .fvpack (a car pack, a mod) to import from this PC. */
+export async function pickFvpackFile(): Promise<string | null> {
+  if (!isTauri) return null;
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const result = await open({ title: tr("Import a .fvpack"), multiple: false, filters: [{ name: tr("FurrVI pack"), extensions: ["fvpack"] }] });
+  return typeof result === "string" ? result : null;
+}
+
 /** A picture for a custom theme (Settings → Themes → Upload image). */
 export async function pickImageFile(): Promise<string | null> {
   if (!isTauri) return null;

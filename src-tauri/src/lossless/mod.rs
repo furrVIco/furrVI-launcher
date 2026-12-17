@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 pub const PROCESS: &str = "LosslessScaling";
 /// The FurrVI profiles: one per game exe, so each build gets the same options.
-pub const GAME_EXES: [&str; 3] = ["furrvi-mid.exe", "furrvi-high.exe", "furrvi-custom.exe"];
+pub const GAME_EXES: [&str; 4] = ["furrvi-mid.exe", "furrvi-high.exe", "furrvi-custom.exe", "vodka.exe"];
 const TITLE_PREFIX: &str = "FurrVI ";
 const REQUIRED: [&str; 3] = ["LosslessScaling.exe", "LosslessScaling.dll", "Lossless.dll"];
 
@@ -263,7 +263,7 @@ mod tests {
         for exe in GAME_EXES {
             assert!(out.contains(&format!("<Path>{exe}</Path>")), "{exe}");
         }
-        assert!(out.contains("<Title>FurrVI HIGH</Title>") && out.contains("<Title>FurrVI MID</Title>") && out.contains("<Title>FurrVI CUSTOM</Title>"));
+        assert!(out.contains("<Title>FurrVI HIGH</Title>") && out.contains("<Title>FurrVI MID</Title>") && out.contains("<Title>FurrVI CUSTOM</Title>") && out.contains("<Title>FurrVI VODKA</Title>"));
         assert!(out.contains("<Title>Default</Title>\r\n      <AutoScale>false</AutoScale>"), "Default profile untouched");
         assert!(out.contains("<Title>Elden Ring</Title>"), "other profiles kept");
         let furrvi = &out[out.find("FurrVI HIGH").unwrap()..];
@@ -299,7 +299,7 @@ mod tests {
     fn live_settings_file() {
         let Ok(xml) = std::fs::read_to_string(settings_path()) else { return };
         let out = with_profiles(xml.trim_start_matches('\u{feff}'), &LosslessPrefs::default()).unwrap();
-        assert_eq!(out.matches("<Title>FurrVI ").count(), 3);
+        assert_eq!(out.matches("<Title>FurrVI ").count(), GAME_EXES.len());
         let real = Path::new(r"C:\Users\dev\Downloads\GTA\scaling\extracted\Lossless.Scaling.v3.2.1\game\LosslessScaling.exe");
         if real.is_file() {
             assert!(validate(real).is_ok());

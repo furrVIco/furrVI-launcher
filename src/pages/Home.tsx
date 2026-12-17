@@ -6,6 +6,7 @@ import { CustomBuildsAction } from "@/components/launcher/CustomBuilds";
 import { ArchivedButton, useArchived } from "@/components/launcher/Archive";
 import { DarnerCard, DarnerPlayButton, useDarner, useDarnerInfo } from "@/components/launcher/Darner";
 import { AstraCard, AstraPlayButton, useAstra, useAstraInfo } from "@/components/launcher/Astra";
+import { VodkaCard, VodkaPlayButton, useVodka, useVodkaInfo, VODKA_INFO } from "@/components/launcher/Vodka";
 import { Wordmark } from "@/components/layout/brand";
 import { useLaunchPlan } from "@/hooks";
 import { NewsPanel } from "@/components/launcher/News";
@@ -87,10 +88,14 @@ export function Home() {
   const selectDarner = useDarner((s) => s.select);
   const astra = useAstraInfo();
   const selectAstra = useAstra((s) => s.select);
+  const vodka = useVodkaInfo();
+  const selectVodka = useVodka((s) => s.select);
   const darnerRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("darner"));
   const larpRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("larp"));
-  const astraSelected = running ? larpRunning : !!astra?.prefs.selected;
-  const darnerSelected = !astraSelected && (running ? darnerRunning : !!darner?.prefs.selected);
+  const vodkaRunning = !!runtime?.processes.some((p) => p.name.toLowerCase().startsWith("vodka"));
+  const vodkaSelected = running ? vodkaRunning : !!vodka?.prefs.selected;
+  const astraSelected = !vodkaSelected && (running ? larpRunning : !!astra?.prefs.selected);
+  const darnerSelected = !vodkaSelected && !astraSelected && (running ? darnerRunning : !!darner?.prefs.selected);
   useEffect(() => {
     if (config.selectedTier === "mid") update((c) => void (c.selectedTier = "high"));
   }, [config.selectedTier, update]);
@@ -102,6 +107,7 @@ export function Home() {
     try {
       await selectDarner(true);
       await selectAstra(false);
+      await selectVodka(false);
     } finally {
       picking.current = false;
     }
@@ -110,6 +116,17 @@ export function Home() {
     picking.current = true;
     try {
       await selectAstra(true);
+      await selectDarner(false);
+      await selectVodka(false);
+    } finally {
+      picking.current = false;
+    }
+  };
+  const pickVodka = async () => {
+    picking.current = true;
+    try {
+      await selectVodka(true);
+      await selectAstra(false);
       await selectDarner(false);
     } finally {
       picking.current = false;
@@ -120,24 +137,20 @@ export function Home() {
   // card is archived - never over a choice the player just made.
   const archived = useArchived();
   useEffect(() => {
-    // both cards read: before that, "nothing selected" means "not loaded yet"
-    if (running || picking.current || !darner || !astra) return;
-    const selected = darnerSelected ? "max" : astraSelected ? "astra" : null;
-    const next = selected
-      ? archived.includes(selected)
-        ? selected === "max"
-          ? "astra"
-          : "max"
-        : null
-      : ((["max", "astra"] as const).find((k) => !archived.includes(k)) ?? null);
-    if (!next || archived.includes(next)) return;
-    void (next === "max" ? pickDarner() : pickAstra());
+    // every card read: before that, "nothing selected" means "not loaded yet"
+    if (running || picking.current || !darner || !astra || !vodka) return;
+    const selected = darnerSelected ? "max" : astraSelected ? "astra" : vodkaSelected ? "vodka" : null;
+    // a pick that is still on Home stays: only an archived one is replaced
+    if (selected && !archived.includes(selected)) return;
+    const next = (["max", "astra", "vodka"] as const).find((k) => !archived.includes(k) && k !== selected) ?? null;
+    if (!next) return;
+    void (next === "max" ? pickDarner() : next === "astra" ? pickAstra() : pickVodka());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [archived, darner, astra, darnerSelected, astraSelected, running]);
+  }, [archived, darner, astra, vodka, darnerSelected, astraSelected, vodkaSelected, running]);
 
   useEffect(() => setBackdrop("/assets/home-hero.webp"), [setBackdrop]);
 
-  const info = astraSelected ? ASTRA_INFO : darnerSelected ? DARNER_INFO : TIER_INFO[activeTier];
+  const info = vodkaSelected ? VODKA_INFO : astraSelected ? ASTRA_INFO : darnerSelected ? DARNER_INFO : TIER_INFO[activeTier];
 
   return (
     <div className="flex flex-1 flex-col" style={SCALE}>
@@ -148,7 +161,9 @@ export function Home() {
         <p className="mt-[var(--fv-hero-gap)] max-w-[var(--fv-lead-w)] text-[length:var(--fv-lead)] leading-relaxed text-white/70">
           <span className="font-semibold text-white">{tr(info.label)}</span> · {tr(info.sub)}. {tr(info.desc)}
         </p>
-        {astraSelected && !running ? (
+        {vodkaSelected && !running ? (
+          <VodkaPlayButton className="mt-[var(--fv-play-mt)]" />
+        ) : astraSelected && !running ? (
           <AstraPlayButton className="mt-[var(--fv-play-mt)]" />
         ) : darnerSelected && !running ? (
           <DarnerPlayButton className="mt-[var(--fv-play-mt)]" />
@@ -168,6 +183,7 @@ export function Home() {
           <div className="flex min-w-0 flex-1 gap-[var(--fv-card-gap)]">
             {!archived.includes("max") && <DarnerCard selected={darnerSelected && !running} onSelect={() => void pickDarner()} />}
             {!archived.includes("astra") && <AstraCard selected={astraSelected && !running} onSelect={() => void pickAstra()} />}
+            {!archived.includes("vodka") && <VodkaCard selected={vodkaSelected && !running} onSelect={() => void pickVodka()} />}
 
             <CustomBuildsAction card />
           </div>

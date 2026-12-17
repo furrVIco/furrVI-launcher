@@ -21,7 +21,7 @@ pub enum Status {
     Off,
     /// the launcher is open, no game running
     Launcher,
-    /// a game started from FurrVI is running ("MID", "HIGH" or "a custom build")
+    /// a game started from FurrVI is running ("MID", "HIGH", "VODKA" or "a custom build")
     Playing(String),
 }
 
@@ -36,6 +36,7 @@ pub fn status(off: bool, games: &[crate::processes::GameProcess]) -> Status {
             Some(Tier::Mid) => "MID".into(),
             Some(Tier::High) => "HIGH".into(),
             None if g.name.to_ascii_lowercase().contains("custom") => "a custom build".into(),
+            None if g.name.to_ascii_lowercase().starts_with("vodka") => "VODKA".into(),
             None => "GTA VI".into(),
         }),
     }
@@ -124,6 +125,8 @@ mod tests {
         assert_eq!(status(true, &[g("furrvi-high.exe", Some(Tier::High))]), Status::Off);
         assert_eq!(status(false, &[]), Status::Launcher);
         assert_eq!(status(false, &[g("furrvi-high.exe", Some(Tier::High))]), Status::Playing("HIGH".into()));
+        assert_eq!(status(false, &[g("vodka.exe", None)]), Status::Playing("VODKA".into()));
+        assert_eq!(status(false, &[g("vodka-furrvi.exe", None)]), Status::Playing("VODKA".into()));
         assert_eq!(status(false, &[g("furrvi-custom.exe", None)]), Status::Playing("a custom build".into()));
         assert_eq!(lines(&Status::Playing("MID".into())).0, "Playing GTA VI · MID");
         assert!(lines(&Status::Launcher).1.starts_with("FurrVI "));

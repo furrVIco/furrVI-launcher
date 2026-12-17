@@ -20,7 +20,7 @@ pub struct SmoothMotionProfile {
 }
 
 /// Every build's game executable, by the key FurrVI uses for it: MAX is Darner (darner.exe), ASTRA is larp (larp.exe).
-pub const BUILD_EXES: [(&str, &str); 5] = [("mid", "furrvi-mid.exe"), ("high", "furrvi-high.exe"), ("custom", "furrvi-custom.exe"), ("max", "darner.exe"), ("astra", "larp.exe")];
+pub const BUILD_EXES: [(&str, &str); 6] = [("mid", "furrvi-mid.exe"), ("high", "furrvi-high.exe"), ("custom", "furrvi-custom.exe"), ("max", "darner.exe"), ("astra", "larp.exe"), ("vodka", "vodka.exe")];
 
 /// The executable of a build key, if FurrVI knows it.
 pub fn build_exe(key: &str) -> Option<&'static str> {

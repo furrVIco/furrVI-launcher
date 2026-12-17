@@ -295,7 +295,7 @@ pub fn load(config_dir: &Path, ed: Edition) -> Prefs {
     p
 }
 
-fn store(config_dir: &Path, ed: Edition, p: &Prefs) -> Result<(), String> {
+pub(crate) fn store(config_dir: &Path, ed: Edition, p: &Prefs) -> Result<(), String> {
     std::fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
     std::fs::write(prefs_path(config_dir, ed), serde_json::to_string_pretty(p).unwrap_or_default()).map_err(|e| e.to_string())
 }
@@ -802,7 +802,7 @@ fn install_dlss5(exe: &Path, file: &Path, generation: Option<u32>) -> Result<Str
 /// its first start) nothing is written.
 fn write_dlss5_scale(root: &Path, scale: Option<&str>) -> Result<(), String> {
     const MARK: &str = "# FurrVI launcher: DLSS 5 scale (ASTRA Options)";
-    let Some(ini) = settings_ini(root).map(|s| s.with_file_name("dlss5.ini")) else { return Ok(()) };
+    let Some(ini) = settings_ini(&root.join("data")).map(|s| s.with_file_name("dlss5.ini")) else { return Ok(()) };
     let text = std::fs::read_to_string(&ini).unwrap_or_default();
     if scale.is_none() && !text.contains(MARK) {
         return Ok(());
@@ -936,9 +936,9 @@ pub struct UntestedList {
     pub items: Vec<Untested>,
 }
 
-/// larp's settings.ini under ASTRA's root: `data\<title id>\settings.ini`, the newest if there are several.
-fn settings_ini(root: &Path) -> Option<PathBuf> {
-    std::fs::read_dir(root.join("data"))
+/// larp's settings.ini under a data folder (`<data>\<title id>\settings.ini`), the newest if there are several.
+pub(crate) fn settings_ini(data: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(data)
         .ok()?
         .flatten()
         .map(|d| d.path().join("settings.ini"))
@@ -956,7 +956,7 @@ fn parse_untested(text: &str) -> Vec<Untested> {
 }
 
 /// The listed settings, each with `picks`' value for it (the card's FurrVI pick) if any.
-fn parse_untested_for(text: &str, picks: &[(&str, &str)]) -> Vec<Untested> {
+pub(crate) fn parse_untested_for(text: &str, picks: &[(&str, &str)]) -> Vec<Untested> {
     let (mut page, mut notes, mut items) = (None, Vec::<String>::new(), Vec::new());
     for line in text.lines() {
         let t = line.trim();
@@ -997,7 +997,7 @@ pub fn astra_untested_get(state: State<AppState>, edition: Option<String>) -> Un
     let ed = Edition::of(edition.as_deref());
     let cfg = state.cfg.lock().unwrap().clone();
     let root = resolved(&load(&state.config_dir, ed), &cfg, ed).root;
-    let Some(path) = settings_ini(&root) else {
+    let Some(path) = settings_ini(&root.join("data")) else {
         return UntestedList { path: None, items: vec![] };
     };
     let items = std::fs::read_to_string(&path).map(|t| parse_untested_for(&t, picks(ed))).unwrap_or_default();
@@ -1014,7 +1014,7 @@ pub fn astra_untested_set(state: State<AppState>, values: std::collections::Hash
     }
     let cfg = state.cfg.lock().unwrap().clone();
     let root = resolved(&load(&state.config_dir, ed), &cfg, ed).root;
-    let path = settings_ini(&root).ok_or_else(|| format!("larp's settings.ini is not there yet: start {} once and it writes it.", ed.label()))?;
+    let path = settings_ini(&root.join("data")).ok_or_else(|| format!("larp's settings.ini is not there yet: start {} once and it writes it.", ed.label()))?;
     write_untested(&path, &values)?;
     Ok(UntestedList { path: Some(path.display().to_string()), items: parse_untested_for(&std::fs::read_to_string(&path).unwrap_or_default(), picks(ed)) })
 }
@@ -1090,7 +1090,7 @@ fn apply_picks(state: &AppState, ed: Edition) {
         return;
     }
     let cfg = state.cfg.lock().unwrap().clone();
-    let Some(path) = settings_ini(&resolved(&p, &cfg, ed).root) else {
+    let Some(path) = settings_ini(&resolved(&p, &cfg, ed).root.join("data")) else {
         return;
     };
     let known = std::fs::read_to_string(&path).map(|t| parse_untested(&t)).unwrap_or_default();
@@ -1107,7 +1107,7 @@ fn apply_picks(state: &AppState, ed: Edition) {
 }
 
 /// Writes `values` over the `[picture]` / `[untested]` settings of that name, each only to one its comment lists.
-fn write_untested(path: &Path, values: &std::collections::HashMap<String, String>) -> Result<(), String> {
+pub(crate) fn write_untested(path: &Path, values: &std::collections::HashMap<String, String>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
     let known = parse_untested(&text);
     let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
@@ -1212,7 +1212,7 @@ fn vodka_menu_url(v: &str) -> String {
 /// FurrVI's menu-capable build of a Vodka release's own version: `<release>\vodka-furrvi.exe` beside its vodka.exe
 /// (so it uses the release's shader-replace, D3D12, DLSS, FSR and Streamline folders), downloaded the first time
 /// and again when the release's version changed. `Err` for a version FurrVI hasn't built.
-fn vodka_menu_exe(root: &Path) -> Result<PathBuf, String> {
+pub(crate) fn vodka_menu_exe(root: &Path) -> Result<PathBuf, String> {
     let v = crate::custom::vodka_version(root).ok_or("this Vodka folder has no CHANGELOG.md naming its version")?;
     if !VODKA_MENU_VERSIONS.contains(&v.as_str()) {
         return Err(format!("FurrVI has no menu build of Vodka {v} yet"));
@@ -1577,7 +1577,7 @@ fn record_launch(state: &AppState, ed: Edition, cmd: &Command, cfg: &crate::conf
     let p = load(&state.config_dir, ed);
     let mut rec = crate::launches::LaunchRecord::of_command(ed.key(), ed.label(), cmd);
     rec.add_value(&format!("{} Options (launcher)", ed.label()), &p);
-    if let Some(path) = settings_ini(&resolved(&p, cfg, ed).root) {
+    if let Some(path) = settings_ini(&resolved(&p, cfg, ed).root.join("data")) {
         let changed = std::fs::read_to_string(&path)
             .map(|t| parse_untested(&t))
             .unwrap_or_default()
@@ -1804,7 +1804,7 @@ pub struct Menu {
 
 /// The menu staged into the game's folder and the game patched to load it (game_scarlett_master.viper), as MAX
 /// does; refuses when the patch did not run or is older than the menu.
-async fn prepare_menu(cfg: &crate::config::AppConfig, game: &Path) -> Result<Menu, String> {
+pub(crate) async fn prepare_menu(cfg: &crate::config::AppConfig, game: &Path) -> Result<Menu, String> {
     let game_dir = game.parent().map(Path::to_path_buf).unwrap_or_default();
     let base = crate::commands::layout_from(cfg);
     let layout = crate::paths::InstallLayout::with_overrides(base.gta_root.clone(), Some(base.furrvi_dir.clone()), Some(game_dir.clone()));

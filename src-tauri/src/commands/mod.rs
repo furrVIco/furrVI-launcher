@@ -33,12 +33,13 @@ pub struct AppState {
     pub last_start: Mutex<Option<LastStart>>,
 }
 
-/// The build a Play started: MID / HIGH, an ASTRA / POTATO card, MAX, or a custom build (its id).
+/// The build a Play started: MID / HIGH, an ASTRA / POTATO card, MAX, VODKA, or a custom build (its id).
 #[derive(Debug, Clone, PartialEq)]
 pub enum LastStart {
     Tier(Tier),
     Larp(crate::astra::Edition),
     Max,
+    Vodka,
     Custom(String),
 }
 
@@ -602,10 +603,13 @@ pub fn close_game(confirmed: bool) -> Result<Vec<String>, String> {
 #[tauri::command]
 pub async fn restart_game(state: State<'_, AppState>, confirmed: bool, tier: Tier) -> Result<Option<runner::LaunchSnapshot>, String> {
     require_confirmed(confirmed)?;
-    // the build that is running (or ran last): a launcher started after the game only knows MAX by its process
+    // the build that is running (or ran last): a launcher started after the game only knows it by its process
     let again = state.last_start.lock().unwrap().clone().unwrap_or_else(|| {
-        if processes::list_game_processes().iter().any(|p| p.name.eq_ignore_ascii_case("darner.exe")) {
+        let running = processes::list_game_processes();
+        if running.iter().any(|p| p.name.eq_ignore_ascii_case("darner.exe")) {
             LastStart::Max
+        } else if running.iter().any(|p| p.name.to_ascii_lowercase().starts_with("vodka")) {
+            LastStart::Vodka
         } else {
             LastStart::Tier(tier)
         }
@@ -627,6 +631,7 @@ pub async fn restart_game(state: State<'_, AppState>, confirmed: bool, tier: Tie
         LastStart::Tier(t) => start(&state, t).map(Some),
         LastStart::Larp(ed) => crate::astra::launch_edition(state.inner(), ed, None).await.map(|_| None),
         LastStart::Max => crate::darner::darner_launch(state).await.map(|_| None),
+        LastStart::Vodka => crate::vodka::vodka_launch(state).await.map(|_| None),
         LastStart::Custom(id) => custom_launch(state, id).await.map(|_| None),
     }
 }
@@ -720,11 +725,12 @@ fn resolve_log(state: &AppState, tier: Tier) -> (Option<PathBuf>, String) {
         }
     }
     let (p, source) = latest_log(&state.layout(), &state.logs_dir, tier);
-    // MAX and ASTRA write their own logs: the newest of all is the game played last (or running now)
+    // MAX, ASTRA, POTATO and VODKA write their own logs: the newest of all is the game played last (or running now)
     let others = [
         (newest_max_log(), "latest MAX play log"),
         (newest_astra_log(state, crate::astra::Edition::Astra), "latest ASTRA play log"),
         (newest_astra_log(state, crate::astra::Edition::Potato), "latest POTATO play log"),
+        (newest_vodka_log(state), "latest VODKA play log"),
     ];
     let mtime = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     let mut best = (p.clone(), source, p.as_deref().and_then(mtime));
@@ -760,7 +766,19 @@ fn larp_play_logs(state: &AppState, ed: crate::astra::Edition) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Which build wrote a log, from its name: "max", "astra", or None for MID / HIGH / custom builds.
+/// VODKA's play logs, newest first: `<root>\logs\vodka-*.log` (the VODKA card's folder).
+fn vodka_play_logs(state: &AppState) -> Vec<PathBuf> {
+    let cfg = state.cfg.lock().unwrap().clone();
+    let root = crate::vodka::resolved(&crate::vodka::load(&state.config_dir), &cfg).root;
+    crate::report::logs_in(&root.join("logs"), "vodka-")
+}
+
+/// VODKA's newest play log.
+fn newest_vodka_log(state: &AppState) -> Option<PathBuf> {
+    vodka_play_logs(state).into_iter().next()
+}
+
+/// Which build wrote a log, from its name: "max", "astra", "potato", "vodka", or None for MID / HIGH / custom builds.
 fn log_build(log: &Path) -> Option<&'static str> {
     let name = log.file_name()?.to_string_lossy().to_ascii_lowercase();
     if name.starts_with("darner-play-") {
@@ -769,6 +787,8 @@ fn log_build(log: &Path) -> Option<&'static str> {
         Some("astra")
     } else if name.starts_with("potato-") {
         Some("potato")
+    } else if name.starts_with("vodka-") {
+        Some("vodka")
     } else {
         None
     }
@@ -856,7 +876,7 @@ fn created(p: &Path) -> Option<std::time::SystemTime> {
 }
 
 /// The HIGH host writes its frame lines to `<$run>\profile\victory\logs\play-*.log`, not the console.
-/// Every run FurrVI can report on, newest first: MID runs (`runtime.log`), HIGH play logs, MAX and ASTRA
+/// Every run FurrVI can report on, newest first: MID runs (`runtime.log`), HIGH play logs, MAX, ASTRA and VODKA
 /// play logs and each custom build's runtime logs (up to 15 of each).
 fn all_runs(state: &AppState) -> Vec<crate::report::RunInfo> {
     use crate::report::{info, logs_in};
@@ -896,11 +916,12 @@ fn all_runs(state: &AppState) -> Vec<crate::report::RunInfo> {
         }
         out.extend(logs.into_iter().take(15).map(|p| info(&p, key, label)));
     }
-    // MAX (Darner) and ASTRA (larp) write their own play logs
+    // MAX (Darner), ASTRA / POTATO (larp) and VODKA write their own play logs
     out.extend(crate::report::logs_in(&crate::darner::home().join("logs"), "darner-play-").into_iter().take(15).map(|p| info(&p, "max", "MAX")));
     for ed in crate::astra::Edition::ALL {
         out.extend(larp_play_logs(state, ed).into_iter().take(15).map(|p| info(&p, ed.key(), ed.label())));
     }
+    out.extend(vodka_play_logs(state).into_iter().take(15).map(|p| info(&p, "vodka", "VODKA")));
     let builds = state.cfg.lock().unwrap().custom_builds.clone();
     for b in &builds {
         out.extend(logs_in(&crate::custom::logs_dir(b), "runtime-").into_iter().take(15).map(|p| info(&p, "custom", &b.name)));
@@ -1457,10 +1478,14 @@ fn save_target(state: &AppState, target: &str) -> Result<(PathBuf, String), Stri
     match target {
         "mid" => tier_save_data(state, Tier::Mid).map(|d| (d, "MID".into())).ok_or_else(|| "No MID build is installed.".into()),
         "high" => tier_save_data(state, Tier::High).map(|d| (d, "HIGH".into())).ok_or_else(|| "No HIGH build is installed.".into()),
-        // MAX (Darner) and ASTRA (larp) play from their own data folders, which carry over between sessions
+        // MAX (Darner), ASTRA (larp) and VODKA play from their own data folders, which carry over between sessions
         "max" => Ok((crate::darner::home().join("data"), "MAX".into())),
         "astra" => Ok((astra_save_data(state, crate::astra::Edition::Astra), "ASTRA".into())),
         "potato" => Ok((astra_save_data(state, crate::astra::Edition::Potato), "POTATO".into())),
+        "vodka" => {
+            let cfg = state.cfg.lock().unwrap().clone();
+            Ok((crate::vodka::resolved(&crate::vodka::load(&state.config_dir), &cfg).data, "VODKA".into()))
+        }
         t => {
             let id = t.strip_prefix("custom:").ok_or("Unknown save target.")?;
             let cfg = state.cfg.lock().unwrap();
@@ -1735,6 +1760,10 @@ pub fn saves_list(state: State<AppState>) -> Vec<crate::saves::SaveLocation> {
     if potato.is_dir() {
         v.push(location("potato", "POTATO", "POTATO plays from this folder directly; its first start copies ASTRA's save here (else MAX's).", &potato, true));
     }
+    let vodka = crate::vodka::resolved(&crate::vodka::load(&state.config_dir), &cfg).data;
+    if vodka.is_dir() {
+        v.push(location("vodka", "VODKA", "VODKA plays from this folder directly, so its progress carries over between sessions.", &vodka, true));
+    }
     for b in state.cfg.lock().unwrap().custom_builds.iter() {
         v.push(location(&format!("custom:{}", b.id), &b.name, "Starts from MID's save on its first launch, then keeps its own progress.", &crate::custom::data_dir(b), true));
     }
@@ -1826,6 +1855,11 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
             let r = crate::astra::resolved(&crate::astra::load(&state.config_dir, ed), &cfg, ed);
             (format!("furrVI {}", ed.label()), r.exe.is_file().then_some(r.exe))
         }
+        crate::vodka::KEY => {
+            let p = crate::vodka::load(&state.config_dir);
+            let r = crate::vodka::resolved(&p, &cfg);
+            ("furrVI VODKA".to_string(), r.exe.is_file().then_some(r.exe))
+        }
         k => {
             let id = k.strip_prefix("custom:").ok_or("Unknown build.")?;
             let b = cfg.custom_builds.iter().find(|b| b.id == id).ok_or("Unknown custom build.")?;
@@ -1837,7 +1871,8 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
         None if key == crate::astra::SHADER_KEY => Some("larp.exe not found. Build larp in GTA\\larp, or set it in the ASTRA card's ⋯ → Locate.".to_string()),
         // larp has no `shaders` command: its pre-compile is the start's pipeline warm-up (LARP_PRECOMPILE)
         None if key == crate::astra::POTATO_KEY => Some("POTATO is not downloaded yet: select its card on Home and press Download.".to_string()),
-        Some(r) if (key == crate::astra::SHADER_KEY || key == crate::astra::POTATO_KEY) && r.is_file() => None,
+        None if key == crate::vodka::KEY => Some("vodka.exe not found. Download VODKA from its card, or set it in the card's ⋯ → Options.".to_string()),
+        Some(r) if (key == crate::astra::SHADER_KEY || key == crate::astra::POTATO_KEY || key == crate::vodka::KEY) && r.is_file() => None,
         None if key.starts_with("custom:") => Some("Not built yet.".to_string()),
         None => Some("Not installed. Download it from the Launch page first.".to_string()),
         Some(r) if !r.is_file() => Some(format!("{} is missing.", r.display())),
@@ -1851,8 +1886,14 @@ fn shader_target(state: &AppState, key: &str) -> Result<(String, Option<PathBuf>
 /// MID, HIGH and every custom build, with whether shaders can be pre-compiled and the last pre-compile.
 #[tauri::command]
 pub async fn shader_targets(state: State<'_, AppState>) -> Result<Vec<ShaderTarget>, String> {
-    // MID is not offered on the Launch page any more: HIGH, MAX and ASTRA (and custom builds)
-    let mut keys = vec!["high".to_string(), crate::darner::SHADER_KEY.to_string(), crate::astra::SHADER_KEY.to_string(), crate::astra::POTATO_KEY.to_string()];
+    // MID is not offered on the Launch page any more: HIGH, MAX, ASTRA and VODKA (and custom builds)
+    let mut keys = vec![
+        "high".to_string(),
+        crate::darner::SHADER_KEY.to_string(),
+        crate::astra::SHADER_KEY.to_string(),
+        crate::astra::POTATO_KEY.to_string(),
+        crate::vodka::KEY.to_string(),
+    ];
     keys.extend(state.cfg.lock().unwrap().custom_builds.iter().map(|b| format!("custom:{}", b.id)));
     let mut out = Vec::new();
     for key in keys {
@@ -1893,6 +1934,40 @@ pub async fn shader_start(state: State<'_, AppState>, key: String, jobs: Option<
         let (cmd, log, exe) = crate::astra::precompile_command(&state, crate::astra::Edition::of(Some(&key)))?;
 
         let job = crate::shaders::start_larp(cmd, &key, &state.config_dir, log, exe)?;
+        state.shader_jobs.lock().unwrap().insert(key, job.clone());
+        let driver = tauri::async_runtime::spawn_blocking(crate::nvidia_drs::ensure_shader_cache).await.unwrap_or_else(|e| format!("Driver shader cache: not checked ({e})."));
+        job.lock().unwrap().driver = Some(driver);
+        return Ok(());
+    }
+    if key == crate::vodka::KEY {
+        // VODKA is larp's fork: its start with LARP_PRECOMPILE=1 makes the listed pipelines and exits
+        let cfg = state.cfg.lock().unwrap().clone();
+        let p = crate::vodka::load(&state.config_dir);
+        let r = crate::vodka::resolved(&p, &cfg);
+        let paths = crate::vodka::Paths {
+            game_dir: r.game.parent().map(Path::to_path_buf).unwrap_or_default(),
+            cache: r.cache.clone(),
+            data: r.data.clone(),
+            shader_replace: None,
+            dlss: None,
+            fsr: None,
+            streamline: None,
+            mnk_bindings: None,
+        };
+        let mut cmd = std::process::Command::new(&r.exe);
+        cmd.args(crate::vodka::run_args(&r.game, &p.console, false)).current_dir(r.exe.parent().map(Path::to_path_buf).unwrap_or_default());
+        for (k, _) in std::env::vars_os() {
+            let k = k.to_string_lossy().to_string();
+            if k.starts_with("LARP_") {
+                cmd.env_remove(k);
+            }
+        }
+        for (k, v) in crate::vodka::larp_env(&p, &paths) {
+            cmd.env(k, v);
+        }
+        cmd.env("LARP_PRECOMPILE", "1");
+        let log = state.logs_dir.join(format!("shaders-{}-{}.log", key, chrono::Local::now().format("%Y%m%d-%H%M%S")));
+        let job = crate::shaders::start_larp(cmd, &key, &state.config_dir, log, r.exe)?;
         state.shader_jobs.lock().unwrap().insert(key, job.clone());
         let driver = tauri::async_runtime::spawn_blocking(crate::nvidia_drs::ensure_shader_cache).await.unwrap_or_else(|e| format!("Driver shader cache: not checked ({e})."));
         job.lock().unwrap().driver = Some(driver);
@@ -2303,6 +2378,22 @@ mod tests {
         for t in ["night", "midnight", "obsidian", "arctic", "gold", "vice", "emerald", "crimson", "luxembourg", "frost", "black", "og"] {
             assert!(serde_json::from_str::<crate::config::Theme>(&format!("\"{t}\"")).is_ok(), "{t}");
         }
+    }
+
+    #[test]
+    fn vodka_tables() {
+        // a VODKA log is VODKA's, so the Graphics switch is not read for it
+        assert_eq!(log_build(Path::new("vodka-20261217-120000-rt1.log")), Some("vodka"));
+        assert_eq!(log_build(Path::new("astra-20261217-120000-rt0.log")), Some("astra"));
+        assert_eq!(log_build(Path::new("runtime.log")), None);
+        let t = tempfile::tempdir().unwrap();
+        let state = AppState::new(t.path().to_path_buf());
+        // the saves page and the shader page know the VODKA card
+        let (data, label) = save_target(&state, "vodka").unwrap();
+        assert_eq!(label, "VODKA");
+        let cfg = state.cfg.lock().unwrap().clone();
+        assert_eq!(data, crate::vodka::resolved(&crate::vodka::load(t.path()), &cfg).data);
+        assert_eq!(shader_target(&state, crate::vodka::KEY).unwrap().0, "furrVI VODKA");
     }
 
     #[test]

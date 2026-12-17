@@ -4,12 +4,13 @@ import { cn } from "@/lib/cn";
 
 import { tr } from "@/lib/i18n";
 
-export type BuildPick = Tier | "custom" | "max" | "astra" | "potato";
+export type BuildPick = Tier | "custom" | "max" | "astra" | "potato" | "vodka";
 
 const TIERS: { id: BuildPick; label: string }[] = [
   { id: "mid", label: "MID" },
   { id: "max", label: "MAX" },
   { id: "astra", label: "ASTRA" },
+  { id: "vodka", label: "VODKA" },
   { id: "custom", label: "Custom" },
 ];
 
@@ -33,7 +34,7 @@ export function TierSwitch<T extends BuildPick = Tier>({
   withBuilds?: boolean;
   noMid?: boolean;
 }) {
-  const shown = TIERS.filter((t) => (withCustom || t.id !== "custom") && (withBuilds || (t.id !== "max" && t.id !== "astra"))
+  const shown = TIERS.filter((t) => (withCustom || t.id !== "custom") && (withBuilds || (t.id !== "max" && t.id !== "astra" && t.id !== "vodka"))
  && !(noMid && t.id === "mid"));
   if (!shown.length) return null;
   return (

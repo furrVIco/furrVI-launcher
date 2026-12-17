@@ -794,6 +794,49 @@ export interface CustomStatus {
   imported: boolean;
 }
 
+// ---- VODKA --------------------------------------------------------------------------------
+/** VODKA's launcher-side choices (`vodka.json`; src-tauri/src/vodka.rs). An empty path means "find it". */
+export interface VodkaPrefs {
+  exe: string;
+  gameExe: string;
+  root: string;
+  dataDir: string;
+  cacheDir: string;
+  selected: boolean;
+  console: "series-s" | "series-x";
+  /** --stream-budget; null lets VODKA pick */
+  streamBudget?: number | null;
+  /** --card-budget; null lets VODKA pick */
+  cardBudget?: number | null;
+  skipIntro: boolean;
+  /** the FurrVI menu build, for versions that have one */
+  menu: boolean;
+  overrideSettings: boolean;
+  /** settings.ini writes, only with overrideSettings */
+  settings: Record<string, string>;
+  /** more LARP_ settings, `LARP_NAME=value; …` */
+  extraEnv?: string;
+  /** the last count of untested settings the player changed */
+  untestedPicks?: number;
+}
+/** What the VODKA card reads: its prefs, the resolved paths and its build's download. */
+export interface VodkaInfo {
+  prefs: VodkaPrefs;
+  exe: string;
+  gameExe: string;
+  root: string;
+  dataDir: string;
+  cacheDir: string;
+  settingsFile: string;
+  exeOk: boolean;
+  gameOk: boolean;
+  /** shader-replace\ beside vodka.exe */
+  shaderReplace?: boolean;
+  vodkaDir: string | null;
+  vodkaVersion: string | null;
+  vodkaJob: { running: boolean; failed: boolean; message: string; received: number; total: number } | null;
+}
+
 // ---- shader pre-compiling -----------------------------------------------------------------
 export interface ShaderJob {
   step: "running" | "done" | "failed" | "stopped";
@@ -881,7 +924,7 @@ export interface LosslessStatus {
 // ---- run reports ----------------------------------------------------------------------------
 export interface RunInfo {
   path: string;
-  tier: "mid" | "high" | "max" | "astra" | "potato" | "custom";
+  tier: "mid" | "high" | "max" | "astra" | "potato" | "vodka" | "custom";
   label: string;
   modified: string | null;
   size: number;

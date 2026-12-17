@@ -1066,3 +1066,75 @@ Arktischer Frost
 Weißes Milchglas, heller Modus.
 Mitternachtsschwarz
 Reines Schwarz und Weiß.
+Automatisch nach Updates suchen
+Die VODKA-Karte öffnen
+FurrVI sucht beim Start und alle 30 Minuten nach einem neuen Launcher und fragt vor dem Aktualisieren. Das Update lädt das neue Setup von GitHub herunter, prüft es, installiert es und startet FurrVI neu. Einstellungen, Builds und Spielstände bleiben erhalten.
+Wird importiert…
+{0} an
+Von deinem Computer importiert
+Lokal
+Aus: wird beim Start weggelassen.
+Aus: aus dem Spiel entfernt. Wieder einschalten installiert es erneut.
+Schließe das Spiel, um es ein- oder auszuschalten.
+Lädt mit dem Spiel, wenn du auf Spielen drückst.
+Im Spiel. Aus legt die eigenen Dateien des Spiels zurück.
+Ein Pack kann Code ausführen, wie ein Programm: importiere nur Dateien, denen du vertraust.
+Import fehlgeschlagen
+Aus dem Marketplace
+Was du besitzt und nicht installiert hast. Installiertes steht in der Reihe darüber.
+.fvpack importieren
+Multiplayer unter {0} braucht das Mod-Menü an (Mods-Seite): das Multiplayer-Plugin lädt damit.
+Ein .fvpack importieren
+FurrVI-Pack
+VODKA-Einstellungen nicht gespeichert
+VODKA-Download fehlgeschlagen
+VODKA startet
+Seine Ausgabe geht nach {0}. Der erste Start einer Sitzung bleibt im Menü, während seine Pipelines erstellt werden.
+Lädt {0} von github.com/{1} herunter
+Lädt herunter
+Noch nicht heruntergeladen: auswählen, dann Herunterladen
+Nicht heruntergeladen
+Update verfügbar
+Optionen für Build {0}
+Optionen…
+vodka.exe auswählen
+vodka.exe suchen
+Suchen…
+Ordner konnte nicht geöffnet werden
+Im Explorer öffnen
+Lädt die neueste Version von github.com/{0} herunter
+VODKA aktualisieren ({0} → {1})
+VODKA herunterladen
+VODKAs Aufwärmen allein: jeder Shader wird erstellt und in den Cache geschrieben, dann schließt es
+Shader + Pipelines vorkompilieren
+Ungetestete Einstellungen nicht gespeichert
+VODKA-Optionen gespeichert
+Wird ab dem nächsten Start und Vorkompilieren verwendet.
+VODKAs Wahl
+Wert
+Hinzufügen
+Alle {0} anzeigen
+{0} vom Standard geändert.
+Alles auf Standard.
+Starte {0} einmal, um sie zu sehen.
+{0} (FurrVI-Auswahl)
+Erweitert
+Änderungen verwerfen
+VODKA-Optionen
+Wird geladen…
+Version
+Größe
+SHA-256
+Quelle
+Lokale Datei
+larp · skuza-oss/vodka
+skuzas larp-Fork als eigene Karte: sein Build, seine Einstellungen und seine Ordner.
+Series S
+Series X
+Streaming-Budget
+Karten-Budget
+Bild (F10)
+Ungetestet (F10)
+VODKA
+Daten (Spielstände, settings.ini)
+Cache (Shader)

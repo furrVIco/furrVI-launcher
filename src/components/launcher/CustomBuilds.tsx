@@ -289,6 +289,15 @@ export function CustomBuildsAction({ className, card }: { className?: string; ca
                 <Trash2 className="h-4 w-4" />{" "}{tr(shown.imported ? "Remove from FurrVI" : "Delete build")}</Button>
               <Button onClick={() => void api.openPath(shown.build.dir)}>
                 <FolderOpen className="h-4 w-4" />{" "}{tr("Open folder")}</Button>
+              {shown.vodka && (
+                <Button
+                  onClick={() => {
+                    setDetail(null);
+                    useApp.getState().go("home");
+                  }}
+                >
+                  <ArrowRight className="h-4 w-4" />{" "}{tr("Open the VODKA card")}</Button>
+              )}
               {shown.state !== "installing" && (
                 <Button onClick={() => void rebuild(shown)}>
                   <Hammer className="h-4 w-4" />{" "}{tr("Rebuild")}</Button>

@@ -152,6 +152,15 @@ struct InstalledTextures {
     pieces: Vec<u32>,
 }
 
+/// Where a pack came from: "local" for a .fvpack the player picked, with the SHA-256 of the pack kept for it. The id
+/// keys the record; the SHA-256 names the exact pack, so the same id with another pack is refused.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Source {
+    kind: String,
+    sha256: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct InstalledItem {
@@ -166,6 +175,9 @@ struct InstalledItem {
     /// so Remove and Off leave its bytes where they are and only take it off the menu's list
     #[serde(default)]
     adopted: bool,
+    /// where its pack came from: None for the Marketplace, Some for a local .fvpack
+    #[serde(default)]
+    source: Option<Source>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -187,6 +199,8 @@ struct Record {
 struct OffItem {
     version: String,
     game_dir: String,
+    #[serde(default)]
+    source: Option<Source>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -196,6 +210,8 @@ struct ModEntry {
     enabled: bool,
     #[serde(rename = "mod")]
     m: mods::InstalledMod,
+    #[serde(default)]
+    source: Option<Source>,
 }
 
 /// An item in the game, as the Marketplace shows it.
@@ -210,6 +226,8 @@ pub struct Installed {
     pub kind: String,
     /// found already in the game's files (see `InstalledItem::adopted`)
     pub adopted: bool,
+    /// imported from a local .fvpack rather than the Marketplace
+    pub local: bool,
 }
 
 fn store_root(state: &AppState) -> PathBuf {
@@ -327,6 +345,7 @@ fn adopt_emotes_at(config: &Path, game: &Path, emotes: &Path) -> Result<bool, St
             }],
             textures: Vec::new(),
             adopted: false,
+            source: None,
         },
     );
     write_record_at(config, &r)?;
@@ -492,9 +511,13 @@ fn unpack(gz: &[u8]) -> Result<(Manifest, Vec<u8>), String> {
             return Err("The pack's list of files is damaged.".into());
         }
         let mut end = 0;
-        for &[at, len, b] in &r.parts {
+        for (i, &[at, len, b]) in r.parts.iter().enumerate() {
             if at < end || at.checked_add(len).is_none_or(|e| e > r.size) || !fits(b, len) {
                 return Err("The pack's list of files is damaged.".into());
+            }
+            // the blob holds the new bytes the manifest says they are
+            if hex(&Sha256::digest(&blob[b as usize..(b + len) as usize])) != r.new[i] {
+                return Err("The pack is damaged (checksum). Try again.".into());
             }
             end = at + len;
         }
@@ -1004,10 +1027,15 @@ fn others_in(r: &Record, game: &Path, item: &str) -> Vec<(String, InstalledItem)
 }
 
 fn install(state: &AppState, item: &str, url: &str, sha256: &str, job: &Job) -> Result<String, String> {
-    let game = game_dir(state);
     set(job, "download", "Downloading", 0);
     let pack = download(url, sha256, job)?;
-    let (man, blob) = unpack(&pack)?;
+    install_pack(state, item, &pack, None, job)
+}
+
+/// The rest of an install once the pack is at hand; `source` is what the record keeps about where it came from.
+fn install_pack(state: &AppState, item: &str, pack: &[u8], source: Option<&Source>, job: &Job) -> Result<String, String> {
+    let game = game_dir(state);
+    let (man, blob) = unpack(pack)?;
     if man.id != item {
         return Err("The download is a different item.".into());
     }
@@ -1017,7 +1045,7 @@ fn install(state: &AppState, item: &str, url: &str, sha256: &str, job: &Job) -> 
         let mut r = read_record(state);
         // on again after an update or a reinstall, as it was before
         let enabled = r.mods.get(item).map_or(true, |e| e.enabled);
-        r.mods.insert(item.to_string(), ModEntry { version: man.version.clone(), enabled, m });
+        r.mods.insert(item.to_string(), ModEntry { version: man.version.clone(), enabled, m, source: source.cloned() });
         write_record(state, &r)?;
         return Ok(man.version);
     }
@@ -1026,11 +1054,11 @@ fn install(state: &AppState, item: &str, url: &str, sha256: &str, job: &Job) -> 
         return Err(format!("No game in {} (Settings → Paths).", game.display()));
     }
     if let Some(ranges) = already_in(&game, &man, job)? {
-        adopt(state, &game, item, &man, ranges)?;
+        adopt(state, &game, item, &man, ranges, source)?;
         return Ok(man.version);
     }
     let others = others_in(&read_record(state), &game, item);
-    let man = apply(&game, item, &pack, job, &others, &store_root(state))?;
+    let man = apply(&game, item, pack, job, &others, &store_root(state))?;
     let mut r = read_record(state);
     r.items.insert(
         item.to_string(),
@@ -1041,6 +1069,7 @@ fn install(state: &AppState, item: &str, url: &str, sha256: &str, job: &Job) -> 
             ranges: installed_ranges(&man),
             textures: installed_textures(&man),
             adopted: false,
+            source: source.cloned(),
         },
     );
     r.off.remove(item);
@@ -1097,11 +1126,19 @@ fn already_in(game: &Path, man: &Manifest, job: &Job) -> Result<Option<Vec<Insta
 }
 
 /// Records an item found in the game (`already_in`) as installed and on, without writing to the game.
-fn adopt(state: &AppState, game: &Path, item: &str, man: &Manifest, ranges: Vec<InstalledRanges>) -> Result<(), String> {
+fn adopt(state: &AppState, game: &Path, item: &str, man: &Manifest, ranges: Vec<InstalledRanges>, source: Option<&Source>) -> Result<(), String> {
     let mut r = read_record(state);
     r.items.insert(
         item.to_string(),
-        InstalledItem { version: man.version.clone(), game_dir: game.display().to_string(), files: Vec::new(), ranges, textures: Vec::new(), adopted: true },
+        InstalledItem {
+            version: man.version.clone(),
+            game_dir: game.display().to_string(),
+            files: Vec::new(),
+            ranges,
+            textures: Vec::new(),
+            adopted: true,
+            source: source.cloned(),
+        },
     );
     r.off.remove(item);
     r.hidden.remove(item);
@@ -1131,10 +1168,150 @@ pub fn market_detect(state: State<'_, AppState>, item: String, url: String, sha2
     }
     match already_in(&game, &man, &job)? {
         Some(ranges) => {
-            adopt(&state, &game, &item, &man, ranges)?;
+            adopt(&state, &game, &item, &man, ranges, None)?;
             Ok(true)
         }
         None => Ok(false),
+    }
+}
+
+/// Where a local pack is kept, by the SHA-256 of its bytes.
+fn pack_path(store: &Path, sha256: &str) -> PathBuf {
+    store.join("packs").join(format!("{sha256}.fvpack"))
+}
+
+/// The manifest id is a record key, a JOBS key and a folder name, so only plain names are taken.
+fn safe_item(id: &str) -> Result<(), String> {
+    let ok = !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if ok && id != "." && id != ".." {
+        Ok(())
+    } else {
+        Err(format!("The pack's item id can't be used as a name: {id}"))
+    }
+}
+
+/// A picked file, read whole: a file, no bigger than a download may be.
+fn read_pack(path: &Path) -> Result<Vec<u8>, String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("Can't read {}: {e}", path.display()))?;
+    if !meta.is_file() {
+        return Err(format!("{} isn't a file.", path.display()));
+    }
+    if meta.len() > MAX_PACK {
+        return Err("The pack is too big.".into());
+    }
+    let mut out = Vec::with_capacity(meta.len() as usize);
+    File::open(path)
+        .and_then(|f| f.take(MAX_PACK + 1).read_to_end(&mut out))
+        .map_err(|e| format!("Can't read {}: {e}", path.display()))?;
+    if out.len() as u64 > MAX_PACK {
+        return Err("The pack is too big.".into());
+    }
+    Ok(out)
+}
+
+/// A picked .fvpack read, checked and kept: ready to install, or the same pack already installed.
+enum Import {
+    Ready { item: String, pack: Vec<u8>, source: Source, stale: Option<Source> },
+    Already(String),
+}
+
+/// The sync part of an import: reads and unpacks the picked file, checks its id, keeps it at
+/// `market\packs\<sha256>.fvpack` and refuses an id installed from another pack. `stale` is the pack of an off item
+/// of that id (another SHA-256), to delete once the new one is in.
+fn prepare_import(state: &AppState, path: &Path) -> Result<Import, String> {
+    let pack = read_pack(path)?;
+    let (man, _) = unpack(&pack)?;
+    safe_item(&man.id)?;
+    let item = man.id;
+    let source = Source { kind: "local".into(), sha256: hex(&Sha256::digest(&pack)) };
+    let r = read_record(state);
+    if r.items.contains_key(&item) || r.mods.contains_key(&item) {
+        let have = r.items.get(&item).and_then(|i| i.source.clone()).or_else(|| r.mods.get(&item).and_then(|m| m.source.clone()));
+        if have.is_some_and(|s| s.sha256 == source.sha256) {
+            return Ok(Import::Already(item));
+        }
+        return Err(format!("{item} is already installed. Remove it first."));
+    }
+    // outside market\<item>: restore_shared deletes that folder
+    let kept = pack_path(&store_root(state), &source.sha256);
+    if let Some(p) = kept.parent() {
+        std::fs::create_dir_all(p).map_err(|e| format!("can't create {}: {e}", p.display()))?;
+    }
+    std::fs::write(&kept, &pack).map_err(|e| format!("can't keep {}: {e}", kept.display()))?;
+    let stale = r.off.get(&item).and_then(|o| o.source.clone()).filter(|s| s.sha256 != source.sha256);
+    Ok(Import::Ready { item, pack, source, stale })
+}
+
+/// A .fvpack the player picked, installed without account, catalog or URL; returns the item id. The command's work
+/// without the app handle (the tests use it).
+#[cfg(test)]
+fn import_file(state: &AppState, path: &Path, job: &Job) -> Result<String, String> {
+    match prepare_import(state, path)? {
+        Import::Already(item) => Ok(item),
+        Import::Ready { item, pack, source, stale } => {
+            let out = install_pack(state, &item, &pack, Some(&source), job);
+            match out {
+                Ok(_) => {
+                    if let Some(s) = stale {
+                        let _ = std::fs::remove_file(pack_path(&store_root(state), &s.sha256));
+                    }
+                    Ok(item)
+                }
+                Err(e) => Err(e),
+            }
+        }
+    }
+}
+
+/// Starts installing a pack in the background (see `market_job` for its progress).
+fn start(app: tauri::AppHandle, item: String, pack: Vec<u8>, source: Source, stale: Option<Source>) -> Result<(), String> {
+    let job: Job = Arc::new(Mutex::new(MarketJob { item: item.clone(), step: "download".into(), ..Default::default() }));
+    {
+        let mut jobs = JOBS.lock().unwrap();
+        if jobs.values().any(|j| matches!(j.lock().unwrap().step.as_str(), "download" | "check" | "patch")) {
+            return Err("Another item is installing. Wait for it to finish.".into());
+        }
+        jobs.insert(item.clone(), job.clone());
+    }
+    std::thread::spawn(move || {
+        use tauri::Manager;
+        let state = app.state::<AppState>();
+        let r = install_pack(&state, &item, &pack, Some(&source), &job);
+        if r.is_ok() {
+            if let Some(s) = stale {
+                let _ = std::fs::remove_file(pack_path(&store_root(&state), &s.sha256));
+            }
+        }
+        let mut j = job.lock().unwrap();
+        match r {
+            Ok(v) => {
+                j.step = "done".into();
+                j.message = format!("Installed version {v}");
+            }
+            Err(e) => {
+                eprintln!("FurrVI: marketplace install of {item} failed: {e}");
+                j.step = "error".into();
+                j.message = e;
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Adds a .fvpack the player picked from disk (the dialog's `path`): unpacks and checks it, keeps it at
+/// `market\packs\<sha256>.fvpack` and installs it as a Marketplace item would; returns the item id, polled via
+/// `market_job(item)`.
+#[tauri::command(async)]
+pub fn market_import(app: tauri::AppHandle, state: State<'_, AppState>, path: String) -> Result<String, String> {
+    if game_running() {
+        return Err("Close the game first.".into());
+    }
+    match prepare_import(&state, Path::new(&path))? {
+        Import::Already(item) => Ok(item),
+        Import::Ready { item, pack, source, stale } => {
+            start(app, item.clone(), pack, source, stale)?;
+            Ok(item)
+        }
     }
 }
 
@@ -1208,87 +1385,134 @@ pub fn market_installed(state: State<'_, AppState>) -> Vec<Installed> {
         .items
         .into_iter()
         .filter(|(_, i)| i.game_dir == here && still_in(&game, i))
-        .map(|(id, i)| Installed { enabled: !r.hidden.contains(&id), id, version: i.version, kind: "game".into(), adopted: i.adopted })
+        .map(|(id, i)| Installed { enabled: !r.hidden.contains(&id), id, version: i.version, kind: "game".into(), adopted: i.adopted, local: i.source.is_some() })
         .collect();
-    out.extend(r.off.into_iter().filter(|(_, i)| i.game_dir == here).map(|(id, i)| Installed { id, version: i.version, enabled: false, kind: "game".into(), adopted: false }));
+    out.extend(
+        r.off
+            .into_iter()
+            .filter(|(_, i)| i.game_dir == here)
+            .map(|(id, i)| Installed { id, version: i.version, enabled: false, kind: "game".into(), adopted: false, local: i.source.is_some() }),
+    );
     out.extend(
         r.mods
             .into_iter()
             .filter(|(id, e)| mods::mod_present(&store, id, &e.m))
-            .map(|(id, e)| Installed { id, version: e.version, enabled: e.enabled, kind: "mod".into(), adopted: false }),
+            .map(|(id, e)| Installed { id, version: e.version, enabled: e.enabled, kind: "mod".into(), adopted: false, local: e.source.is_some() }),
     );
     out
+}
+
+/// Takes an item out of the game: its stock files and bytes go back, and the pack kept for a local one goes.
+fn remove(state: &AppState, item: &str) -> Result<(), String> {
+    if game_running() {
+        return Err("Close the game first.".into());
+    }
+    let mut r = read_record(state);
+    let source = r
+        .items
+        .get(item)
+        .and_then(|i| i.source.clone())
+        .or_else(|| r.off.get(item).and_then(|o| o.source.clone()))
+        .or_else(|| r.mods.get(item).and_then(|m| m.source.clone()));
+    let drop_pack = || {
+        if let Some(s) = &source {
+            let _ = std::fs::remove_file(pack_path(&store_root(state), &s.sha256));
+        }
+    };
+    if r.mods.remove(item).is_some() || r.off.remove(item).is_some() {
+        mods::remove_mod(&store_root(state), item)?;
+        write_record(state, &r)?;
+        JOBS.lock().unwrap().remove(item);
+        drop_pack();
+        return Ok(());
+    }
+    let Some(it) = r.items.get(item).cloned() else {
+        return Ok(());
+    };
+    let game = PathBuf::from(&it.game_dir);
+    let others = others_in(&r, &game, item);
+    restore_shared(&game, item, &it, &others, &store_root(state))?;
+    restore(&game, &it.files)?;
+    r.items.remove(item);
+    r.hidden.remove(item);
+    write_record(state, &r)?;
+    write_extras(&game, &r)?;
+    JOBS.lock().unwrap().remove(item);
+    drop_pack();
+    Ok(())
 }
 
 /// Takes an item out of the game: its stock files and bytes go back.
 #[tauri::command]
 pub fn market_remove(state: State<'_, AppState>, item: String) -> Result<(), String> {
-    if game_running() {
-        return Err("Close the game first.".into());
-    }
-    let mut r = read_record(&state);
-    if r.mods.remove(&item).is_some() || r.off.remove(&item).is_some() {
-        mods::remove_mod(&store_root(&state), &item)?;
-        write_record(&state, &r)?;
-        JOBS.lock().unwrap().remove(&item);
-        return Ok(());
-    }
-    let Some(it) = r.items.get(&item).cloned() else {
-        return Ok(());
-    };
-    let game = PathBuf::from(&it.game_dir);
-    let others = others_in(&r, &game, &item);
-    restore_shared(&game, &item, &it, &others, &store_root(&state))?;
-    restore(&game, &it.files)?;
-    r.items.remove(&item);
-    r.hidden.remove(&item);
-    write_record(&state, &r)?;
-    write_extras(&game, &r)?;
-    JOBS.lock().unwrap().remove(&item);
-    Ok(())
+    remove(&state, &item)
+}
+
+/// Removes a local item (installed, off or mod) and the pack kept for it.
+#[tauri::command]
+pub fn market_local_remove(state: State<'_, AppState>, item: String) -> Result<(), String> {
+    remove(&state, &item)
 }
 
 /// Turns an item off or on. A mod: left out of (or back in) the next Play. A game-file item turned off: taken out of
 /// the game (its stock files and bytes back) and kept as off. Turning that on needs its pack again: returns "download"
-/// (the Marketplace installs it as usual); otherwise "ok".
-#[tauri::command]
-pub fn market_set_enabled(state: State<'_, AppState>, item: String, enabled: bool) -> Result<String, String> {
-    let mut r = read_record(&state);
-    if let Some(e) = r.mods.get_mut(&item) {
+/// (the Marketplace installs it as usual) or "local" (it was imported from a .fvpack, see `market_local_enable`);
+/// otherwise "ok".
+fn set_enabled(state: &AppState, item: &str, enabled: bool) -> Result<String, String> {
+    let mut r = read_record(state);
+    if let Some(e) = r.mods.get_mut(item) {
         e.enabled = enabled;
-        write_record(&state, &r)?;
+        write_record(state, &r)?;
         return Ok("ok".into());
     }
-    if let Some(it) = r.items.get(&item).filter(|i| i.adopted).cloned() {
+    if let Some(it) = r.items.get(item).filter(|i| i.adopted).cloned() {
         // its bytes are part of the game's files: off only takes it off the menu's list
         if enabled {
-            r.hidden.remove(&item);
+            r.hidden.remove(item);
         } else {
-            r.hidden.insert(item.clone());
+            r.hidden.insert(item.to_string());
         }
-        write_record(&state, &r)?;
+        write_record(state, &r)?;
         write_extras(Path::new(&it.game_dir), &r)?;
         return Ok("ok".into());
     }
     if enabled {
-        return Ok(if r.off.contains_key(&item) { "download" } else { "ok" }.into());
+        let local = r.off.get(item).is_some_and(|o| o.source.is_some());
+        return Ok(if local { "local" } else if r.off.contains_key(item) { "download" } else { "ok" }.into());
     }
-    let Some(it) = r.items.get(&item).cloned() else {
+    let Some(it) = r.items.get(item).cloned() else {
         return Ok("ok".into());
     };
     if game_running() {
         return Err("Close the game first.".into());
     }
     let game = PathBuf::from(&it.game_dir);
-    let others = others_in(&r, &game, &item);
-    restore_shared(&game, &item, &it, &others, &store_root(&state))?;
+    let others = others_in(&r, &game, item);
+    restore_shared(&game, item, &it, &others, &store_root(state))?;
     restore(&game, &it.files)?;
-    r.items.remove(&item);
-    r.off.insert(item.clone(), OffItem { version: it.version, game_dir: it.game_dir });
-    write_record(&state, &r)?;
+    r.items.remove(item);
+    r.off.insert(item.to_string(), OffItem { version: it.version, game_dir: it.game_dir, source: it.source.clone() });
+    write_record(state, &r)?;
     write_extras(&game, &r)?;
-    JOBS.lock().unwrap().remove(&item);
+    JOBS.lock().unwrap().remove(item);
     Ok("ok".into())
+}
+
+#[tauri::command]
+pub fn market_set_enabled(state: State<'_, AppState>, item: String, enabled: bool) -> Result<String, String> {
+    set_enabled(&state, &item, enabled)
+}
+
+/// Reinstalls a local item turned off, from the pack kept for it (what `market_set_enabled` answers "local" for).
+#[tauri::command]
+pub fn market_local_enable(app: tauri::AppHandle, state: State<'_, AppState>, item: String) -> Result<(), String> {
+    if game_running() {
+        return Err("Close the game first.".into());
+    }
+    let source = read_record(&state).off.get(&item).and_then(|o| o.source.clone()).ok_or("That item isn't a local pack turned off.")?;
+    let pack = std::fs::read(pack_path(&store_root(&state), &source.sha256))
+        .map_err(|_| format!("The pack kept for {item} is gone. Import it again."))?;
+    start(app, item, pack, source, None)
 }
 
 /// A mod as the Mods page shows it: what it runs on, what it needs, and its settings with their values.
@@ -1378,6 +1602,196 @@ pub fn load_list(core: Option<&Path>, p: &Prepared) -> Option<std::ffi::OsString
 mod tests {
     use super::*;
 
+    // ---- local .fvpack import -------------------------------------------------------------------------------------
+
+    use flate2::{write::GzEncoder, Compression};
+    use serde_json::json;
+    use std::io::Write;
+
+    fn sha(b: &[u8]) -> String {
+        hex(&Sha256::digest(b))
+    }
+
+    fn gzip(raw: &[u8]) -> Vec<u8> {
+        let mut e = GzEncoder::new(Vec::new(), Compression::default());
+        e.write_all(raw).unwrap();
+        e.finish().unwrap()
+    }
+
+    /// A .fvpack: gzip of MAGIC, the u32 LE manifest length, the manifest JSON and the blob.
+    fn fvpack(man: serde_json::Value, blob: &[u8]) -> Vec<u8> {
+        let j = serde_json::to_vec(&man).unwrap();
+        let mut raw = MAGIC.to_vec();
+        raw.extend((j.len() as u32).to_le_bytes());
+        raw.extend(&j);
+        raw.extend(blob);
+        gzip(&raw)
+    }
+
+    /// A format-2 ranges pack: parts [offset, length] of `file`, `news` the new bytes.
+    fn ranges(id: &str, file: &str, size: u64, stock: &[u8], parts: &[[u64; 2]], news: &[&[u8]]) -> Vec<u8> {
+        let mut at = 0u64;
+        let list: Vec<[u64; 3]> = parts
+            .iter()
+            .zip(news)
+            .map(|(p, n)| {
+                let x = [p[0], p[1], at];
+                at += n.len() as u64;
+                x
+            })
+            .collect();
+        fvpack(
+            json!({"format": 2, "id": id, "version": "1.0", "ranges": [{"path": file, "size": size, "parts": list,
+                "old": parts.iter().map(|p| sha(&stock[p[0] as usize..(p[0] + p[1]) as usize])).collect::<Vec<_>>(),
+                "new": news.iter().map(|n| sha(n)).collect::<Vec<_>>()}]}),
+            &news.concat(),
+        )
+    }
+
+    fn write(t: &tempfile::TempDir, name: &str, b: &[u8]) -> PathBuf {
+        let p = t.path().join(name);
+        std::fs::write(&p, b).unwrap();
+        p
+    }
+
+    /// A temp config, a game folder (x.rpf = the 200 bytes 0..200, plus the exe an import checks) and a job.
+    fn setup() -> (tempfile::TempDir, PathBuf, Vec<u8>, AppState, Job) {
+        let t = tempfile::tempdir().unwrap();
+        let g = t.path().join("game");
+        let stock: Vec<u8> = (0..200u8).collect();
+        std::fs::create_dir_all(&g).unwrap();
+        std::fs::write(g.join("x.rpf"), &stock).unwrap();
+        std::fs::write(g.join("game_scarlett_master.exe"), b"exe").unwrap();
+        let s = AppState::new(t.path().join("config"));
+        std::fs::create_dir_all(&s.config_dir).unwrap();
+        s.cfg.lock().unwrap().paths.package_dir = Some(g.display().to_string());
+        (t, g, stock, s, Job::default())
+    }
+
+    #[test]
+    fn import_keys_by_manifest_id_and_writes_every_part() {
+        let (t, g, stock, s, job) = setup();
+        let f = write(&t, "some-civic-download.fvpack", &ranges("honda-civic-coupe-94", "x.rpf", 200, &stock, &[[10, 5], [40, 5]], &[b"AAAAA", b"BBBBB"]));
+        assert_eq!(import_file(&s, &f, &job).unwrap(), "honda-civic-coupe-94");
+        let r = read_record_at(&s.config_dir);
+        assert!(r.items.contains_key("honda-civic-coupe-94") && !r.items.contains_key("some-civic-download"));
+        assert!(still_in(&g, &r.items["honda-civic-coupe-94"]));
+        let mut x = File::open(g.join("x.rpf")).unwrap();
+        assert_eq!(read_at(&mut x, 10, 5, &g).unwrap(), &b"AAAAA"[..]);
+        assert!(std::fs::read_to_string(g.join(EXTRAS)).unwrap().contains("honda-civic-coupe-94"));
+    }
+
+    #[test]
+    fn a_duplicate_import_is_a_noop_and_a_changed_pack_is_refused_until_removed() {
+        let (t, _g, stock, s, job) = setup();
+        let f = write(&t, "a.fvpack", &ranges("civic", "x.rpf", 200, &stock, &[[10, 5]], &[b"AAAAA"]));
+        import_file(&s, &f, &job).unwrap();
+        let bin = std::fs::read(stock_path(&s.config_dir.join(STORE), "civic", 0)).unwrap();
+        assert_eq!(import_file(&s, &f, &job).unwrap(), "civic");
+        assert_eq!(std::fs::read(stock_path(&s.config_dir.join(STORE), "civic", 0)).unwrap(), bin);
+        let f2 = write(&t, "b.fvpack", &ranges("civic", "x.rpf", 200, &stock, &[[40, 5]], &[b"BBBBB"]));
+        assert!(import_file(&s, &f2, &job).is_err(), "another pack for the same id went in");
+        remove(&s, "civic").unwrap();
+        import_file(&s, &f2, &job).unwrap();
+        assert_eq!(read_record_at(&s.config_dir).items["civic"].ranges[0].parts, vec![[40, 5]]);
+    }
+
+    #[test]
+    fn corrupt_packs_and_another_game_build_are_refused_with_nothing_changed() {
+        let (t, g, stock, _s, job) = setup();
+        let good = ranges("civic", "x.rpf", 200, &stock, &[[10, 5]], &[b"AAAAA"]);
+        let p = |parts: serde_json::Value, old: serde_json::Value, new: serde_json::Value| {
+            fvpack(
+                json!({"format": 2, "id": "civic", "version": "1.0", "ranges": [{"path": "x.rpf", "size": 200, "parts": parts, "old": old, "new": new}]}),
+                &[b'A'; 15],
+            )
+        };
+        let j = serde_json::to_vec(&json!({"format": 2, "id": "civic", "version": "1.0"})).unwrap();
+        let mut len = MAGIC.to_vec();
+        len.extend(((j.len() + 9) as u32).to_le_bytes());
+        len.extend(&j);
+        let bad = [
+            ("bad magic", gzip(b"NOPE")),
+            ("truncated gzip", good[..good.len() / 2].to_vec()),
+            ("manifest length past the end", gzip(&len)),
+            ("part past the file", p(json!([[199, 5, 0]]), json!([sha(&stock[199..])]), json!([sha(b"AAAAA")]))),
+            ("overlapping parts", p(json!([[10, 10, 0], [15, 5, 10]]), json!([sha(&stock[10..20]), sha(&stock[15..20])]), json!([sha(&[0; 10]), sha(&[0; 5])]))),
+            ("bad old hash", p(json!([[10, 5, 0]]), json!([sha(b"nope!")]), json!([sha(b"AAAAA")]))),
+            ("bad new hash", p(json!([[10, 5, 0]]), json!([sha(&stock[10..15])]), json!([sha(b"nope!")]))),
+        ];
+        for (what, b) in bad {
+            assert!(apply(&g, "civic", &b, &job, &[], &t.path().join("store")).is_err(), "{what} was taken");
+            assert_eq!(std::fs::read(g.join("x.rpf")).unwrap(), stock, "{what} changed the file");
+        }
+        let mut other = stock.clone();
+        other[10] ^= 0x5a;
+        std::fs::write(g.join("x.rpf"), &other).unwrap();
+        let e = apply(&g, "civic", &good, &job, &[], &t.path().join("store")).unwrap_err();
+        assert!(e.contains("isn't the game file"), "{e}");
+        assert_eq!(std::fs::read(g.join("x.rpf")).unwrap(), other);
+    }
+
+    #[test]
+    fn a_pack_overlapping_an_installed_item_is_refused() {
+        let (t, g, stock, s, job) = setup();
+        import_file(&s, &write(&t, "a.fvpack", &ranges("one", "x.rpf", 200, &stock, &[[10, 10]], &[b"AAAAAAAAAA"])), &job).unwrap();
+        let before = std::fs::read(g.join("x.rpf")).unwrap();
+        let e = import_file(&s, &write(&t, "b.fvpack", &ranges("two", "x.rpf", 200, &stock, &[[15, 5]], &[b"BBBBB"])), &job).unwrap_err();
+        assert!(e.contains("one") && e.contains("Nothing was changed"), "{e}");
+        assert_eq!(std::fs::read(g.join("x.rpf")).unwrap(), before);
+    }
+
+    #[test]
+    fn off_and_remove_restore_the_stock_bytes() {
+        let (t, g, stock, s, job) = setup();
+        let f = write(&t, "civic.fvpack", &ranges("civic", "x.rpf", 200, &stock, &[[10, 5], [40, 5]], &[b"AAAAA", b"BBBBB"]));
+        import_file(&s, &f, &job).unwrap();
+        remove(&s, "civic").unwrap();
+        assert_eq!(sha(&std::fs::read(g.join("x.rpf")).unwrap()), sha(&stock), "Remove didn't restore");
+        import_file(&s, &f, &job).unwrap();
+        assert_eq!(set_enabled(&s, "civic", false).unwrap(), "ok");
+        assert_eq!(sha(&std::fs::read(g.join("x.rpf")).unwrap()), sha(&stock), "Off didn't restore");
+        assert!(read_record_at(&s.config_dir).off.contains_key("civic"));
+    }
+
+    /// A local item turned off answers "local" to a set_enabled(true), is installed again from its kept pack, and
+    /// Remove deletes the pack.
+    #[test]
+    fn a_local_item_off_comes_back_from_its_pack_and_remove_deletes_it() {
+        let (t, _g, stock, s, job) = setup();
+        let f = write(&t, "civic.fvpack", &ranges("civic", "x.rpf", 200, &stock, &[[10, 5]], &[b"AAAAA"]));
+        import_file(&s, &f, &job).unwrap();
+        let kept = pack_path(&store_root(&s), &read_record_at(&s.config_dir).items["civic"].source.clone().unwrap().sha256);
+        assert!(kept.is_file(), "the imported pack isn't kept");
+        assert_eq!(set_enabled(&s, "civic", false).unwrap(), "ok");
+        assert_eq!(set_enabled(&s, "civic", true).unwrap(), "local");
+        // what market_local_enable does with the kept pack
+        let source = read_record_at(&s.config_dir).off["civic"].source.clone().unwrap();
+        let pack = std::fs::read(&kept).unwrap();
+        install_pack(&s, "civic", &pack, Some(&source), &job).unwrap();
+        let r = read_record_at(&s.config_dir);
+        assert!(r.items.contains_key("civic") && !r.off.contains_key("civic"));
+        remove(&s, "civic").unwrap();
+        assert!(!kept.exists(), "the kept pack stayed after Remove");
+    }
+
+    #[test]
+    fn a_format_3_mod_pack_goes_to_the_mods_record() {
+        let (t, _g, _stock, s, job) = setup();
+        let p = fvpack(
+            json!({"format": 3, "id": "spotify-radio", "version": "0.7", "mod": {"folder": "vise",
+                "files": [{"path": "SpotifyRadio.asi", "blob": 0, "len": 3, "sha256": sha(b"asi")}],
+                "load": ["SpotifyRadio.asi"], "builds": ["max"]}}),
+            b"asi",
+        );
+        import_file(&s, &write(&t, "spotify.fvpack", &p), &job).unwrap();
+        let r = read_record_at(&s.config_dir);
+        let store = s.config_dir.join(STORE);
+        assert!(r.items.is_empty());
+        assert_eq!(r.mods["spotify-radio"].version, "0.7");
+        assert!(mods::mod_present(&store, "spotify-radio", &r.mods["spotify-radio"].m));
+    }
+
     /// The menu's list names an item only while its bytes are in the game: a game put back to stock (or a list
     /// copied in with someone else's folder) shows nothing in Extra.
     #[test]
@@ -1395,10 +1809,10 @@ mod tests {
             ranges: vec![InstalledRanges { path: "levels.rpf".into(), size: 18, parts: vec![[5, 8]], old: vec![String::new()], new: vec![new] }],
             textures: Vec::new(),
             adopted: false,
+            source: None,
         };
         let mut r = Record::default();
-        r.items.insert("nissan-gt-r".into(), item);
-        write_extras(&game, &r).unwrap();
+        r.items.insert("nissan-gt-r".into(), item);        write_extras(&game, &r).unwrap();
         assert_eq!(std::fs::read_to_string(game.join(EXTRAS)).unwrap().trim(), "nissan-gt-r");
         // the game's file back to stock: the item leaves the list
         std::fs::write(&file, b"stockOLDBYTESstock").unwrap();
@@ -1522,6 +1936,7 @@ mod tests {
             ranges: installed_ranges(man),
             textures: installed_textures(man),
             adopted: false,
+            source: None,
         }
     }
 
@@ -1933,5 +2348,31 @@ mod tests {
             }
         }
         out
+    }
+
+    /// The Civic pack on a scratch game from FURRVI_STOCK: each part holds the dev archive's bytes, read one part at
+    /// a time. FURRVI_CIVIC_PACK, FURRVI_STOCK, FURRVI_SCRATCH, FURRVI_CIVIC_DEV (the dev levels.rpf).
+    #[test]
+    #[ignore]
+    fn civic_pack_matches_dev() {
+        let pack = std::fs::read(std::env::var("FURRVI_CIVIC_PACK").unwrap()).unwrap();
+        let stock = PathBuf::from(std::env::var("FURRVI_STOCK").unwrap());
+        let dev = PathBuf::from(std::env::var("FURRVI_CIVIC_DEV").unwrap());
+        let game = PathBuf::from(std::env::var("FURRVI_SCRATCH").unwrap()).join("furrvi-market-civic");
+        let store = game.join("store");
+        let (man, _) = unpack(&pack).unwrap();
+        make_scratch(&game, &stock, &[&man]);
+        std::fs::create_dir_all(&store).unwrap();
+        apply(&game, &man.id, &pack, &Default::default(), &[], &store).unwrap();
+        let mut devf = File::open(&dev).unwrap();
+        for r in &man.ranges {
+            let t = target(&game, &r.path).unwrap();
+            let mut f = File::open(&t).unwrap();
+            for &[at, n, _] in &r.parts {
+                assert_eq!(read_at(&mut f, at, n, &t).unwrap(), read_at(&mut devf, at, n, &dev).unwrap(), "{} {at}", r.path);
+            }
+        }
+        restore_shared(&game, &man.id, &item_of(&game, &man), &[], &store).unwrap();
+        assert!(parts_state(&game, &man).iter().all(|&s| !s), "not stock after Remove");
     }
 }

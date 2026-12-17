@@ -1,6 +1,6 @@
 //! Home's "What's new": the latest releases of the launcher and the builds, from their GitHub release notes, so the
 //! news is whatever a release says when it is published (no second place to write it). Kept in `news.json` in the
-//! config folder for 30 minutes (GitHub allows 60 unauthenticated requests an hour; one refresh asks 5), and shown
+//! config folder for 30 minutes (GitHub allows 60 unauthenticated requests an hour; one refresh asks 6), and shown
 //! from there when GitHub can't be reached.
 
 use std::path::{Path, PathBuf};
@@ -15,6 +15,7 @@ const SOURCES: &[(&str, &str, &str)] = &[
     ("max", "MAX", "furrVIco/furrVI-max"),
     ("astra", "ASTRA", "furrVIco/furrVI-astra"),
     ("potato", "POTATO", "furrVIco/furrvi-potato"),
+    ("vodka", "VODKA", "skuza-oss/vodka"),
 ];
 const FRESH_SECS: i64 = 30 * 60;
 const KEEP: usize = 15;
@@ -22,7 +23,7 @@ const KEEP: usize = 15;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct NewsItem {
-    /// "launcher", "high", "max", "astra", "potato"
+    /// "launcher", "high", "max", "astra", "potato", "vodka"
     pub source: String,
     pub label: String,
     pub tag: String,
@@ -50,7 +51,7 @@ fn cache_path(dir: &Path) -> PathBuf {
 
 /// Version releases only: a repo's tool downloads (`fsr-2.4.0`, `larp-menu-…`) aren't news.
 fn is_version_tag(tag: &str) -> bool {
-    let t = tag.trim_start_matches("astra-").trim_start_matches("potato-").trim_start_matches(['v', 'V']);
+    let t = tag.trim_start_matches("astra-").trim_start_matches("potato-").trim_start_matches("vodka-").trim_start_matches(['v', 'V']);
     t.chars().next().is_some_and(|c| c.is_ascii_digit())
 }
 
@@ -162,6 +163,11 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].title, "ASTRA v1.1.3");
         assert_eq!(items[0].body, "- faster");
+        // VODKA's releases are tagged `vodka-<version>`; a tool tag is not news
+        assert_eq!(SOURCES.iter().filter(|(k, ..)| *k == "vodka").count(), 1, "VODKA is a news source once");
+        let blog = |tag: &str| serde_json::json!([{ "tag_name": tag, "name": "", "body": "", "html_url": format!("https://github.com/skuza-oss/vodka/releases/tag/{tag}"), "published_at": "2026-12-08T10:00:00Z" }]);
+        assert_eq!(from_releases("vodka", "VODKA", &blog("vodka-1.2.3")).len(), 1, "a vodka- version tag is news");
+        assert!(from_releases("vodka", "VODKA", &blog("vodka-menu-1")).is_empty(), "a tool tag is not");
     }
 
     #[test]

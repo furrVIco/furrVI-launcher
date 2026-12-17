@@ -13,6 +13,7 @@ const TIERS: [string, string, string][] = [
   ["furrvi-high.exe", "HIGH", "high"],
   ["darner.exe", "MAX", "max"],
   ["larp.exe", "ASTRA", "astra"],
+  ["vodka.exe", "VODKA", "vodka"],
   ["furrvi-custom.exe", "Custom builds", "custom"],
 ];
 
@@ -224,7 +225,7 @@ export function SmoothMotionPreset({ nvpiFound }: { nvpiFound: boolean }) {
  * Smooth Motion on, every API and no edge bars, through NVIDIA Profile Inspector when it is found, else written
  * into the driver directly.
  */
-export function SmoothMotionOneClick({ build }: { build: "high" | "max" | "astra" }) {
+export function SmoothMotionOneClick({ build }: { build: "high" | "max" | "astra" | "vodka" }) {
   const toast = useApp((s) => s.toast);
   const [exe, label] = TIERS.find(([, , k]) => k === build) ?? ["", build.toUpperCase()];
   const [profiles, setProfiles] = useState<SmoothMotionProfile[] | null>(null);

@@ -102,6 +102,16 @@ export interface InstalledMod {
   folder: string;
 }
 
+/** A .fvpack imported from this PC: no Supabase catalog row (lib/marketplace.ts:8-41). */
+export interface LocalPack {
+  id: string;
+  name: string;
+  version: string;
+  kind: string;
+  sha256: string;
+  size: number;
+}
+
 export type Download =
   | { state: "downloading"; progress: number; mbps: number; cancellable?: boolean }
   | { state: "installing"; progress: number }
@@ -146,6 +156,10 @@ interface MarketState {
   respondGift: (id: number, accept: boolean) => Promise<void>;
   stars: string[];
   downloads: Record<string, Download>;
+  /** the .fvpack files imported from this PC, by item id (a Marketplace item has no entry here) */
+  local: Record<string, LocalPack>;
+  /** imports a .fvpack the player picked: the backend installs it and the job's progress shows in downloads */
+  importPack: (path: string) => Promise<void>;
   /** the item open in the detail view */
   open: string | null;
   setOpen: (id: string | null) => void;
@@ -188,7 +202,29 @@ interface MarketJob {
 const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 const busy = new Set<string>();
 let detecting = false;
+let importing = false;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : typeof e === "string" ? e : String(e));
+
+/** Polls an install job to its end, putting the download's progress, then check/patch as installing. */
+async function watch(id: string, put: (d: Download) => void) {
+  let last = { at: performance.now(), done: 0 };
+  for (;;) {
+    await sleep(250);
+    const j = await invoke<MarketJob | null>("market_job", { item: id });
+    if (!j) throw new Error("The install stopped.");
+    if (j.step === "error") throw new Error(j.message);
+    if (j.step === "done") break;
+    const frac = j.total > 0 ? Math.min(1, j.done / j.total) : 0;
+    if (j.step === "download") {
+      const now = performance.now();
+      const mbps = ((j.done - last.done) / 1048576 / Math.max(0.001, (now - last.at) / 1000)) || 0;
+      last = { at: now, done: j.done };
+      put({ state: "downloading", progress: frac, mbps, cancellable: false });
+    } else {
+      put({ state: "installing", progress: j.step === "check" ? frac * 0.4 : 0.4 + frac * 0.6 });
+    }
+  }
+}
 
 const timers = new Map<string, number>();
 
@@ -218,6 +254,34 @@ export const useMarket = create<MarketState>((set, get) => ({
   },
   stars: read<string[]>(STARS, []),
   downloads: REAL_INSTALLS ? {} : initialDownloads(),
+  local: {},
+  importPack: async (path) => {
+    if (!REAL_INSTALLS || importing) return;
+    importing = true;
+    try {
+      const id = await invoke<string>("market_import", { path });
+      const put = (d: Download) => set((s) => ({ downloads: { ...s.downloads, [id]: d } }));
+      set((s) => {
+        const errors = { ...s.errors };
+        delete errors[id];
+        return { errors };
+      });
+      put({ state: "installing", progress: 0 }); // a local import never downloads
+      try {
+        await watch(id, put);
+        put({ state: "installed", version: get().local[id]?.version ?? "" }); // loadInstalled fills the version in
+        await get().loadInstalled();
+      } catch (e) {
+        set((s) => {
+          const downloads = { ...s.downloads };
+          delete downloads[id];
+          return { downloads, errors: { ...s.errors, [id]: errorText(e) } };
+        });
+      }
+    } finally {
+      importing = false;
+    }
+  },
   open: null,
   setOpen: (open) => set({ open }),
   access: null,
@@ -262,21 +326,26 @@ export const useMarket = create<MarketState>((set, get) => ({
   loadInstalled: async () => {
     if (!REAL_INSTALLS) return;
     try {
-      const list = await invoke<{ id: string; version: string; enabled?: boolean; kind?: string; adopted?: boolean }[]>("market_installed");
+      const list = await invoke<
+        { id: string; version: string; enabled?: boolean; kind?: string; adopted?: boolean; local?: boolean; name?: string; sha256?: string; size?: number }[]
+      >("market_installed");
       set((s) => {
         const downloads: Record<string, Download> = {};
         const off: Record<string, boolean> = {};
         const adopted: Record<string, boolean> = {};
+        const local: Record<string, LocalPack> = {};
         // keep installs in progress; everything else comes from the launcher's record
         for (const [id, d] of Object.entries(s.downloads)) if (d.state !== "installed") downloads[id] = d;
         for (const x of list) {
           if (!busy.has(x.id)) downloads[x.id] = { state: "installed", version: x.version };
           if (x.enabled === false) off[x.id] = true;
           if (x.adopted) adopted[x.id] = true;
+          if (x.local) local[x.id] = { id: x.id, name: x.name ?? x.id, version: x.version, kind: x.kind ?? "", sha256: x.sha256 ?? "", size: x.size ?? 0 };
         }
-        return { downloads, off, adopted };
+        return { downloads, off, adopted, local };
       });
-      void countDownloads(list.map((x) => x.id));
+      // a pack imported from this PC isn't a Marketplace download: don't count it
+      void countDownloads(list.filter((x) => !x.local).map((x) => x.id));
       if (list.some((x) => x.kind === "mod") || get().mods.length) await get().loadMods();
     } catch {
       /* keep what the page shows */
@@ -309,23 +378,7 @@ export const useMarket = create<MarketState>((set, get) => ({
           const { data, error } = await supabase.storage.from("market-packs").createSignedUrl(pack.path, 600);
           if (error || !data?.signedUrl) throw new Error("The download isn't available to this account yet.");
           await invoke("market_install", { item: id, url: data.signedUrl, sha256: pack.sha256 });
-          let last = { at: performance.now(), done: 0 };
-          for (;;) {
-            await sleep(250);
-            const j = await invoke<MarketJob | null>("market_job", { item: id });
-            if (!j) throw new Error("The install stopped.");
-            if (j.step === "error") throw new Error(j.message);
-            if (j.step === "done") break;
-            const frac = j.total > 0 ? Math.min(1, j.done / j.total) : 0;
-            if (j.step === "download") {
-              const now = performance.now();
-              const mbps = ((j.done - last.done) / 1048576 / Math.max(0.001, (now - last.at) / 1000)) || 0;
-              last = { at: now, done: j.done };
-              put({ state: "downloading", progress: frac, mbps, cancellable: false });
-            } else {
-              put({ state: "installing", progress: j.step === "check" ? frac * 0.4 : 0.4 + frac * 0.6 });
-            }
-          }
+          await watch(id, put);
           busy.delete(id);
           put({ state: "installed", version: item.version });
           await get().loadInstalled();
@@ -427,9 +480,20 @@ export const useMarket = create<MarketState>((set, get) => ({
     try {
       const r = await invoke<string>("market_set_enabled", { item: id, enabled: on });
       // a game-file item comes back by installing it again
-      if (r === "download") get().install(id);
+      if (r === "installing") {
+        // a local pack turned off: the backend reinstalls it from the pack it kept
+        await watch(id, (d) => set((s) => ({ downloads: { ...s.downloads, [id]: d } })));
+      } else if (r === "local") {
+        // the older answer for the same: start the reinstall, then follow it
+        await invoke("market_local_enable", { item: id });
+        await watch(id, (d) => set((s) => ({ downloads: { ...s.downloads, [id]: d } })));
+      } else if (r === "download") get().install(id);
     } catch (e) {
-      set((s) => ({ errors: { ...s.errors, [id]: errorText(e) } }));
+      set((s) => {
+        const downloads = { ...s.downloads };
+        if (downloads[id]?.state === "installing") delete downloads[id];
+        return { downloads, errors: { ...s.errors, [id]: errorText(e) } };
+      });
     } finally {
       await get().loadInstalled();
     }
@@ -441,7 +505,9 @@ export const useMarket = create<MarketState>((set, get) => ({
           set((s) => {
             const downloads = { ...s.downloads };
             delete downloads[id];
-            return { downloads };
+            const local = { ...s.local };
+            delete local[id];
+            return { downloads, local };
           });
           return get().loadInstalled();
         })

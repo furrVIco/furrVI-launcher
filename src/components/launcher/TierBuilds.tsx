@@ -12,8 +12,11 @@ import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { Badge, KV, Panel } from "@/components/ui/primitives";
 import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
+import { setAutoUpdate, useAutoUpdate } from "@/lib/autoUpdate";
+import { Switch } from "@/components/ui/controls";
 import { newer, useDarner, useDarnerInfo } from "@/components/launcher/Darner";
 import { useAstra, useAstraInfo } from "@/components/launcher/Astra";
+import { useVodka, useVodkaInfo } from "@/components/launcher/Vodka";
 
 /**
  * MID and HIGH as downloadable builds (GitHub releases of furrVIco/furrVI-mid and furrVI-high): one shared
@@ -364,18 +367,20 @@ export function TierUpdatesPanel() {
 
 type Job = { running: boolean; failed: boolean; message: string; received: number; total: number } | null | undefined;
 
-/** MAX (furrVIco/furrVI-max) and ASTRA (furrVIco/furrVI-astra): their own download commands, under the same Check for updates. */
+/** MAX (furrVIco/furrVI-max), ASTRA (furrVIco/furrVI-astra) and VODKA (skuza-oss/vodka): their own download commands, under the same Check for updates. */
 function MaxAstraRows({ checking }: { checking: boolean }) {
   const max = useDarnerInfo();
   const astra = useAstraInfo();
-  const [latest, setLatest] = useState<{ max?: string | null; astra?: string | null }>({});
+  const vodka = useVodkaInfo();
+  const [latest, setLatest] = useState<{ max?: string | null; astra?: string | null; vodka?: string | null }>({});
   useEffect(() => {
     if (checking || !isTauri) return;
     let live = true;
     void Promise.all([
       invoke<string | null>("darner_max_latest").catch(() => null),
       invoke<string | null>("astra_latest").catch(() => null),
-    ]).then(([m, a]) => live && setLatest({ max: m, astra: a }));
+      invoke<string | null>("vodka_latest").catch(() => null),
+    ]).then(([m, a, v]) => live && setLatest({ max: m, astra: a, vodka: v }));
     return () => {
       live = false;
     };
@@ -383,7 +388,7 @@ function MaxAstraRows({ checking }: { checking: boolean }) {
   const rows = [
     { key: "max", name: "MAX", repo: "furrVIco/furrVI-max", version: max?.maxVersion ?? null, own: !max?.maxVersion && !!max?.exeOk, job: max?.maxJob as Job, latest: latest.max, install: () => void useDarner.getState().install() },
     { key: "astra", name: "ASTRA", repo: "furrVIco/furrVI-astra", version: astra?.astraVersion ?? null, own: !astra?.astraVersion && !!astra?.exeOk, job: astra?.astraJob as Job, latest: latest.astra, install: () => void useAstra.getState().install() },
-
+    { key: "vodka", name: "VODKA", repo: "skuza-oss/vodka", version: vodka?.vodkaVersion ?? null, own: !vodka?.vodkaVersion && !!vodka?.exeOk, job: vodka?.vodkaJob as Job, latest: latest.vodka, install: () => void useVodka.getState().install() },
   ];
   return (
     <>
@@ -465,9 +470,11 @@ export function BuildUpdatePrompt() {
   const launcher = useTierBuilds((s) => s.launcher);
   const launcherBusy = useTierBuilds((s) => s.launcherBusy);
   const updateLauncher = useTierBuilds((s) => s.updateLauncher);
+  const autoUpdates = useAutoUpdate();
   const [, bump] = useState(0);
 
   useEffect(() => {
+    if (!autoUpdates) return;
     // players' MID / HIGH download or update by themselves (the backend skips the developer's PC and, for HIGH,
     // cards that can't run it); followed here until done, which toasts and refreshes what PLAY will do
     let follow: ReturnType<typeof setTimeout> | null = null;
@@ -495,8 +502,9 @@ export function BuildUpdatePrompt() {
       clearInterval(every);
       if (follow) clearTimeout(follow);
     };
-  }, []);
+  }, [autoUpdates]);
 
+  if (!autoUpdates) return null;
   const launcherRel = launcher && !("error" in launcher) && launcher.newer && !later.has(`launcher@${launcher.latest}`) ? launcher : null;
   if (launcherRel) {
     const closeLauncher = () => {
@@ -586,6 +594,7 @@ export function BuildUpdatePrompt() {
 /** Settings → Updates: this launcher against its latest GitHub release, with a consented update. */
 export function LauncherUpdatePanel({ version }: { version?: string }) {
   const { launcher, checking, check, launcherBusy, updateLauncher } = useTierBuilds();
+  const autoUpdates = useAutoUpdate();
   const [confirm, setConfirm] = useState(false);
   useEffect(() => {
     if (!useTierBuilds.getState().launcher) void check();
@@ -610,6 +619,10 @@ export function LauncherUpdatePanel({ version }: { version?: string }) {
           v={launcher ? ("error" in launcher ? <span className="text-warn">{tr(launcher.error)}</span> : `${launcher.latest}${launcher.size ? ` · ${fmtSize(launcher.size)}` : ""}`) : checking ? tr("Checking…") : "—"}
         />
       </div>
+      <div className="flex items-center justify-between gap-3 border-t border-white/[0.06] py-2">
+        <div className="text-[clamp(12px,1.25vh,13.5px)] text-muted">{tr("Check for updates automatically")}</div>
+        <Switch label={tr("Check for updates automatically")} checked={autoUpdates} onChange={setAutoUpdate} />
+      </div>
       {rel?.newer && (
         <div className="flex justify-end">
           <Button size="sm" variant="primary" loading={launcherBusy} onClick={() => setConfirm(true)}>
@@ -617,9 +630,11 @@ export function LauncherUpdatePanel({ version }: { version?: string }) {
           </Button>
         </div>
       )}
-      <p className="mt-2 text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">
-        {tr("FurrVI checks for a new launcher when it starts and every 30 minutes, and asks before updating. The update downloads the new setup from GitHub, checks it, installs it and starts FurrVI again. Settings, builds and saves stay.")}
-      </p>
+      {autoUpdates && (
+        <p className="mt-2 text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">
+          {tr("FurrVI checks for a new launcher when it starts and every 30 minutes, and asks before updating. The update downloads the new setup from GitHub, checks it, installs it and starts FurrVI again. Settings, builds and saves stay.")}
+        </p>
+      )}
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}

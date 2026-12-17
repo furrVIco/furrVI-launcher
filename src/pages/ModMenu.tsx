@@ -19,7 +19,18 @@ import { ALWAYS_ON, loadSelection, MODS, saveSelection, type ModId, type ModInfo
 const SHOWN = MODS.filter((m) => m.status !== "soon");
 import { ChaosChat } from "@/components/launcher/ChaosChat";
 import { StartSettings } from "@/components/launcher/StartSettings";
-import { MarketDetail, MarketMods, MarketPill, MarketSwitch, MarketUninstall, MarketUpdate, useMarketCards, useMarketLoad } from "@/components/mods/MarketMods";
+import {
+  LocalDetail,
+  MarketDetail,
+  MarketMods,
+  MarketPill,
+  MarketSwitch,
+  MarketUninstall,
+  MarketUpdate,
+  useMarketCards,
+  useMarketLoad,
+} from "@/components/mods/MarketMods";
+import { useMarket } from "@/stores/marketplace";
 import type { CardInfo } from "@/lib/mods";
 
 import { tr } from "@/lib/i18n";
@@ -101,6 +112,13 @@ export function ModMenu() {
   useMarketLoad();
   const marketCards = useMarketCards();
   const market = current >= SHOWN.length ? marketCards[current - SHOWN.length] : undefined;
+  const mods = useMarket((s) => s.mods);
+  const marketEntry = market?.entry;
+  const marketId = marketEntry ? (marketEntry.kind === "market" ? marketEntry.item.id : marketEntry.local.id) : "";
+  const marketIsMod =
+    marketEntry?.kind === "market"
+      ? marketEntry.item.category === "mods"
+      : !!marketEntry && (marketEntry.local.kind === "mods" || marketEntry.local.kind === "mod" || mods.some((m) => m.id === marketEntry.local.id));
   // the row got shorter (an item removed): back to the trainer
   useEffect(() => {
     if (current >= SHOWN.length + marketCards.length) setCurrent(0);
@@ -200,7 +218,16 @@ export function ModMenu() {
               selected: i === current,
               status: pillFor(m),
             })),
-            ...marketCards.map(({ item, card }, k) => ({ mod: card, selected: SHOWN.length + k === current, status: <MarketPill id={item.id} /> })),
+            ...marketCards.map(({ entry, card }, k) => ({
+              mod: card,
+              selected: SHOWN.length + k === current,
+              status: (
+                <span className="flex flex-wrap items-center gap-1.5">
+                  <MarketPill id={entry.kind === "market" ? entry.item.id : entry.local.id} />
+                  {entry.kind === "local" && <Badge tone="muted">{tr("Local")}</Badge>}
+                </span>
+              ),
+            })),
           ]}
           current={current}
           onCurrentChange={setCurrent}
@@ -211,20 +238,41 @@ export function ModMenu() {
         <motion.div key={market ? market.card.id : mod.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
           <Panel role="region" aria-labelledby="mod-detail-title">
             {market ? (
-              <>
-                <DetailHead
-                  mod={market.card}
-                  status={<MarketPill id={market.item.id} />}
-                  action={
-                    <div className="flex items-center gap-2">
-                      <MarketUpdate item={market.item} />
-                      <MarketUninstall item={market.item} />
-                      <MarketSwitch item={market.item} />
-                    </div>
-                  }
-                />
-                <MarketDetail item={market.item} />
-              </>
+              market.entry.kind === "market" ? (
+                <>
+                  <DetailHead
+                    mod={market.card}
+                    status={<MarketPill id={marketId} />}
+                    action={
+                      <div className="flex items-center gap-2">
+                        <MarketUpdate item={market.entry.item} />
+                        <MarketUninstall id={marketId} isMod={marketIsMod} />
+                        <MarketSwitch id={marketId} isMod={marketIsMod} />
+                      </div>
+                    }
+                  />
+                  <MarketDetail item={market.entry.item} />
+                </>
+              ) : (
+                <>
+                  <DetailHead
+                    mod={market.card}
+                    status={
+                      <span className="flex flex-wrap items-center gap-2">
+                        <MarketPill id={marketId} />
+                        <Badge tone="muted">{tr("Local")}</Badge>
+                      </span>
+                    }
+                    action={
+                      <div className="flex items-center gap-2">
+                        <MarketUninstall id={marketId} isMod={marketIsMod} />
+                        <MarketSwitch id={marketId} isMod={marketIsMod} />
+                      </div>
+                    }
+                  />
+                  <LocalDetail local={market.entry.local} />
+                </>
+              )
             ) : ALWAYS_ON.has(mod.id) ? (
               <>
                 <DetailHead mod={mod} status={trainerPill} action={<PanelTabs value={trainerTab} onChange={setTrainerTab} />} />

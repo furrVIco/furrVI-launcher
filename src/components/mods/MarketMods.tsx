@@ -3,21 +3,24 @@
 // settings (its keys, its modes, the AI NPCs helper's keys) right there. Settings are saved at once and written into
 // the mod's files the next time Play is pressed (src-tauri/src/market_mods.rs).
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CarFront, ChevronDown, FolderOpen, PartyPopper, Puzzle, Shirt, Store, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CarFront, ChevronDown, FolderOpen, Loader2, PartyPopper, Puzzle, Shirt, Store, Upload, type LucideIcon } from "lucide-react";
 import { Badge, Panel, PanelTitle } from "@/components/ui/primitives";
+import { Button } from "@/components/ui/button";
 import { Select, Switch } from "@/components/ui/controls";
 import { Cover, InstallButton } from "@/components/marketplace/parts";
 import { StatusPill } from "@/components/mods/ModCard";
 import { CATEGORIES, type MarketItem } from "@/lib/marketplace";
+import { localCard, localFacts } from "@/lib/localPacks";
 import type { CardInfo } from "@/lib/mods";
 import { cn } from "@/lib/cn";
 import { tr } from "@/lib/i18n";
-import { REAL_INSTALLS, unlocked, useMarket, type InstalledMod, type ModSetting } from "@/stores/marketplace";
+import { pickFvpackFile } from "@/services/api";
+import { REAL_INSTALLS, unlocked, useMarket, type Download, type InstalledMod, type LocalPack, type ModSetting } from "@/stores/marketplace";
 import { useApp } from "@/stores/app";
 
 const input =
   "h-9 w-full min-w-[220px] rounded-xl bg-white/[0.06] px-3 text-sm text-white outline-none ring-1 ring-inset ring-white/[0.12] placeholder:text-muted focus:ring-white/40";
-const BUILD_NAMES: Record<string, string> = { max: "MAX", astra: "ASTRA", potato: "POTATO", high: "HIGH", mid: "MID" };
+const BUILD_NAMES: Record<string, string> = { max: "MAX", astra: "ASTRA", potato: "POTATO", high: "HIGH", mid: "MID", vodka: "VODKA" };
 
 /** The key a setting's value names, as people read it (for spotting two mods on one key). */
 function keyName(s: ModSetting, value: string): string | null {
@@ -138,34 +141,46 @@ export function useMarketLoad() {
   }, [ready, loadInstalled, detectOwned]);
 }
 
-/** The installed Marketplace items, as cards for the Mods row (after the built-in ones). */
-export function useMarketCards(): { item: MarketItem; card: CardInfo }[] {
+/** A card in the Mods row: a Marketplace item this account installed, or a .fvpack imported from this PC. */
+export type MarketEntry = { kind: "market"; item: MarketItem } | { kind: "local"; local: LocalPack };
+
+/** The installed Marketplace items and the imported local packs, as cards for the Mods row (after the built-in ones). */
+export function useMarketCards(): { entry: MarketEntry; card: CardInfo }[] {
   const items = useMarket((s) => s.items);
   const downloads = useMarket((s) => s.downloads);
-  return useMemo(
-    () =>
-      items
-        .filter((i) => downloads[i.id]?.state === "installed")
-        .sort((a, b) => Number(b.category === "mods") - Number(a.category === "mods") || a.name.localeCompare(b.name))
-        .map((item) => ({
-          item,
-          card: {
-            id: `market-${item.id}`,
-            name: item.name,
-            kind: CATEGORIES.find((c) => c.id === item.category)?.label ?? item.category,
-            description: item.tagline,
-            icon: KIND_ICON[item.category] ?? Store,
-            tones: ["#1a1620", "#09080c", "255 255 255"] as [string, string, string],
-            art: <Cover item={item} still wide />,
-          },
-        })),
-    [items, downloads],
-  );
+  const local = useMarket((s) => s.local);
+  const mods = useMarket((s) => s.mods);
+  return useMemo(() => {
+    const market = items
+      .filter((i) => downloads[i.id]?.state === "installed")
+      .map((item) => ({
+        entry: { kind: "market", item } as MarketEntry,
+        card: {
+          id: `market-${item.id}`,
+          name: item.name,
+          kind: CATEGORIES.find((c) => c.id === item.category)?.label ?? item.category,
+          description: item.tagline,
+          icon: KIND_ICON[item.category] ?? Store,
+          tones: ["#1a1620", "#09080c", "255 255 255"] as [string, string, string],
+          art: <Cover item={item} still wide />,
+        } as CardInfo,
+        isMod: item.category === "mods",
+      }));
+    const packs = Object.values(local).map((l) => ({
+      entry: { kind: "local", local: l } as MarketEntry,
+      card: localCard(l, downloads[l.id]) as CardInfo,
+      isMod: l.kind === "mods" || l.kind === "mod" || mods.some((m) => m.id === l.id),
+    }));
+    // mods first, then by name, across both lists
+    return [...market, ...packs].sort((a, b) => Number(b.isMod) - Number(a.isMod) || a.card.name.localeCompare(b.card.name));
+  }, [items, downloads, local, mods]);
 }
 
-/** The card's status pill: on, off, or turning on/off. */
+/** The card's status pill: on, off, or being imported/reinstalled. */
 export function MarketPill({ id }: { id: string }) {
   const off = useMarket((s) => !!s.off[id]);
+  const d = useMarket((s) => s.downloads[id]);
+  if (d && d.state !== "installed") return <StatusPill tone="checking">{tr("Importing…")}</StatusPill>;
   return <StatusPill tone={off ? "warn" : "ok"}>{off ? tr("Installed · off") : tr("Installed · on")}</StatusPill>;
 }
 
@@ -218,18 +233,18 @@ export function MarketUpdate({ item }: { item: MarketItem }) {
 }
 
 /** The Uninstall button at the right of the panel's head, beside the switch: removes the installed files. */
-export function MarketUninstall({ item }: { item: MarketItem }) {
+export function MarketUninstall({ id, isMod }: { id: string; isMod: boolean }) {
   const uninstall = useMarket((s) => s.uninstall);
   const running = useApp((s) => s.runtime?.running ?? false);
-  const adopted = useMarket((s) => !!s.adopted[item.id]);
+  const adopted = useMarket((s) => !!s.adopted[id]);
   // a game-file item is in the game's files while it runs: leave it alone until the game is closed
-  const locked = running && item.category !== "mods" && !adopted;
+  const locked = running && !isMod && !adopted;
   return (
     <button
       type="button"
       disabled={locked}
       title={locked ? tr("Close the game first.") : undefined}
-      onClick={() => uninstall(item.id)}
+      onClick={() => uninstall(id)}
       className="h-7 cursor-pointer rounded-full bg-red-500/85 px-2.5 text-[12px] font-semibold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
     >
       {tr("Uninstall")}
@@ -238,15 +253,18 @@ export function MarketUninstall({ item }: { item: MarketItem }) {
 }
 
 /** The on/off switch at the right of the panel's head. */
-export function MarketSwitch({ item }: { item: MarketItem }) {
-  const off = useMarket((s) => !!s.off[item.id]);
+export function MarketSwitch({ id, isMod }: { id: string; isMod: boolean }) {
+  const off = useMarket((s) => !!s.off[id]);
   const setEnabled = useMarket((s) => s.setEnabled);
+  const name = useMarket((s) => s.local[id]?.name ?? s.items.find((i) => i.id === id)?.name ?? id);
   const running = useApp((s) => s.runtime?.running ?? false);
-  const adopted = useMarket((s) => !!s.adopted[item.id]);
+  const adopted = useMarket((s) => !!s.adopted[id]);
+  // while a job runs (an import, or a local item reinstalling) there is nothing to turn
+  const working = useMarket((s) => s.downloads[id]?.state === "installing" || s.downloads[id]?.state === "downloading");
   // a game-file item changes the game's files: only with the game closed (an item already in the game's files only
   // changes the menu's list)
-  const locked = running && item.category !== "mods" && !adopted;
-  return <Switch label={tr("{0} on", item.name)} checked={!off} disabled={locked} onChange={(v) => void setEnabled(item.id, v)} />;
+  const locked = running && !isMod && !adopted;
+  return <Switch label={tr("{0} on", name)} checked={!off} disabled={locked || working} onChange={(v) => void setEnabled(id, v)} />;
 }
 
 /** The panel under the row for an installed Marketplace item: what it is, where it works, and its settings. */
@@ -297,6 +315,75 @@ export function MarketDetail({ item }: { item: MarketItem }) {
               : running
                 ? tr("Close the game to turn it off or on.")
                 : tr("In the game. Off puts the game's own files back.")}
+      </p>
+      {error && (
+        <div className="mt-2 flex items-start gap-2 text-[12.5px] text-bad">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+          <span className="selectable">{error}</span>
+        </div>
+      )}
+      {mod && mod.settings.length > 0 && <ModSettings mod={mod} keyOwners={keyOwners} menuKey={menuKey} />}
+    </>
+  );
+}
+
+/** The import's progress (the bar and percent of InstallButton), with nothing to press: a local import can't be cancelled. */
+function ImportProgress({ d }: { d: Exclude<Download, { state: "installed" }> }) {
+  const pct = Math.round(d.progress * 100);
+  return (
+    <span
+      role="progressbar"
+      aria-valuenow={pct}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={tr("Importing…")}
+      className="relative isolate mt-3 inline-flex h-9 shrink-0 items-center justify-center gap-2 overflow-hidden rounded-full bg-white/10 px-4 text-[13px] font-semibold text-white ring-1 ring-inset ring-white/15"
+    >
+      <span className="absolute inset-y-0 left-0 -z-10 bg-[color-mix(in_srgb,var(--accent)_55%,transparent)] transition-[width] duration-200 ease-linear" style={{ width: `${pct}%` }} />
+      <Loader2 className="size-4 animate-spin" />
+      {tr("Importing…")} {pct}%
+    </span>
+  );
+}
+
+/** The panel under the row for a .fvpack imported from this PC: version, size, hash, source, progress and errors. */
+export function LocalDetail({ local }: { local: LocalPack }) {
+  const d = useMarket((s) => s.downloads[local.id]);
+  const off = useMarket((s) => !!s.off[local.id]);
+  const error = useMarket((s) => s.errors[local.id]);
+  const mods = useMarket((s) => s.mods);
+  const running = useApp((s) => s.runtime?.running ?? false);
+  const menuKey = useApp((s) => s.trainer?.menuKey ?? "F4");
+  const keyOwners = useKeyOwners();
+  const mod = mods.find((m) => m.id === local.id);
+  const isMod = local.kind === "mods" || local.kind === "mod" || !!mod;
+  const facts = localFacts(local, d);
+  return (
+    <>
+      <p className="mt-[clamp(14px,1.7vh,20px)] max-w-[80ch] text-[clamp(14px,1.45vh,16px)] leading-relaxed text-soft">{tr("Imported from your computer")}</p>
+      <div className="mt-4 flex flex-wrap items-center gap-x-8 gap-y-2">
+        <Badge tone="muted">{tr("Local")}</Badge>
+        {facts.map(([k, v]) => (
+          <div key={k}>
+            <div className="label-micro text-[11px] text-white/45">{k}</div>
+            <div className="mt-0.5 text-[14px] font-medium text-strong">{v}</div>
+          </div>
+        ))}
+      </div>
+      {d && d.state !== "installed" && <ImportProgress d={d} />}
+      <p className="mt-3 max-w-[80ch] text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">
+        {off
+          ? isMod
+            ? tr("Off: left out when you press Play.")
+            : tr("Off: taken out of the game. Turning it on installs it again.")
+          : running
+            ? tr("Close the game to turn it off or on.")
+            : isMod
+              ? tr("Loads with the game when you press Play.")
+              : tr("In the game. Off puts the game's own files back.")}
+      </p>
+      <p className="mt-1 max-w-[80ch] text-[clamp(12px,1.25vh,13.5px)] leading-relaxed text-muted">
+        {tr("A pack can run code, like a program: only import files you trust.")}
       </p>
       {error && (
         <div className="mt-2 flex items-start gap-2 text-[12.5px] text-bad">
@@ -390,6 +477,8 @@ export function MarketMods() {
   const access = useMarket((s) => s.access);
   const downloads = useMarket((s) => s.downloads);
   const mods = useMarket((s) => s.mods);
+  const importPack = useMarket((s) => s.importPack);
+  const toast = useApp((s) => s.toast);
   const menuKey = useApp((s) => s.trainer?.menuKey ?? "F4");
   const keyOwners = useKeyOwners();
 
@@ -402,11 +491,32 @@ export function MarketMods() {
     [items, access, downloads],
   );
   const anyInstalled = items.some((i) => downloads[i.id]?.state === "installed");
-  if (access !== null && shown.length === 0 && anyInstalled) return null;
+  // in the launcher the panel keeps its Import button even with nothing to install
+  if (access !== null && shown.length === 0 && anyInstalled && !REAL_INSTALLS) return null;
+
+  const pick = async () => {
+    const path = await pickFvpackFile();
+    if (!path) return;
+    try {
+      await importPack(path);
+    } catch (e) {
+      toast({ kind: "error", title: tr("Import failed"), body: e instanceof Error ? e.message : String(e) });
+    }
+  };
 
   return (
     <Panel role="region" aria-label={tr("Marketplace items")}>
-      <PanelTitle icon={<Store />} title={tr("From the Marketplace")} hint={tr("What you own and haven't installed. Installed items join the row above.")} />
+      <PanelTitle
+        icon={<Store />}
+        title={tr("From the Marketplace")}
+        hint={tr("What you own and haven't installed. Installed items join the row above.")}
+        right={
+          <Button size="sm" onClick={() => void pick()}>
+            <Upload className="size-4" />
+            {tr("Import .fvpack")}
+          </Button>
+        }
+      />
       {!REAL_INSTALLS && <p className="mb-3 text-[12.5px] text-muted">{tr("Installs work in the launcher.")}</p>}
       {shown.length === 0 ? (
         <p className="text-[clamp(13px,1.4vh,15px)] text-muted">

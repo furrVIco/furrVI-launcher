@@ -14,7 +14,7 @@ use regex::Regex;
 use serde::Serialize;
 
 /// FurrVI's executables and the tier each one is.
-pub const EXECUTABLES: [(&str, &str); 5] = [("furrvi-mid.exe", "MID"), ("furrvi-high.exe", "HIGH"), ("furrvi-custom.exe", "CUSTOM"), ("darner.exe", "MAX"), ("larp.exe", "ASTRA")];
+pub const EXECUTABLES: [(&str, &str); 6] = [("furrvi-mid.exe", "MID"), ("furrvi-high.exe", "HIGH"), ("furrvi-custom.exe", "CUSTOM"), ("darner.exe", "MAX"), ("larp.exe", "ASTRA"), ("vodka.exe", "VODKA")];
 const MAX_BYTES: usize = 512 * 1024;
 const MAX_SETTINGS: usize = 400;
 
@@ -28,7 +28,7 @@ pub struct NipSetting {
     pub value_type: String,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NipProfile {
     /// the name in the file
@@ -38,6 +38,14 @@ pub struct NipProfile {
     pub executable: String,
     pub tier: String,
     pub settings: Vec<NipSetting>,
+}
+
+/// The FurrVI profile (name, executable, tier, settings) is what identifies it: `source_name` is only where it was
+/// read from, and the written-back file carries the FurrVI name, so it is not compared.
+impl PartialEq for NipProfile {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name && self.executable == other.executable && self.tier == other.tier && self.settings == other.settings
+    }
 }
 
 pub fn profile_name(tier: &str) -> String {

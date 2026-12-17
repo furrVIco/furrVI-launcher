@@ -1066,3 +1066,75 @@ Arktesche Fräi
 Wäisst Mëllechglas, hellen Modus.
 Mëtternuechtsschwaarz
 Reng schwaarz a wäiss.
+Automatesch no Updates sichen
+D'VODKA-Kaart opmaachen
+FurrVI sicht beim Start an all 30 Minutten no engem neie Launcher a freet virum Aktualiséieren. Den Update luet dat neit Setup vun GitHub erof, kontrolléiert et, installéiert et a startet FurrVI nei. Astellungen, Builds a Spillstänn bleiwen.
+Gëtt importéiert…
+{0} un
+Vun dengem Computer importéiert
+Lokal
+Aus: gëtt fortgelooss wann s du op Spillen drécks.
+Aus: aus dem Spill geholl. Nei anschalten installéiert et nach emol.
+Maach d'Spill zou, fir et un- oder auszeschalten.
+Luet mam Spill wann s du op Spillen drécks.
+Am Spill. Aus setzt d'eegen Dateie vum Spill zeréck.
+E Pack kann Code ausféieren, wéi e Programm: importéier nëmme Dateien, deenen s du vertraust.
+Import feelgeschloen
+Vum Marketplace
+Wat s du hues an nach net installéiert. Installéiertes geet an d'Rei driwwer.
+.fvpack importéieren
+Multiplayer ënner {0} brauch de Mod-Menü un (Mods-Säit): de Multiplayer-Plugin luet domat.
+Eng .fvpack importéieren
+FurrVI-Pack
+VODKA-Astellungen net gespäichert
+VODKA-Download feelgeschloen
+VODKA startet
+Seng Ausgab geet op {0}. Den éischte Start vun enger Sitzung hält um Menü, während seng Pipelinen entstinn.
+Luet {0} vun github.com/{1} erof
+Luet erof
+Nach net erofgelueden: auswielen, dann Eroflueden
+Net erofgelueden
+Update verfügbar
+Optiounen fir de Build {0}
+Optiounen…
+vodka.exe auswielen
+vodka.exe sichen
+Sichen…
+Dossier konnt net opgemaach ginn
+Am Explorer opmaachen
+Luet déi lescht Versioun vun github.com/{0} erof
+VODKA aktualiséieren ({0} → {1})
+VODKA eroflueden
+VODKA säin Opwäermen eleng: all Shader gëtt erstallt an an de Cache geschriwwen, dann zou
+Shader + Pipelinen virkompiléieren
+Net getest Astellungen net gespäichert
+VODKA-Optiounen gespäichert
+Gëtt vum nächsten Start a Virkompiléiere benotzt.
+VODKA seng Wiel
+Wäert
+Derbäisetzen
+All {0} uweisen
+{0} vum Standard geännert.
+Alles op Standard.
+Start {0} eng Kéier fir se ze gesinn.
+{0} (FurrVI-Auswiel)
+Erweidert
+Ännerungen zrécksetzen
+VODKA-Optiounen
+Gëtt gelueden…
+Versioun
+Gréisst
+SHA-256
+Quell
+Lokal Datei
+larp · skuza-oss/vodka
+Dem skuza säi larp-Fork als eegen Kaart: säi Build, seng Astellungen a seng Dossieren.
+Series S
+Series X
+Streaming-Budget
+Kaarte-Budget
+Bild (F10)
+Net getest (F10)
+VODKA
+Daten (Spillstänn, settings.ini)
+Cache (Shader)

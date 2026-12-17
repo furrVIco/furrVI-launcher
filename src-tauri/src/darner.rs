@@ -64,7 +64,7 @@ pub fn load(config_dir: &Path) -> Prefs {
     std::fs::read_to_string(prefs_path(config_dir)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
 
-fn store(config_dir: &Path, p: &Prefs) -> Result<(), String> {
+pub(crate) fn store(config_dir: &Path, p: &Prefs) -> Result<(), String> {
     std::fs::create_dir_all(config_dir).map_err(|e| e.to_string())?;
     std::fs::write(prefs_path(config_dir), serde_json::to_string_pretty(p).unwrap_or_default()).map_err(|e| e.to_string())
 }
@@ -149,6 +149,11 @@ fn latest_max() -> Result<(String, String, String, u64), String> {
 
 /// The latest release of `repo` (owner/name) and its build zip: (tag, asset name, url, size).
 pub(crate) fn latest_release(repo: &str) -> Result<(String, String, String, u64), String> {
+    latest_release_matching(repo, |n| n.ends_with(".zip") && !n.contains("source"))
+}
+
+/// The latest release of `repo` and its first asset whose lowercased name `want` accepts: (tag, asset name, url, size).
+pub(crate) fn latest_release_matching(repo: &str, want: impl Fn(&str) -> bool) -> Result<(String, String, String, u64), String> {
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let resp = match crate::tierbuild::agent()?.get(&url).set("Accept", "application/vnd.github+json").timeout(std::time::Duration::from_secs(30)).call() {
         Ok(r) => r,
@@ -163,10 +168,7 @@ pub(crate) fn latest_release(repo: &str) -> Result<(String, String, String, u64)
         .and_then(|a| a.as_array())
         .and_then(|a| {
             a.iter()
-                .find(|x| x.get("name").and_then(|n| n.as_str()).is_some_and(|n| {
-                    let n = n.to_lowercase();
-                    n.ends_with(".zip") && !n.contains("source")
-                }))
+                .find(|x| x.get("name").and_then(|n| n.as_str()).is_some_and(|n| want(&n.to_lowercase())))
                 .cloned()
         })
         .ok_or_else(|| format!("The latest release on github.com/{repo} has no build zip."))?;

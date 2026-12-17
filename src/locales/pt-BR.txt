@@ -1066,3 +1066,75 @@ Geada ártica
 Vidro fosco branco, modo claro.
 Preto meia-noite
 Preto puro e branco.
+Verificar atualizações automaticamente
+Abrir o cartão do VODKA
+O FurrVI procura um novo launcher ao iniciar e a cada 30 minutos, e pergunta antes de atualizar. A atualização baixa a nova versão do GitHub, verifica, instala e inicia o FurrVI de novo. Ajustes, builds e saves são mantidos.
+Importando…
+{0} ligado
+Importado do seu computador
+Local
+Desligado: fica de fora quando você aperta Jogar.
+Desligado: retirado do jogo. Ligar de novo instala outra vez.
+Feche o jogo para ligar ou desligar.
+Carrega junto com o jogo quando você aperta Jogar.
+No jogo. Desligar devolve os arquivos originais do jogo.
+Um pack pode rodar código, como um programa: importe só arquivos em que você confia.
+Falha na importação
+Do Marketplace
+O que você tem e ainda não instalou. Os itens instalados entram na fileira acima.
+Importar .fvpack
+O multiplayer no {0} precisa do menu de Mods ligado (página Mods): o plugin de multiplayer carrega junto.
+Importar um .fvpack
+Pack do FurrVI
+Ajustes do VODKA não salvos
+Falha ao baixar o VODKA
+O VODKA está iniciando
+A saída vai para {0}. A primeira inicialização de uma sessão fica no menu enquanto os pipelines são criados.
+Baixa {0} de github.com/{1}
+Baixando
+Ainda não baixado: selecione e depois Baixar
+Não baixado
+Atualização disponível
+Opções do build {0}
+Opções…
+Escolher vodka.exe
+Localizar vodka.exe
+Localizar…
+Não foi possível abrir a pasta
+Abrir no Explorador
+Baixa a versão mais recente de github.com/{0}
+Atualizar VODKA ({0} → {1})
+Baixar VODKA
+Aquecimento do VODKA sozinho: cada shader é criado e gravado no cache, depois ele fecha
+Pré-compilar shaders + pipelines
+Ajustes não testados não salvos
+Opções do VODKA salvas
+Usado a partir da próxima inicialização e pré-compilação.
+Escolha do VODKA
+valor
+Adicionar
+Mostrar todos ({0})
+{0} alterado(s) em relação ao padrão.
+Tudo no padrão.
+Inicie o {0} uma vez para vê-los.
+{0} (escolha do FurrVI)
+Avançado
+Desfazer alterações
+Opções do VODKA
+Carregando…
+Versão
+Tamanho
+SHA-256
+Origem
+Arquivo local
+larp · skuza-oss/vodka
+O fork larp do skuza como cartão próprio: o build, os ajustes e as pastas dele.
+Series S
+Series X
+Orçamento de streaming
+Orçamento do cartão
+Imagem (F10)
+Não testado (F10)
+VODKA
+Dados (saves, settings.ini)
+Cache (shaders)

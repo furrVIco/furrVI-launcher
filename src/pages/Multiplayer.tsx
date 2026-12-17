@@ -26,6 +26,8 @@ import {
 } from "lucide-react";
 import { launchNow } from "@/components/launcher/GameControls";
 import { useDarner, useDarnerInfo } from "@/components/launcher/Darner";
+import { useAstra, useAstraInfo } from "@/components/launcher/Astra";
+import { useVodka, useVodkaInfo } from "@/components/launcher/Vodka";
 import { invoke } from "@tauri-apps/api/core";
 import type { CustomStatus } from "@/types/api";
 import {
@@ -172,23 +174,26 @@ export function Multiplayer() {
   const [favs, setFavs] = useStoredList("favorites");
   const [hist, setHist] = useStoredList("history");
   const [busy, setBusy] = useState(false);
-  // the build "Play & connect" starts: "mid", "high", "max" or "custom:<id>"; empty: what Home has selected
+  // the build "Play & connect" starts: "mid", "max", "astra", "vodka" or "custom:<id>"; empty: what Home has selected
   const [buildPick, setBuildPick] = useStored("build", "");
   const darner = useDarnerInfo();
-  const caps = useApp((s) => s.hardware?.capabilities ?? null);
+  const astra = useAstraInfo();
+  const vodka = useVodkaInfo();
   const homeTier = useApp((s) => s.config?.selectedTier ?? "mid");
   const [customs, setCustoms] = useState<CustomStatus[]>([]);
   useEffect(() => {
     if (isTauri) void api.customList().then(setCustoms).catch(() => setCustoms([]));
   }, []);
   const buildOptions = useMemo(() => {
+    // HIGH is no longer offered on Launch, so it is not a multiplayer pick either
     const o: { value: string; label: string }[] = [{ value: "mid", label: "MID" }];
-    if (!caps || caps.highAllowed) o.push({ value: "high", label: "HIGH" });
     if (darner?.exeOk) o.push({ value: "max", label: "MAX" });
+    if (astra?.exeOk) o.push({ value: "astra", label: "ASTRA" });
+    if (vodka?.exeOk) o.push({ value: "vodka", label: "VODKA" });
     for (const c of customs) if (c.state === "ready") o.push({ value: `custom:${c.build.id}`, label: c.build.name });
     return o;
-  }, [caps, darner?.exeOk, customs]);
-  const homePick = darner?.prefs.selected ? "max" : homeTier;
+  }, [darner?.exeOk, astra?.exeOk, vodka?.exeOk, customs]);
+  const homePick = darner?.prefs.selected ? "max" : astra?.prefs.selected ? "astra" : vodka?.prefs.selected ? "vodka" : homeTier;
   const build = buildOptions.some((o) => o.value === buildPick) ? buildPick : buildOptions.some((o) => o.value === homePick) ? homePick : "mid";
 
   const refreshStatus = useCallback(async () => {
@@ -271,6 +276,22 @@ export function Multiplayer() {
           }
           await invoke("darner_launch").catch(failed);
           void useDarner.getState().refresh();
+          joining();
+        } else if (build === "astra") {
+          if (!useApp.getState().config?.trainer.enabled) {
+            await api.mpAutoconnect(false);
+            throw new Error(tr("Multiplayer under {0} needs the Mod menu on (Mods page): the multiplayer plugin loads with it.", "ASTRA"));
+          }
+          await invoke<string>("astra_launch", { edition: "astra" }).catch(failed);
+          void useAstra.getState().refresh();
+          joining();
+        } else if (build === "vodka") {
+          if (!useApp.getState().config?.trainer.enabled) {
+            await api.mpAutoconnect(false);
+            throw new Error(tr("Multiplayer under {0} needs the Mod menu on (Mods page): the multiplayer plugin loads with it.", "VODKA"));
+          }
+          await invoke("vodka_launch").catch(failed);
+          void useVodka.getState().refresh();
           joining();
         } else if (build.startsWith("custom:")) {
           const c = customs.find((x) => `custom:${x.build.id}` === build);

@@ -34,6 +34,7 @@ pub mod news;
 pub mod shaders;
 pub mod tierbuild;
 pub mod trainer;
+pub mod vodka;
 
 use tauri::Manager;
 
@@ -91,6 +92,9 @@ pub fn run() {
             market::market_set_enabled,
             market::market_mods,
             market::market_mod_set,
+            market::market_import,
+            market::market_local_enable,
+            market::market_local_remove,
             commands::restart_launcher,
             commands::custom_theme_save,
             commands::custom_theme_read,
@@ -113,6 +117,13 @@ pub fn run() {
             darner::darner_launch,
             darner::darner_install,
             darner::darner_max_latest,
+            vodka::vodka_get,
+            vodka::vodka_save,
+            vodka::vodka_launch,
+            vodka::vodka_install,
+            vodka::vodka_latest,
+            vodka::vodka_untested_get,
+            vodka::vodka_untested_set,
             multiplayer::mp_status,
             multiplayer::mp_start,
             multiplayer::mp_stop,
