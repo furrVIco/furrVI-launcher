@@ -1,0 +1,7 @@
+2026-11-28T07:34:37.694793Z  INFO victory_gpu::host: 30.0 fps, 33.3 ms/frame (0.1 preparing: copies 0.0 ms 0.0 MB, textures 0.0 ms 0.0 MB; 0.0 on the GPU; 0.0 copying back 0.0 MB), 11 draws/frame
+2026-11-28T07:34:42Z  INFO victory_gpu::host: 31.5 fps, 31.7 ms/frame, 4 draws/frame
+2026-11-28T07:34:47Z  INFO victory_gpu::host: 29.8 fps, 33.6 ms/frame (0.2 preparing; 1.1 on the GPU), 12 draws/frame
+2026-11-28T07:34:52Z  INFO victory_gpu::host: 30.2 fps, 33.1 ms/frame, 10 draws/frame
+2026-11-28T08:12:01Z  INFO victory_gpu::host: 35.1 fps, 28.5 ms/frame
+2026-11-28T08:12:06Z  INFO victory_gpu::host: 34.9 fps, 28.7 ms/frame, 18 draws/frame
+2026-11-28T07:34:31.871447Z  INFO victory_gpu::host: host D3D12 device ready

@@ -22,6 +22,11 @@ cd src-tauri; cargo test   # backend unit + dry-run launch tests
 npx tauri build        # release exe + NSIS installer (src-tauri\target\release\bundle\nsis)
 ```
 
+The FurrVI menu / emote files are read from `../../dist` relative to `src-tauri` (`FurrVI\dist` in
+the main dev layout). A source build works without them: the build skips only those missing resources and the
+launcher reports that they were not staged. Put the real files there when packaging a release that
+needs the menu and emote pack.
+
 Settings live in `%APPDATA%\com.furrvi.launcher\config.json` (versioned, `version: 1`).
 FurrVI's own launch captures go to `%APPDATA%\com.furrvi.launcher\logs\<tier>-<stamp>.log`.
 

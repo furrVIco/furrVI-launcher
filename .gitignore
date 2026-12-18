@@ -6,6 +6,7 @@ src-tauri/target-claude
 src-tauri/gen
 tsconfig.tsbuildinfo
 *.log
+!src-tauri/tests/fixtures/runtime-sample.log
 # local archives, backups and scratch captures (not source)
 *.zip
 asset-backups/
