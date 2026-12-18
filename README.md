@@ -79,7 +79,7 @@ The MID frozen build is verified against the full SHA-256 the script pins in `$e
 
 - MID and HIGH download from the latest GitHub release of `furrVIco/furrVI-mid` / `furrVIco/furrVI-high` into `<builds folder>\mid|high`. PLAY shows **Download** until a tier has a build, Settings → Updates checks and installs newer releases, and each card's ⋯ menu opens the build folder or deletes a downloaded build. The release format and the `Launch-FurrVI.ps1` contract are in `docs/BUILD-RELEASES.md`. A PC with the original MID/HIGH scripts keeps playing them ("local").
 - The launcher carries the FurrVI menu and emote pack (bundled from `FurrVI\dist`, resources `furrvi\...`) and stages both into the game folder before a downloaded build starts.
-- Release builds run as administrator (`src-tauri/app.manifest`, applied in `build.rs` for the release profile only, so `tauri dev` and `cargo test` still run unelevated).
+- Release builds ask Windows for administrator rights at startup (`main.rs` relaunches itself with `ShellExecute("runas")`); the manifest stays `asInvoker` so an unelevated parent can start the exe without an os error 740, and `build.rs` applies the manifest for the release profile only. `tauri dev` and `cargo test` still run unelevated.
 
 ## Safety
 
